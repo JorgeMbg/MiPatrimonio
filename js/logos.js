@@ -1,0 +1,330 @@
+(() => {
+  const MP = (window.MiPatrimonio = window.MiPatrimonio || {});
+
+  // Caché en memoria durante la sesión: url -> 'ok' | 'fail'
+  const urlStatusCache = new Map();
+
+  // Catálogo curado (~65 marcas habituales en España/Europa, brokers, ETFs, criptos, tech y gaming)
+  const BRAND_CATALOG = [
+    // Bancos España y Europa
+    { keys: ['bbva'], domain: 'bbva.es', label: 'BBVA', bg: '#004481', fg: '#ffffff' },
+    { keys: ['santander'], domain: 'bancosantander.es', label: 'SAN', bg: '#ec0000', fg: '#ffffff' },
+    { keys: ['caixabank', 'la caixa', 'caixa'], domain: 'caixabank.es', label: 'CXB', bg: '#007eae', fg: '#ffffff' },
+    { keys: ['imagin', 'imaginbank'], domain: 'imagin.com', label: 'IMG', bg: '#00c48c', fg: '#0b0d12' },
+    { keys: ['ing', 'ing direct'], domain: 'ing.es', label: 'ING', bg: '#ff6200', fg: '#ffffff' },
+    { keys: ['sabadell'], domain: 'bancsabadell.com', label: 'SAB', bg: '#006ec1', fg: '#ffffff' },
+    { keys: ['openbank'], domain: 'openbank.es', label: 'OPN', bg: '#e30613', fg: '#ffffff' },
+    { keys: ['bankinter'], domain: 'bankinter.com', label: 'BKT', bg: '#ff7900', fg: '#ffffff' },
+    { keys: ['unicaja'], domain: 'unicajabanco.es', label: 'UNI', bg: '#008752', fg: '#ffffff' },
+    { keys: ['abanca'], domain: 'abanca.com', label: 'ABA', bg: '#0066cc', fg: '#ffffff' },
+    { keys: ['kutxabank'], domain: 'kutxabank.es', label: 'KTX', bg: '#111827', fg: '#ffffff' },
+    { keys: ['ibercaja'], domain: 'ibercaja.es', label: 'IBC', bg: '#004b93', fg: '#ffffff' },
+    { keys: ['evo', 'evo banco'], domain: 'evobanco.com', label: 'EVO', bg: '#111111', fg: '#ffffff' },
+    { keys: ['b100'], domain: 'b100.es', label: 'B100', bg: '#00b4d8', fg: '#0b0d12' },
+    { keys: ['revolut'], domain: 'revolut.com', label: 'REV', bg: '#191c1f', fg: '#ffffff' },
+    { keys: ['n26'], domain: 'n26.com', label: 'N26', bg: '#36a18b', fg: '#ffffff' },
+    { keys: ['wise', 'transferwise'], domain: 'wise.com', label: 'WISE', bg: '#9fe870', fg: '#163300' },
+    { keys: ['paypal'], domain: 'paypal.com', label: 'PP', bg: '#003087', fg: '#ffffff' },
+    { keys: ['bank of america', 'bofa'], domain: 'bankofamerica.com', label: 'BofA', bg: '#012169', fg: '#ffffff' },
+    { keys: ['chase', 'jpmorgan'], domain: 'chase.com', label: 'CHS', bg: '#117aca', fg: '#ffffff' },
+    { keys: ['hsbc'], domain: 'hsbc.com', label: 'HSBC', bg: '#db0011', fg: '#ffffff' },
+    { keys: ['barclays'], domain: 'barclays.co.uk', label: 'BAR', bg: '#00aeef', fg: '#ffffff' },
+    { keys: ['deutsche bank'], domain: 'db.com', label: 'DB', bg: '#0018a8', fg: '#ffffff' },
+
+    // Brokers & Robo-advisors
+    { keys: ['trade republic', 'traderepublic'], domain: 'traderepublic.com', label: 'TR', bg: '#111111', fg: '#ffffff' },
+    { keys: ['myinvestor'], domain: 'myinvestor.es', label: 'MYI', bg: '#1e3a8a', fg: '#ffffff' },
+    { keys: ['indexa', 'indexa capital'], domain: 'indexacapital.com', label: 'IDX', bg: '#1d4ed8', fg: '#ffffff' },
+    { keys: ['finizens'], domain: 'finizens.com', label: 'FNZ', bg: '#0ea5e9', fg: '#ffffff' },
+    { keys: ['degiro'], domain: 'degiro.es', label: 'DEG', bg: '#009fdf', fg: '#ffffff' },
+    { keys: ['interactive brokers', 'ibkr'], domain: 'interactivebrokers.com', label: 'IBKR', bg: '#d61f26', fg: '#ffffff' },
+    { keys: ['etoro'], domain: 'etoro.com', label: 'eT', bg: '#69c53e', fg: '#ffffff' },
+    { keys: ['xtb'], domain: 'xtb.com', label: 'XTB', bg: '#d91f26', fg: '#ffffff' },
+    { keys: ['scalable', 'scalable capital'], domain: 'scalable.capital', label: 'SC', bg: '#0f172a', fg: '#ffffff' },
+    { keys: ['freedom24'], domain: 'freedom24.com', label: 'F24', bg: '#22c55e', fg: '#0b0d12' },
+
+    // ETFs, Índices y Gestoras
+    { keys: ['vanguard', 'vwce', 'vuaa'], domain: 'vanguard.com', label: 'VNG', bg: '#96151d', fg: '#ffffff' },
+    { keys: ['ishares', 'blackrock', 'iwda', 'cspx'], domain: 'ishares.com', label: 'iSh', bg: '#111827', fg: '#ffffff' },
+    { keys: ['amundi'], domain: 'amundi.com', label: 'AMU', bg: '#009ee0', fg: '#ffffff' },
+    { keys: ['fidelity'], domain: 'fidelity.com', label: 'FID', bg: '#2b8000', fg: '#ffffff' },
+    { keys: ['spdr'], domain: 'ssga.com', label: 'SPDR', bg: '#1b365d', fg: '#ffffff' },
+    { keys: ['xtrackers'], domain: 'etf.dws.com', label: 'XTR', bg: '#0095a8', fg: '#ffffff' },
+    { keys: ['invesco', 'qqq', 'eqqq'], domain: 'invesco.com', label: 'INV', bg: '#000a8b', fg: '#ffffff' },
+    { keys: ['nasdaq'], domain: 'nasdaq.com', label: 'NDX', bg: '#0090ba', fg: '#ffffff' },
+    { keys: ['sp500', 's&p', 'sp 500'], domain: 'spglobal.com', label: 'S&P', bg: '#cc0000', fg: '#ffffff' },
+    { keys: ['msci', 'world'], domain: 'msci.com', label: 'MSCI', bg: '#1d4ed8', fg: '#ffffff' },
+
+    // Criptomonedas & Exchanges
+    { keys: ['bitcoin', 'btc'], cryptoSymbol: 'btc', label: '₿', bg: '#f7931a', fg: '#ffffff' },
+    { keys: ['ethereum', 'eth'], cryptoSymbol: 'eth', label: 'Ξ', bg: '#627eea', fg: '#ffffff' },
+    { keys: ['solana', 'sol'], cryptoSymbol: 'sol', label: 'SOL', bg: '#9945ff', fg: '#ffffff' },
+    { keys: ['cardano', 'ada'], cryptoSymbol: 'ada', label: 'ADA', bg: '#0033ad', fg: '#ffffff' },
+    { keys: ['ripple', 'xrp'], cryptoSymbol: 'xrp', label: 'XRP', bg: '#23292f', fg: '#ffffff' },
+    { keys: ['usdt', 'tether'], cryptoSymbol: 'usdt', label: 'USDT', bg: '#26a17b', fg: '#ffffff' },
+    { keys: ['usdc'], cryptoSymbol: 'usdc', label: 'USDC', bg: '#2775ca', fg: '#ffffff' },
+    { keys: ['bnb'], cryptoSymbol: 'bnb', label: 'BNB', bg: '#f3ba2f', fg: '#0b0d12' },
+    { keys: ['dogecoin', 'doge'], cryptoSymbol: 'doge', label: 'DOGE', bg: '#c2a633', fg: '#0b0d12' },
+    { keys: ['chainlink', 'link'], cryptoSymbol: 'link', label: 'LINK', bg: '#2a5ada', fg: '#ffffff' },
+    { keys: ['polkadot', 'dot'], cryptoSymbol: 'dot', label: 'DOT', bg: '#e6007a', fg: '#ffffff' },
+    { keys: ['avalanche', 'avax'], cryptoSymbol: 'avax', label: 'AVAX', bg: '#e84142', fg: '#ffffff' },
+    { keys: ['binance'], domain: 'binance.com', label: 'BNB', bg: '#f3ba2f', fg: '#0b0d12' },
+    { keys: ['coinbase'], domain: 'coinbase.com', label: 'CB', bg: '#0052ff', fg: '#ffffff' },
+    { keys: ['kraken'], domain: 'kraken.com', label: 'KRK', bg: '#5741d9', fg: '#ffffff' },
+
+    // Big Tech, Empresas y Tarjetas
+    { keys: ['apple', 'aapl'], domain: 'apple.com', label: 'AAPL', bg: '#111827', fg: '#ffffff' },
+    { keys: ['nvidia', 'nvda'], domain: 'nvidia.com', label: 'NVDA', bg: '#76b900', fg: '#0b0d12' },
+    { keys: ['microsoft', 'msft'], domain: 'microsoft.com', label: 'MSFT', bg: '#00a4ef', fg: '#ffffff' },
+    { keys: ['amazon', 'amzn'], domain: 'amazon.com', label: 'AMZN', bg: '#ff9900', fg: '#0b0d12' },
+    { keys: ['google', 'alphabet', 'googl'], domain: 'google.com', label: 'GOOG', bg: '#4285f4', fg: '#ffffff' },
+    { keys: ['meta', 'facebook'], domain: 'meta.com', label: 'META', bg: '#0668e1', fg: '#ffffff' },
+    { keys: ['tesla', 'tsla'], domain: 'tesla.com', label: 'TSLA', bg: '#cc0000', fg: '#ffffff' },
+    { keys: ['netflix', 'nflx'], domain: 'netflix.com', label: 'NFLX', bg: '#e50914', fg: '#ffffff' },
+    { keys: ['spotify', 'spot'], domain: 'spotify.com', label: 'SPOT', bg: '#1db954', fg: '#0b0d12' },
+    { keys: ['inditex', 'zara'], domain: 'inditex.com', label: 'ITX', bg: '#111827', fg: '#ffffff' },
+    { keys: ['iberdrola'], domain: 'iberdrola.es', label: 'IBE', bg: '#5c8a00', fg: '#ffffff' },
+    { keys: ['telefonica', 'movistar'], domain: 'telefonica.com', label: 'TEF', bg: '#0066ff', fg: '#ffffff' },
+    { keys: ['repsol'], domain: 'repsol.es', label: 'REP', bg: '#ff6900', fg: '#ffffff' },
+    { keys: ['nike'], domain: 'nike.com', label: 'NKE', bg: '#111111', fg: '#ffffff' },
+    { keys: ['visa'], domain: 'visa.com', label: 'VISA', bg: '#1a1f71', fg: '#ffffff' },
+    { keys: ['mastercard'], domain: 'mastercard.com', label: 'MC', bg: '#eb001b', fg: '#ffffff' },
+    { keys: ['amex', 'american express'], domain: 'americanexpress.com', label: 'AMEX', bg: '#2e77bc', fg: '#ffffff' },
+
+    // Gaming y Coleccionismo
+    { keys: ['cs2', 'csgo', 'counter strike', 'counter-strike'], domain: 'counter-strike.net', label: 'CS2', bg: '#eab308', fg: '#0f172a' },
+    { keys: ['steam'], domain: 'steampowered.com', label: 'STM', bg: '#1b2838', fg: '#ffffff' },
+    { keys: ['valorant'], domain: 'playvalorant.com', label: 'VAL', bg: '#ff4655', fg: '#ffffff' },
+    { keys: ['league of legends', 'lol'], domain: 'leagueoflegends.com', label: 'LoL', bg: '#0a323c', fg: '#c89b3c' },
+    { keys: ['fortnite'], domain: 'fortnite.com', label: 'FN', bg: '#2563eb', fg: '#ffffff' },
+    { keys: ['playstation', 'ps5'], domain: 'playstation.com', label: 'PS', bg: '#003791', fg: '#ffffff' },
+    { keys: ['xbox'], domain: 'xbox.com', label: 'XBX', bg: '#107c10', fg: '#ffffff' },
+    { keys: ['nintendo'], domain: 'nintendo.com', label: 'NTN', bg: '#e60012', fg: '#ffffff' },
+    { keys: ['lego'], domain: 'lego.com', label: 'LEGO', bg: '#d01012', fg: '#ffcf00' },
+    { keys: ['rolex'], domain: 'rolex.com', label: 'RLX', bg: '#006039', fg: '#ffffff' },
+    { keys: ['pokemon'], domain: 'pokemon.com', label: 'PKM', bg: '#facc15', fg: '#1e3a8a' }
+  ];
+
+  // Palabras personales o genéricas donde NO tiene sentido adivinar un dominio .com
+  const PERSONAL_OR_GENERIC = [
+    'efectivo', 'cartera', 'metalico', 'cash', 'hucha', 'emergencia', 'ahorro', 'nomina',
+    'piso', 'casa', 'vivienda', 'chalet', 'garaje', 'trastero', 'terreno', 'parcela', 'local', 'inmueble',
+    'coche', 'moto', 'furgoneta', 'vehiculo', 'bici', 'bicicleta', 'oro', 'plata', 'reloj', 'joya',
+    'hipoteca', 'prestamo', 'financiacion', 'deuda', 'fianza', 'hacienda', 'impuesto', 'irpf', 'iva',
+    'amigo', 'familiar', 'hermano', 'hermana', 'padre', 'madre', 'padres', 'pareja', 'dinero', 'devolucion',
+    'otros', 'otro', 'varios', 'general', 'personal', 'principal', 'secundaria', 'segunda'
+  ];
+
+  // Prefijos descriptivos que limpiamos antes de deducir un dominio en Capa 2
+  const FILLER_WORDS = new Set([
+    'cuenta', 'cuentas', 'corriente', 'remunerada', 'ahorro', 'deposito', 'banco',
+    'acciones', 'accion', 'etf', 'fondo', 'fondos', 'indexado', 'plan', 'inversion', 'bolsa',
+    'cripto', 'crypto', 'criptomoneda', 'tarjeta', 'credito', 'debito', 'skins', 'skin',
+    'de', 'del', 'la', 'el', 'los', 'las', 'mi', 'mis', 'en', 'con', 'para', 'a'
+  ]);
+
+  function escapeRegex(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function matchesBrandKey(normText, normKey) {
+    if (!normText || !normKey) return false;
+    // Evitar falsos positivos en claves cortas (ej. "ing" en "parking", "sol" en "consolidado")
+    const re = new RegExp(`(^|[^a-z0-9])${escapeRegex(normKey)}($|[^a-z0-9])`);
+    return re.test(normText);
+  }
+
+  function findCatalogBrand(rawText) {
+    const normText = MP.utils.normalizeText(rawText).trim();
+    if (!normText) return null;
+    for (const brand of BRAND_CATALOG) {
+      for (const k of brand.keys) {
+        const normKey = MP.utils.normalizeText(k).trim();
+        if (matchesBrandKey(normText, normKey)) {
+          return brand;
+        }
+      }
+    }
+    return null;
+  }
+
+  function buildFaviconUrl(domain) {
+    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`;
+  }
+
+  function buildCryptoIconUrl(symbol) {
+    return `https://assets.coincap.io/assets/icons/${encodeURIComponent(symbol.toLowerCase())}@2x.png`;
+  }
+
+  function inferSmartUrl(rawText, { category, effectiveTag, isFromCustomTag }) {
+    const norm = MP.utils.normalizeText(rawText).trim();
+    if (!norm || norm.length < 2) return null;
+
+    // Nunca adivinar dominio en Vivienda o Pasivos salvo que venga de un tag personalizado
+    if (!isFromCustomTag && (category === 'vivienda' || category === 'pasivos')) {
+      return null;
+    }
+
+    // Si es claramente personal/genérico y no es un tag personalizado, saltar Capa 2
+    if (!isFromCustomTag) {
+      const words = norm.split(/[^a-z0-9]+/).filter(Boolean);
+      if (words.some((w) => PERSONAL_OR_GENERIC.includes(w))) {
+        return null;
+      }
+    }
+
+    // Limpiar palabras de relleno
+    const tokens = norm
+      .split(/[^a-z0-9]+/)
+      .filter((t) => t && !FILLER_WORDS.has(t) && !/^\d+$/.test(t));
+
+    if (tokens.length === 0) return null;
+
+    // Si es una cripto con ticker corto (2-5 letras), intentar icono cripto primero
+    const normTag = MP.utils.normalizeText(effectiveTag || '');
+    if (normTag.includes('cripto') && tokens.length === 1 && /^[a-z]{2,5}$/.test(tokens[0])) {
+      return buildCryptoIconUrl(tokens[0]);
+    }
+
+    // Construir dominio limpio (máximo 3 palabras unidas: ej. "bank of america" -> "bankofamerica.com")
+    const slug = tokens.slice(0, 3).join('');
+    if (slug.length < 2 || slug.length > 28) return null;
+    return buildFaviconUrl(`${slug}.com`);
+  }
+
+  function isCustomUserTag(tag, category) {
+    if (!tag || !String(tag).trim()) return false;
+    const normTag = MP.utils.normalizeText(tag).trim();
+    const builtIns = (MP.utils.TAG_PRESETS[category] || []).map((t) => MP.utils.normalizeText(t).trim());
+    return !builtIns.includes(normTag);
+  }
+
+  function resolveLogoSpec(item, options = {}) {
+    const { customTags = [], autoLogos = true } = options;
+    const category = item.category || 'otros';
+    const effectiveTag = (item.tag && String(item.tag).trim())
+      ? String(item.tag).trim()
+      : MP.utils.detectItemTag(item.name || '', category, customTags, item.direction || 'pagar');
+
+    // Regla doble: si el tag es personalizado (ej. CS2), priorizar el TAG; si es genérico (ej. Cuenta corriente), usar el NOMBRE
+    const useCustomTag = isCustomUserTag(effectiveTag, category);
+    const sourceText = useCustomTag ? effectiveTag : (item.name || '');
+
+    // Capa 1: Diccionario curado
+    const brand = findCatalogBrand(sourceText);
+    if (brand) {
+      let imgUrl = null;
+      if (autoLogos && navigator.onLine) {
+        imgUrl = brand.cryptoSymbol ? buildCryptoIconUrl(brand.cryptoSymbol) : buildFaviconUrl(brand.domain);
+      }
+      return {
+        source: useCustomTag ? 'tag' : 'name',
+        imgUrl,
+        fallbackBadge: {
+          label: brand.label,
+          bg: brand.bg,
+          fg: brand.fg
+        }
+      };
+    }
+
+    // Capa 2: Deducción inteligente de dominio / cripto para marcas nuevas
+    if (autoLogos && navigator.onLine) {
+      const guessedUrl = inferSmartUrl(sourceText, {
+        category,
+        effectiveTag,
+        isFromCustomTag: useCustomTag
+      });
+      if (guessedUrl) {
+        return {
+          source: useCustomTag ? 'tag' : 'name',
+          imgUrl: guessedUrl,
+          fallbackBadge: null
+        };
+      }
+    }
+
+    // Capa 3: Sin marca -> icono limpio de categoría
+    return {
+      source: 'category',
+      imgUrl: null,
+      fallbackBadge: null
+    };
+  }
+
+  function applyFallbackContent(el, catMeta, iconClass, fallbackBadge) {
+    el.className = `cat-icon ${iconClass}`;
+    el.style.background = '';
+    el.style.color = '';
+
+    if (fallbackBadge) {
+      el.classList.add('is-brand-badge');
+      el.style.background = fallbackBadge.bg;
+      el.style.color = fallbackBadge.fg;
+      const span = document.createElement('span');
+      span.className = 'brand-monogram';
+      if (fallbackBadge.label.length >= 4) span.classList.add('is-compact');
+      span.textContent = fallbackBadge.label;
+      el.innerHTML = '';
+      el.appendChild(span);
+    } else {
+      el.innerHTML = catMeta.iconSvg;
+    }
+  }
+
+  function renderIconElement(item, catMeta, iconClass, options = {}) {
+    const el = document.createElement('div');
+    const spec = resolveLogoSpec(item, options);
+
+    // Pintar primero respaldo limpio (cero parpadeo y cero imágenes rotas)
+    applyFallbackContent(el, catMeta, iconClass, spec.fallbackBadge);
+
+    if (!spec.imgUrl) return el;
+
+    const cached = urlStatusCache.get(spec.imgUrl);
+    if (cached === 'fail') return el;
+
+    const mountImage = () => {
+      const img = document.createElement('img');
+      img.className = 'brand-logo-img';
+      img.src = spec.imgUrl;
+      img.alt = '';
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
+      el.className = `cat-icon has-logo`;
+      el.style.background = '';
+      el.style.color = '';
+      el.innerHTML = '';
+      el.appendChild(img);
+    };
+
+    if (cached === 'ok') {
+      mountImage();
+      return el;
+    }
+
+    // Precargar en memoria para validar tamaño real (> 16px descarta el globo genérico de Google)
+    const probe = new Image();
+    probe.referrerPolicy = 'no-referrer';
+    probe.onload = () => {
+      if (probe.naturalWidth > 16 && probe.naturalHeight > 16) {
+        urlStatusCache.set(spec.imgUrl, 'ok');
+        mountImage();
+      } else {
+        urlStatusCache.set(spec.imgUrl, 'fail');
+      }
+    };
+    probe.onerror = () => {
+      urlStatusCache.set(spec.imgUrl, 'fail');
+    };
+    probe.src = spec.imgUrl;
+
+    return el;
+  }
+
+  MP.logos = {
+    BRAND_CATALOG,
+    resolveLogoSpec,
+    renderIconElement
+  };
+})();

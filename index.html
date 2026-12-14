@@ -1,384 +1,576 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>Mi Patrimonio - Control Profesional</title>
-  <link rel="stylesheet" href="style.css">
-  <link rel="manifest" href="manifest.json">
-  <!-- PWA & iOS Safari tags -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>MiPatrimonio V2 — Patrimonio Neto</title>
+  <meta name="description" content="Controla tu patrimonio neto, inversiones, pasivos y objetivos 100% offline">
+  <meta name="theme-color" content="#0b0d12">
+
+  <!-- PWA & iOS -->
+  <link rel="manifest" href="./manifest.json">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="icono.png">
+  <link rel="apple-touch-icon" href="./icono.png">
+  <link rel="icon" type="image/png" href="./icono.png">
+
+  <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
-  <div class="app-layout">
-    <!-- Header Navigation (Estilo iOS Professional Polish) -->
-    <header class="ios-header">
-      <div class="ios-header-container">
-        <div class="header-logo-group">
-          <div class="app-logo">
-            <div class="logo-circle"></div>
+  <div class="app-shell">
+    <!-- CABECERA FINTECH (Estilo B) -->
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand-group">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="8"></circle>
+              <path d="M12 8v8"></path>
+              <path d="M9.5 10.5c0-1.1 1.1-2 2.5-2s2.5.9 2.5 2-1.1 1.7-2.5 2-2.5.9-2.5 2 1.1 2 2.5 2 2.5-.9 2.5-2"></path>
+            </svg>
           </div>
-          <h1 class="ios-header-title">Patrimonio Neto</h1>
+          <h1 class="brand-title">Patrimonio Neto</h1>
+          <span class="status-dot-badge is-offline hidden" id="network-badge" role="status">
+            <span class="status-dot"></span>
+            <span id="network-label">Sin conexión</span>
+          </span>
         </div>
+
         <div class="header-actions">
-          <span class="offline-badge">OFFLINE MODE</span>
-          <button class="add-header-btn" onclick="openAddModal()">+ Añadir</button>
+          <button type="button" class="icon-btn" id="btn-discreet-header" aria-label="Alternar modo discreto" aria-pressed="false"></button>
+          <button type="button" class="btn-primary-pill" id="btn-open-add">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>Nuevo</span>
+          </button>
         </div>
       </div>
     </header>
 
-    <main class="ios-container">
-      <!-- VISTA: RESUMEN (POR DEFECTO) -->
-      <div id="view-resumen">
-      <!-- Tarjeta de Resumen Principal -->
-      <section class="net-worth-hero">
-        <p class="net-worth-label">Balance Total</p>
-        <div class="net-worth-amount" id="total-net-worth">0,00 €</div>
-        
-
-        <!-- Barra de distribución visual -->
-        <div class="distribution-bar">
-          <div class="bar-segment cuentas-bar" id="bar-cuentas" style="width: 0%"></div>
-          <div class="bar-segment inversiones-bar" id="bar-inversiones" style="width: 0%"></div>
-          <div class="bar-segment otros-bar" id="bar-otros" style="width: 0%"></div>
+    <main class="app-main">
+      <!-- ==================== VISTA 1: RESUMEN ==================== -->
+      <section class="view-panel is-active" data-view="resumen">
+        <!-- Hero Numérico (Estilo B) -->
+        <div class="hero-section">
+          <div class="hero-eyebrow">Balance Neto Total</div>
+          <div class="hero-balance-row">
+            <div class="hero-amount tabular" id="hero-net-worth">0,00 €</div>
+            <span class="delta-pill tabular hidden" id="hero-delta-pill"></span>
+          </div>
+          <div class="hero-submetrics tabular">
+            <span class="hero-submetric">Activos: <strong id="hero-total-assets">0,00 €</strong></span>
+            <span class="hero-submetric is-liability hidden" id="hero-liabilities-wrap">A pagar: <strong id="hero-total-liabilities">0,00 €</strong></span>
+          </div>
         </div>
-        
-        <!-- Leyenda interactiva -->
-        <div class="distribution-legend">
-          <div class="legend-item">
-            <span class="legend-dot cuentas-color"></span>
-            <span class="legend-text">Cuentas: <b id="lbl-cuentas-pct">0%</b></span>
+
+        <!-- Grid Superior: Gráfica + Distribución (Estilo A) y Objetivo (Estilo A) -->
+        <div class="dashboard-top-grid">
+          <article class="card">
+            <div class="card-head">
+              <span class="card-title">Evolución y Distribución</span>
+              <span class="card-caption" id="summary-chart-caption">Sin histórico aún</span>
+            </div>
+
+            <div class="chart-box" id="summary-chart"></div>
+
+            <div class="distribution-bar" aria-label="Distribución de activos">
+              <div class="bar-segment cuentas" id="bar-cuentas" style="width: 0%"></div>
+              <div class="bar-segment inversiones" id="bar-inversiones" style="width: 0%"></div>
+              <div class="bar-segment otros" id="bar-otros" style="width: 0%"></div>
+              <div class="bar-segment vivienda" id="bar-vivienda" style="width: 0%"></div>
+            </div>
+
+            <div class="distribution-footer">
+              <div class="distribution-legend tabular">
+                <span class="legend-item">
+                  <span class="legend-dot cuentas"></span>
+                  Cuentas <strong id="pct-cuentas">0%</strong>
+                </span>
+                <span class="legend-item">
+                  <span class="legend-dot inversiones"></span>
+                  Inversiones <strong id="pct-inversiones">0%</strong>
+                </span>
+                <span class="legend-item">
+                  <span class="legend-dot otros"></span>
+                  Otros <strong id="pct-otros">0%</strong>
+                </span>
+                <span class="legend-item hidden" id="legend-vivienda">
+                  <span class="legend-dot vivienda"></span>
+                  Vivienda <strong id="pct-vivienda">0%</strong>
+                </span>
+              </div>
+              <div class="distribution-pills">
+                <span class="receivable-pill tabular hidden" id="distribution-receivable-pill"></span>
+                <span class="liability-pill tabular hidden" id="distribution-liability-pill"></span>
+              </div>
+            </div>
+          </article>
+
+          <article class="card goal-card" id="goal-card" role="button" tabindex="0" aria-label="Editar objetivo de patrimonio">
+            <div class="goal-header-row">
+              <div>
+                <div class="card-title" id="goal-title-display">Objetivo de Patrimonio</div>
+                <div class="goal-target-amount tabular" id="goal-target-display">60.000,00 €</div>
+              </div>
+              <div class="goal-pct-badge tabular" id="goal-pct-display">0%</div>
+            </div>
+
+            <div class="goal-progress-track">
+              <div class="goal-progress-fill" id="goal-progress-fill" style="width: 0%"></div>
+            </div>
+
+            <div class="goal-meta-row">
+              <span class="tabular" id="goal-remaining-display">Faltan 60.000,00 €</span>
+              <span class="goal-edit-link">Editar meta</span>
+            </div>
+          </article>
+        </div>
+
+        <!-- Buscador, Filtros y Ordenación -->
+        <div class="toolbar-section" id="toolbar-section">
+          <div class="search-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="search" class="search-input" id="search-input" placeholder="Buscar cuenta, ETF, vivienda, deuda...">
           </div>
-          <div class="legend-item">
-            <span class="legend-dot inversiones-color"></span>
-            <span class="legend-text">Inversión: <b id="lbl-inversiones-pct">0%</b></span>
+
+          <div class="filter-controls">
+            <div class="filter-chips" role="tablist" aria-label="Filtrar categorías">
+              <button type="button" class="filter-chip is-active" data-filter="all">Todos</button>
+              <button type="button" class="filter-chip" data-filter="cuentas">Cuentas</button>
+              <button type="button" class="filter-chip" data-filter="inversiones">Inversión</button>
+              <button type="button" class="filter-chip" data-filter="otros">Otros</button>
+              <button type="button" class="filter-chip" data-filter="vivienda">Vivienda</button>
+              <button type="button" class="filter-chip" data-filter="pasivos">Deudas</button>
+            </div>
+            <select class="sort-select" id="sort-select" aria-label="Ordenar elementos">
+              <option value="value-desc">Mayor valor</option>
+              <option value="value-asc">Menor valor</option>
+              <option value="name-asc">Nombre A-Z</option>
+              <option value="date-desc">Más reciente</option>
+            </select>
           </div>
-          <div class="legend-item">
-            <span class="legend-dot otros-color"></span>
-            <span class="legend-text">Otros: <b id="lbl-otros-pct">0%</b></span>
+        </div>
+
+        <!-- Estado vacío global (solo cuando no hay ningún elemento o sin resultados) -->
+        <div class="card empty-portfolio-card hidden" id="empty-portfolio-state">
+          <div class="empty-portfolio-title" id="empty-portfolio-title">Tu patrimonio está vacío</div>
+          <p class="form-helper" id="empty-portfolio-desc">Añade tu primera cuenta, inversión, vivienda o deuda para empezar a ver tus apartados y gráficos.</p>
+          <button type="button" class="btn-primary-pill" id="btn-empty-add">+ Añadir primer elemento</button>
+        </div>
+
+        <!-- Listas Fintech por Categoría (Estilo B — solo visibles si tienen datos) -->
+        <div class="categories-grid" id="categories-grid">
+          <div class="category-block is-hidden" id="block-cuentas">
+            <div class="category-header">
+              <h2 class="category-title">Cuentas Bancarias</h2>
+              <span class="category-total tabular" id="total-cuentas">0,00 €</span>
+            </div>
+            <div class="fintech-list" id="list-cuentas"></div>
+          </div>
+
+          <div class="category-block is-hidden" id="block-inversiones">
+            <div class="category-header">
+              <h2 class="category-title">Inversiones y Bolsa</h2>
+              <span class="category-total tabular" id="total-inversiones">0,00 €</span>
+            </div>
+            <div class="fintech-list" id="list-inversiones"></div>
+          </div>
+
+          <div class="category-block is-hidden" id="block-otros">
+            <div class="category-header">
+              <h2 class="category-title">Otros Activos</h2>
+              <span class="category-total tabular" id="total-otros">0,00 €</span>
+            </div>
+            <div class="fintech-list" id="list-otros"></div>
+          </div>
+
+          <div class="category-block is-hidden" id="block-vivienda">
+            <div class="category-header">
+              <h2 class="category-title">Vivienda</h2>
+              <span class="category-total tabular" id="total-vivienda">0,00 €</span>
+            </div>
+            <div class="fintech-list" id="list-vivienda"></div>
+          </div>
+
+          <div class="category-block is-hidden" id="block-pasivos">
+            <div class="category-header">
+              <h2 class="category-title">Deudas y Préstamos</h2>
+              <span class="category-total tabular" id="total-pasivos">0,00 €</span>
+            </div>
+            <div class="fintech-list" id="list-pasivos"></div>
           </div>
         </div>
       </section>
 
-      <!-- Grid de Categorías (Adaptable Móvil / Escritorio) -->
-      <section class="categories-grid">
-        <!-- CATEGORÍA 1: Cuentas Bancarias -->
-        <div class="category-column">
-          <div class="category-header">
-            <h3 class="category-title">Cuentas Bancarias</h3>
-            <span class="category-total" id="total-cuentas-header">0,00 €</span>
-          </div>
-          <div class="ios-list-group" id="list-cuentas">
-            <!-- Generado dinámicamente -->
-          </div>
+      <!-- ==================== VISTA 2: HISTÓRICO ==================== -->
+      <section class="view-panel" data-view="historico">
+        <div class="view-header">
+          <h2 class="view-title">Histórico</h2>
+          <button type="button" class="btn-emerald-pill" id="btn-open-snapshot">
+            + Guardar Snapshot
+          </button>
         </div>
 
-        <!-- CATEGORÍA 2: Inversiones -->
-        <div class="category-column">
-          <div class="category-header">
-            <h3 class="category-title">Inversiones y Bolsa</h3>
-            <span class="category-total" id="total-inversiones-header">0,00 €</span>
+        <article class="card history-chart-card">
+          <div class="card-head">
+            <span class="card-title">Curva de Patrimonio Neto</span>
+            <span class="card-caption">Toca un punto para ver el importe</span>
           </div>
-          <div class="ios-list-group" id="list-inversiones">
-            <!-- Generado dinámicamente -->
-          </div>
-        </div>
+          <div class="chart-box is-large" id="history-chart"></div>
+        </article>
 
-        <!-- CATEGORÍA 3: Otros Activos -->
-        <div class="category-column">
-          <div class="category-header">
-            <h3 class="category-title">Otros Activos</h3>
-            <span class="category-total" id="total-otros-header">0,00 €</span>
-          </div>
-          <div class="ios-list-group" id="list-otros">
-            <!-- Generado dinámicamente -->
-          </div>
-        </div>
+        <div class="snapshot-grid" id="snapshot-list"></div>
       </section>
-      </div>
 
-      <!-- VISTA: HISTÓRICO -->
-      <div id="view-historico" style="display: none;">
-        <header class="view-header">
-          <h2 class="view-title">Histórico de Snapshots</h2>
-          <button class="add-snapshot-btn" onclick="openSnapshotModal()">Guardar Snapshot</button>
-        </header>
-        <div id="snapshot-list" class="snapshot-list-container">
-          <!-- Snapshots generados dinámicamente -->
-        </div>
-      </div>
-
-      <!-- VISTA: AJUSTES -->
-      <div id="view-ajustes" style="display: none;">
-        <header class="view-header">
+      <!-- ==================== VISTA 3: AJUSTES ==================== -->
+      <section class="view-panel" data-view="ajustes">
+        <div class="view-header">
           <h2 class="view-title">Ajustes</h2>
-        </header>
-        <div class="ios-list-group">
-          <div class="ios-list-item">
-            <div class="item-left">
-              <span class="item-name">Modo Oscuro</span>
-            </div>
-            <div class="item-right">
-              <label class="ios-switch">
-                <input type="checkbox" id="dark-mode-toggle">
-                <span class="slider round"></span>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-group-title">Apariencia y Privacidad</div>
+          <div class="settings-list">
+            <div class="settings-row">
+              <div class="settings-label-wrap">
+                <span class="settings-label">Modo Oscuro</span>
+                <span class="settings-desc">Tema oscuro fintech de alto contraste</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="toggle-dark-mode">
+                <span class="switch-slider"></span>
               </label>
             </div>
-          </div>
-          <div class="ios-list-item">
-            <div class="item-left">
-              <span class="item-name">Modo Discreto</span>
-            </div>
-            <div class="item-right">
-              <label class="ios-switch">
-                <input type="checkbox" id="discreet-mode-toggle">
-                <span class="slider round"></span>
+
+            <div class="settings-row">
+              <div class="settings-label-wrap">
+                <span class="settings-label">Modo Discreto</span>
+                <span class="settings-desc">Oculta todos los importes y rentabilidades</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="toggle-discreet-mode">
+                <span class="switch-slider"></span>
               </label>
             </div>
-          </div>
-          <div class="ios-list-item" onclick="openPinSetup()">
-            <div class="item-left">
-              <span class="item-name">Seguridad (PIN)</span>
-              <span class="item-subtitle" id="pin-status-text">Desactivado</span>
-            </div>
-            <div class="item-right">
-              <span style="color: var(--ios-gray-dark); font-size: 20px; font-weight: 400; line-height: 1;">›</span>
-            </div>
-          </div>
-          <div class="ios-list-item">
-            <div class="item-left">
-              <span class="item-name">Face ID / Touch ID</span>
-              <span class="item-subtitle" id="biometric-status-text">Desactivado</span>
-            </div>
-            <div class="item-right">
-              <label class="ios-switch">
-                <input type="checkbox" id="biometric-toggle">
-                <span class="slider round"></span>
+
+            <div class="settings-row">
+              <div class="settings-label-wrap">
+                <span class="settings-label">Logos automáticos</span>
+                <span class="settings-desc">Carga logos de bancos, marcas y tags con conexión</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="toggle-auto-logos" checked>
+                <span class="switch-slider"></span>
               </label>
-            </div>
-          </div>
-          <!-- Opción principal de Copia de Seguridad -->
-          <div class="ios-list-item" onclick="openBackupSubmenu()">
-            <div class="item-left">
-              <span class="item-name">Copia de Seguridad</span>
-            </div>
-            <div class="item-right">
-              <span style="color: var(--ios-gray-dark); font-size: 20px; font-weight: 400; line-height: 1;">›</span>
             </div>
           </div>
         </div>
-      </div>
-      
-      <!-- Subvista de Copia de Seguridad -->
-      <div id="view-backup-menu" style="display: none;">
-        <header class="view-header">
-          <button class="ios-modal-btn cancel" onclick="closeBackupSubmenu()" style="padding: 0; font-size: 16px;">◀ Volver</button>
-          <h2 class="view-title">Copia de Seguridad</h2>
-          <div style="width: 60px;"></div>
-        </header>
-        <div class="ios-list-group">
-          <div class="ios-list-item" onclick="exportData()">
-            <div class="item-left">
-              <span class="item-name">Exportar Copia de Seguridad</span>
+
+        <div class="settings-group">
+          <div class="settings-group-title">Seguridad</div>
+          <div class="settings-list">
+            <button type="button" class="settings-row is-clickable" id="btn-pin-settings">
+              <div class="settings-label-wrap">
+                <span class="settings-label">Bloqueo con PIN</span>
+                <span class="settings-desc" id="pin-status-desc">Desactivado</span>
+              </div>
+              <span class="chevron">›</span>
+            </button>
+
+            <div class="settings-row">
+              <div class="settings-label-wrap">
+                <span class="settings-label">Face ID / Touch ID</span>
+                <span class="settings-desc" id="biometric-status-desc">Desactivado</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="toggle-biometric">
+                <span class="switch-slider"></span>
+              </label>
             </div>
-          </div>
-          <div class="ios-list-item" onclick="document.getElementById('import-file').click()">
-            <div class="item-left">
-              <span class="item-name">Importar Copia de Seguridad</span>
-            </div>
-            <input type="file" id="import-file" style="display:none" onchange="importData(event)">
           </div>
         </div>
-      </div>
+
+        <div class="settings-group">
+          <div class="settings-group-title">Objetivo y Datos</div>
+          <div class="settings-list">
+            <button type="button" class="settings-row is-clickable" id="btn-edit-goal-settings">
+              <div class="settings-label-wrap">
+                <span class="settings-label">Meta de Patrimonio</span>
+                <span class="settings-desc" id="goal-settings-desc">Objetivo de Patrimonio · 60.000,00 €</span>
+              </div>
+              <span class="chevron">›</span>
+            </button>
+
+            <button type="button" class="settings-row is-clickable" id="btn-export-backup">
+              <div class="settings-label-wrap">
+                <span class="settings-label">Exportar Copia de Seguridad (.json)</span>
+                <span class="settings-desc">Descarga tus activos, pasivos, objetivo y snapshots</span>
+              </div>
+              <span class="chevron">›</span>
+            </button>
+
+            <button type="button" class="settings-row is-clickable" id="btn-import-backup">
+              <div class="settings-label-wrap">
+                <span class="settings-label">Importar Copia de Seguridad</span>
+                <span class="settings-desc">Compatible con copias de V2 y de MiPatrimonio V1</span>
+              </div>
+              <span class="chevron">›</span>
+            </button>
+            <input type="file" id="input-import-file" accept=".json,application/json" class="hidden">
+
+            <button type="button" class="settings-row is-clickable" id="btn-reset-data">
+              <div class="settings-label-wrap">
+                <span class="settings-label is-danger">Restablecer todos los datos</span>
+                <span class="settings-desc">Limpia los datos guardados en este dispositivo</span>
+              </div>
+              <span class="chevron">›</span>
+            </button>
+          </div>
+        </div>
+      </section>
     </main>
 
-    <!-- Bottom Tab Bar navigation -->
-    <nav class="bottom-tab-bar">
-      <div class="tab-item active" id="tab-resumen" onclick="switchView('resumen')">
-        <svg class="tab-icon" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-          <polyline points="9 22 9 12 15 12 15 22"></polyline>
-        </svg>
-        <span>Resumen</span>
-      </div>
-      <div class="tab-item" id="tab-historico" onclick="switchView('historico')">
-        <svg class="tab-icon" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10"></circle>
-          <polyline points="12 6 12 12 16 14"></polyline>
-        </svg>
-        <span>Histórico</span>
-      </div>
-      <div class="tab-item" id="tab-ajustes" onclick="switchView('ajustes')">
-        <svg class="tab-icon" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="3"></circle>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-        </svg>
-        <span>Ajustes</span>
-      </div>
-    </nav>
+    <!-- BARRA DE NAVEGACIÓN FLOTANTE (Estilo B) -->
+    <div class="floating-nav-wrap">
+      <nav class="floating-nav" aria-label="Navegación principal">
+        <button type="button" class="nav-pill-btn is-active" data-nav="resumen">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path>
+          </svg>
+          <span>Resumen</span>
+        </button>
 
-  <!-- MODAL: AÑADIR ACTIVO -->
-  <div class="ios-modal-overlay" id="add-modal">
-    <div class="ios-modal-sheet">
-      <div class="ios-modal-header">
-        <button class="ios-modal-btn cancel" onclick="closeAddModal()">Cancelar</button>
-        <span class="ios-modal-title">Nuevo Activo</span>
-        <button class="ios-modal-btn save" onclick="submitAddAsset()">Añadir</button>
+        <button type="button" class="nav-pill-btn" data-nav="historico">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+          <span>Histórico</span>
+        </button>
+
+        <button type="button" class="nav-pill-btn" data-nav="ajustes">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span>Ajustes</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: AÑADIR / EDITAR ELEMENTO ==================== -->
+  <div class="modal-overlay" id="modal-item" role="dialog" aria-modal="true" aria-labelledby="item-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <button type="button" class="modal-action-btn is-muted" data-close-modal="modal-item">Cancelar</button>
+        <span class="modal-title" id="item-modal-title">Nuevo Elemento</span>
+        <button type="button" class="modal-action-btn" id="btn-save-item">Añadir</button>
       </div>
-      <form class="ios-modal-form" onsubmit="event.preventDefault(); submitAddAsset();">
-        <div class="ios-form-group">
-          <label class="ios-form-label">NOMBRE</label>
-          <input type="text" class="ios-form-input" id="add-name" placeholder="Ej: BBVA, Cuenta Ahorro, Coche..." required>
+      <form class="modal-body" id="form-item">
+        <input type="hidden" id="item-id">
+
+        <div class="form-field">
+          <label class="form-label" for="item-name">NOMBRE</label>
+          <div class="name-input-with-preview">
+            <div class="logo-preview-slot" id="item-logo-preview" aria-hidden="true"></div>
+            <input type="text" class="form-input" id="item-name" placeholder="Ej: BBVA, MSCI World ETF, Hipoteca..." required>
+          </div>
         </div>
-        <div class="ios-form-group">
-          <label class="ios-form-label">CATEGORÍA</label>
-          <select class="ios-form-select" id="add-category" onchange="toggleInversionesFields('add')">
+
+        <div class="form-field">
+          <label class="form-label" for="item-category">CATEGORÍA</label>
+          <select class="form-select" id="item-category">
             <option value="cuentas">Cuentas Bancarias y Efectivo</option>
             <option value="inversiones">Inversiones y Bolsa</option>
-            <option value="otros">Otros Activos y Propiedades</option>
+            <option value="otros">Otros Activos</option>
+            <option value="vivienda">Vivienda e Inmuebles</option>
+            <option value="pasivos">Deudas y Préstamos (A pagar / A cobrar)</option>
           </select>
         </div>
-        <!-- Campos específicos de Inversiones (ocultos por defecto) -->
-        <div id="add-inversiones-fields" style="display: none;">
-          <div class="ios-form-group">
-            <label class="ios-form-label">NÚMERO DE ACCIONES/ETF</label>
-            <input type="number" step="any" class="ios-form-input" id="add-shares" placeholder="Ej: 10" oninput="calculateTotalValue('add')">
-          </div>
-          <div class="ios-form-group">
-            <label class="ios-form-label">PRECIO UNITARIO (€)</label>
-            <input type="number" step="0.0001" class="ios-form-input" id="add-unit-price" placeholder="Ej: 87.5" oninput="calculateTotalValue('add')">
+
+        <div class="form-field hidden" id="item-debt-direction-field">
+          <label class="form-label">TIPO DE OPERACIÓN</label>
+          <div class="segmented-control" role="radiogroup" aria-label="Dirección de la deuda">
+            <button type="button" class="segmented-btn is-pay is-active" data-debt-dir="pagar" role="radio" aria-checked="true">A pagar (Debo −)</button>
+            <button type="button" class="segmented-btn is-receive" data-debt-dir="cobrar" role="radio" aria-checked="false">A cobrar (Me deben +)</button>
           </div>
         </div>
-        <div class="ios-form-group">
-          <label class="ios-form-label">VALOR ACTUAL (€)</label>
-          <input type="number" step="0.01" class="ios-form-input" id="add-value" placeholder="Ej: 5400" required>
+
+        <div class="form-field">
+          <div class="tag-label-row">
+            <label class="form-label">TIPO / ETIQUETA</label>
+            <span class="tag-live-preview" id="item-tag-preview">Auto: Cuenta corriente</span>
+          </div>
+          <div class="tag-chips-row" id="item-tag-chips" role="radiogroup" aria-label="Tipo de activo"></div>
+          <div class="custom-tag-row hidden" id="custom-tag-creator">
+            <input type="text" class="form-input custom-tag-input" id="custom-tag-input" form="__none__" maxlength="30" placeholder="Ej: CS2, Relojes, Oro...">
+            <button type="button" class="btn-primary-pill" id="btn-confirm-custom-tag">Añadir</button>
+            <button type="button" class="icon-btn" id="btn-cancel-custom-tag" aria-label="Cancelar nueva etiqueta">✕</button>
+          </div>
         </div>
-        <div class="ios-form-group">
-          <label class="ios-form-label">COSTE ORIGINAL (€)</label>
-          <input type="number" step="0.01" class="ios-form-input" id="add-original-cost" placeholder="Ej: 5000">
+
+        <div class="form-row-2 hidden" id="item-inv-fields">
+          <div class="form-field">
+            <label class="form-label" for="item-shares">ACCIONES / UDS</label>
+            <input type="number" step="any" min="0" class="form-input tabular" id="item-shares" placeholder="Ej: 15">
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="item-unit-price">PRECIO UNITARIO (€)</label>
+            <input type="number" step="0.0001" min="0" class="form-input tabular" id="item-unit-price" placeholder="Ej: 92.40">
+          </div>
         </div>
-        <div class="ios-form-group">
-          <label class="ios-form-label">FECHA DE ÚLTIMA ACTUALIZACIÓN</label>
-          <input type="date" class="ios-form-input" id="add-date" required>
+
+        <div class="form-field">
+          <label class="form-label" id="item-value-label" for="item-value">VALOR ACTUAL (€)</label>
+          <input type="number" step="0.01" min="0" class="form-input tabular" id="item-value" placeholder="Ej: 5400" required>
+        </div>
+
+        <div class="form-field hidden" id="item-cost-field">
+          <label class="form-label" for="item-original-cost">COSTE ORIGINAL (€) — OPCIONAL</label>
+          <input type="number" step="0.01" min="0" class="form-input tabular" id="item-original-cost" placeholder="Para calcular rentabilidad">
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="item-date">ÚLTIMA ACTUALIZACIÓN</label>
+          <input type="date" class="form-input" id="item-date" required>
+        </div>
+
+        <div class="hidden" id="item-delete-wrap" style="margin-top: 6px;">
+          <button type="button" class="btn-full-danger" id="btn-delete-item">Eliminar Elemento</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- MODAL: EDITAR ACTIVO -->
-  <div class="ios-modal-overlay" id="edit-modal">
-    <div class="ios-modal-sheet">
-      <div class="ios-modal-header">
-        <button class="ios-modal-btn cancel" onclick="closeEditModal()">Cancelar</button>
-        <span class="ios-modal-title">Editar Activo</span>
-        <button class="ios-modal-btn save" onclick="submitEditAsset()">Guardar</button>
+  <!-- ==================== MODAL: EDITAR OBJETIVO ==================== -->
+  <div class="modal-overlay" id="modal-goal" role="dialog" aria-modal="true" aria-labelledby="goal-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <button type="button" class="modal-action-btn is-muted" data-close-modal="modal-goal">Cancelar</button>
+        <span class="modal-title" id="goal-modal-title">Editar Objetivo</span>
+        <button type="button" class="modal-action-btn" id="btn-save-goal">Guardar</button>
       </div>
-      <form class="ios-modal-form" onsubmit="event.preventDefault(); submitEditAsset();">
-        <input type="hidden" id="edit-id">
-        <div class="ios-form-group">
-          <label class="ios-form-label">NOMBRE</label>
-          <input type="text" class="ios-form-input" id="edit-name" required>
+      <form class="modal-body" id="form-goal">
+        <div class="form-field">
+          <label class="form-label" for="goal-input-title">NOMBRE DE LA META</label>
+          <input type="text" class="form-input" id="goal-input-title" placeholder="Ej: Objetivo de Patrimonio, Entrada piso...">
         </div>
-        <div class="ios-form-group">
-          <label class="ios-form-label">CATEGORÍA</label>
-          <select class="ios-form-select" id="edit-category" onchange="toggleInversionesFields('edit')">
-            <option value="cuentas">Cuentas Bancarias y Efectivo</option>
-            <option value="inversiones">Inversiones y Bolsa</option>
-            <option value="otros">Otros Activos y Propiedades</option>
-          </select>
-        </div>
-        <!-- Campos específicos de Inversiones (ocultos por defecto) -->
-        <div id="edit-inversiones-fields" style="display: none;">
-          <div class="ios-form-group">
-            <label class="ios-form-label">NÚMERO DE ACCIONES/ETF</label>
-            <input type="number" step="any" class="ios-form-input" id="edit-shares" oninput="calculateTotalValue('edit')">
-          </div>
-          <div class="ios-form-group">
-            <label class="ios-form-label">PRECIO UNITARIO (€)</label>
-            <input type="number" step="0.0001" class="ios-form-input" id="edit-unit-price" oninput="calculateTotalValue('edit')">
-          </div>
-        </div>
-        <div class="ios-form-group">
-          <label class="ios-form-label">VALOR ACTUAL (€)</label>
-          <input type="number" step="0.01" class="ios-form-input" id="edit-value" required>
-        </div>
-        <div class="ios-form-group">
-          <label class="ios-form-label">COSTE ORIGINAL (€)</label>
-          <input type="number" step="0.01" class="ios-form-input" id="edit-original-cost">
-        </div>
-        <div class="ios-form-group">
-          <label class="ios-form-label">FECHA DE ÚLTIMA ACTUALIZACIÓN</label>
-          <input type="date" class="ios-form-input" id="edit-date" required>
-        </div>
-        <div style="padding: 16px 0;">
-          <button type="button" class="ios-btn-danger" onclick="triggerDeleteAsset()">Eliminar Activo</button>
+        <div class="form-field">
+          <label class="form-label" for="goal-input-target">IMPORTE OBJETIVO (€)</label>
+          <input type="number" step="100" min="1" class="form-input tabular" id="goal-input-target" placeholder="Ej: 60000" required>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- MODAL: DETALLE DE SNAPSHOT -->
-  <div class="ios-modal-overlay" id="snapshot-detail-modal">
-    <div class="ios-modal-sheet">
-      <div class="ios-modal-header">
-        <button class="ios-modal-btn cancel" onclick="closeSnapshotDetailModal()">Cerrar</button>
-        <span class="ios-modal-title" id="detail-snapshot-title">Detalle Snapshot</span>
-        <div style="width: 60px;"></div> <!-- Spacer para equilibrar -->
+  <!-- ==================== MODAL: GUARDAR SNAPSHOT ==================== -->
+  <div class="modal-overlay" id="modal-snapshot" role="dialog" aria-modal="true" aria-labelledby="snap-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <button type="button" class="modal-action-btn is-muted" data-close-modal="modal-snapshot">Cancelar</button>
+        <span class="modal-title" id="snap-modal-title">Guardar Snapshot</span>
+        <button type="button" class="modal-action-btn" id="btn-save-snapshot">Guardar</button>
       </div>
-      <div class="ios-modal-form" style="max-height: 70vh; overflow-y: auto;">
-        <div id="snapshot-detail-content">
-          <!-- Detalles generados dinámicamente -->
+      <form class="modal-body" id="form-snapshot">
+        <p class="form-helper">Se guardará una foto exacta de todos tus activos, pasivos y patrimonio neto para la fecha seleccionada.</p>
+        <div class="form-field">
+          <label class="form-label" for="snapshot-input-date">FECHA DEL SNAPSHOT</label>
+          <input type="date" class="form-input" id="snapshot-input-date" required>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: DETALLE SNAPSHOT ==================== -->
+  <div class="modal-overlay" id="modal-snapshot-detail" role="dialog" aria-modal="true" aria-labelledby="snapshot-detail-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <button type="button" class="modal-action-btn is-muted" data-close-modal="modal-snapshot-detail">Cerrar</button>
+        <span class="modal-title" id="snapshot-detail-title">Detalle Snapshot</span>
+        <span style="width: 52px;"></span>
+      </div>
+      <div class="modal-body" id="snapshot-detail-body"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CONFIRMACIÓN REUTILIZABLE ==================== -->
+  <div class="modal-overlay" id="modal-confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <span class="modal-title" id="confirm-title">Confirmar acción</span>
+      </div>
+      <div class="modal-body">
+        <p class="form-helper" id="confirm-message"></p>
+        <div class="modal-btn-row">
+          <button type="button" class="btn-full-secondary" id="btn-confirm-cancel">Cancelar</button>
+          <button type="button" class="btn-full-primary" id="btn-confirm-ok">Confirmar</button>
         </div>
       </div>
     </div>
   </div>
 
-    <!-- MODAL: GUARDAR SNAPSHOT -->
-    <div class="ios-modal-overlay" id="snapshot-modal">
-      <div class="ios-modal-sheet">
-        <div class="ios-modal-header">
-          <button class="ios-modal-btn cancel" onclick="closeSnapshotModal()">Cancelar</button>
-          <span class="ios-modal-title">Guardar Snapshot</span>
-          <button class="ios-modal-btn save" onclick="submitSnapshot()">Guardar</button>
-        </div>
-        <form class="ios-modal-form" onsubmit="event.preventDefault(); submitSnapshot();">
-          <div class="ios-form-group">
-            <p style="font-size: 14px; color: #3a3a3c; margin-bottom: 12px; padding: 0 12px;">Se guardará una copia exacta de todos tus activos actuales para esta fecha.</p>
-            <label class="ios-form-label">FECHA DEL SNAPSHOT</label>
-            <input type="date" class="ios-form-input" id="snapshot-date" required>
-          </div>
-        </form>
-      </div>
+  <!-- ==================== PANTALLA BLOQUEO / CONFIGURACIÓN PIN ==================== -->
+  <div class="pin-lock-screen" id="pin-screen" role="dialog" aria-modal="true" aria-labelledby="pin-title">
+    <div class="pin-lock-badge" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="11" width="18" height="11" rx="2"></rect>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+      </svg>
+    </div>
+    <h2 class="pin-lock-title" id="pin-title">Introduce tu PIN</h2>
+    <p class="pin-lock-subtitle" id="pin-subtitle">Tu patrimonio está protegido</p>
+
+    <div class="pin-dots" id="pin-dots">
+      <span class="pin-dot"></span>
+      <span class="pin-dot"></span>
+      <span class="pin-dot"></span>
+      <span class="pin-dot"></span>
     </div>
 
-    <!-- PANTALLA DE BLOQUEO -->
-    <div id="pin-lock-screen" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 1000; background: #f2f2f7; display: flex; flex-direction: column; align-items: center; justify-content: center;">
-      <h2 style="margin-bottom: 20px;">Introduce tu PIN</h2>
-      <div id="pin-dots" style="display: flex; gap: 10px; margin-bottom: 40px;">
-        <div class="pin-dot"></div>
-        <div class="pin-dot"></div>
-        <div class="pin-dot"></div>
-        <div class="pin-dot"></div>
-      </div>
-      <div id="pin-pad" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; width: 240px;">
-        <button class="pin-key" onclick="pinInput(1)">1</button>
-        <button class="pin-key" onclick="pinInput(2)">2</button>
-        <button class="pin-key" onclick="pinInput(3)">3</button>
-        <button class="pin-key" onclick="pinInput(4)">4</button>
-        <button class="pin-key" onclick="pinInput(5)">5</button>
-        <button class="pin-key" onclick="pinInput(6)">6</button>
-        <button class="pin-key" onclick="pinInput(7)">7</button>
-        <button class="pin-key" onclick="pinInput(8)">8</button>
-        <button class="pin-key" onclick="pinInput(9)">9</button>
-        <div style="width: 100%;"></div>
-        <button class="pin-key" onclick="pinInput(0)">0</button>
-        <button class="pin-key" onclick="pinDelete()">⌫</button>
-      </div>
+    <div class="pin-pad" id="pin-pad">
+      <button type="button" class="pin-key" data-pin-digit="1">1</button>
+      <button type="button" class="pin-key" data-pin-digit="2">2</button>
+      <button type="button" class="pin-key" data-pin-digit="3">3</button>
+      <button type="button" class="pin-key" data-pin-digit="4">4</button>
+      <button type="button" class="pin-key" data-pin-digit="5">5</button>
+      <button type="button" class="pin-key" data-pin-digit="6">6</button>
+      <button type="button" class="pin-key" data-pin-digit="7">7</button>
+      <button type="button" class="pin-key" data-pin-digit="8">8</button>
+      <button type="button" class="pin-key" data-pin-digit="9">9</button>
+      <button type="button" class="pin-key is-ghost" id="btn-pin-biometric" title="Desbloquear con biometría" disabled>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 12C2 6.5 6.5 2 12 2a10 10 0 0 1 8 4"></path>
+          <path d="M5 19.5C5.5 18 6 15 6 12c0-3.3 2.7-6 6-6 2.2 0 4.1 1.2 5.2 3"></path>
+          <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"></path>
+          <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"></path>
+          <path d="M8.65 22c.21-.66.45-1.32.57-2"></path>
+          <path d="M14 13.12c0 2.38 0 6.38-1 8.88"></path>
+          <path d="M2 16h.01"></path>
+          <path d="M21.8 16c.2-2 .131-5.354 0-6"></path>
+        </svg>
+      </button>
+      <button type="button" class="pin-key" data-pin-digit="0">0</button>
+      <button type="button" class="pin-key is-ghost" id="btn-pin-backspace" aria-label="Borrar dígito">⌫</button>
     </div>
 
-  <script src="script.js"></script>
+    <button type="button" class="modal-action-btn is-muted hidden" id="btn-pin-cancel" style="margin-top: 22px;">Cancelar</button>
+  </div>
+
+  <!-- TOASTS -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
+  <script defer src="./js/utils.js"></script>
+  <script defer src="./js/logos.js"></script>
+  <script defer src="./js/storage.js"></script>
+  <script defer src="./js/security.js"></script>
+  <script defer src="./js/charts.js"></script>
+  <script defer src="./js/app.js"></script>
 </body>
 </html>

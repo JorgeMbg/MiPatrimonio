@@ -1,0 +1,6 @@
+# Evitar subir copias de seguridad con datos financieros reales
+*backup*.json
+patrimonio_*.json
+*.local.json
+.DS_Store
+Thumbs.db

@@ -1,22 +1,25 @@
 {
   "short_name": "Patrimonio",
-  "name": "Mi Patrimonio Neto - Finanzas iOS",
-  "description": "Controla tu patrimonio neto estilo iOS 100% offline",
+  "name": "MiPatrimonio V2 — Patrimonio Neto",
+  "description": "Controla tu patrimonio neto, inversiones, pasivos y objetivos 100% offline",
   "icons": [
     {
-      "src": "icono.png",
+      "src": "./icono.png",
       "type": "image/png",
-      "sizes": "192x192"
+      "sizes": "192x192",
+      "purpose": "any maskable"
     },
     {
-      "src": "icono.png",
+      "src": "./icono.png",
       "type": "image/png",
-      "sizes": "512x512"
+      "sizes": "512x512",
+      "purpose": "any maskable"
     }
   ],
   "start_url": "./index.html",
-  "background_color": "#f2f2f7",
-  "theme_color": "#f2f2f7",
+  "scope": "./",
+  "background_color": "#0b0d12",
+  "theme_color": "#0b0d12",
   "display": "standalone",
   "orientation": "portrait"
 }
