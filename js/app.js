@@ -17,6 +17,9 @@
   // Dirección de operación en Deudas y Préstamos ('pagar' | 'cobrar')
   let selectedDebtDirection = 'pagar';
 
+  // Controla si el usuario ha cambiado manualmente la fecha en el modal
+  let dateManuallyEdited = false;
+
   // Temporizador para debounce de la vista previa de logo en el modal
   let logoPreviewTimer = null;
 
@@ -754,12 +757,25 @@
     renderItemTagSelector();
   }
 
+  function autoTouchItemDate() {
+    if (dateManuallyEdited) return;
+    const dateInput = $('item-date');
+    const today = utils.getTodayISO();
+    if (dateInput && dateInput.value !== today) {
+      dateInput.value = today;
+      dateInput.classList.remove('is-auto-updated');
+      void dateInput.offsetWidth;
+      dateInput.classList.add('is-auto-updated');
+    }
+  }
+
   function recalcInvestmentTotal() {
     const shares = parseFloat($('item-shares').value);
     const price = parseFloat($('item-unit-price').value);
     if (Number.isFinite(shares) && Number.isFinite(price) && shares > 0 && price > 0) {
       $('item-value').value = (shares * price).toFixed(2);
     }
+    autoTouchItemDate();
   }
 
   function openItemModal(editId = null) {
@@ -776,9 +792,11 @@
     $('item-value').value = item ? item.value : '';
     $('item-original-cost').value = item?.originalCost ?? '';
     $('item-date').value = item?.date || utils.getTodayISO();
+    $('item-date').classList.remove('is-auto-updated');
     $('item-delete-wrap').classList.toggle('hidden', !isEdit);
     selectedManualTag = item?.tag || '';
     selectedDebtDirection = item?.direction === 'cobrar' ? 'cobrar' : 'pagar';
+    dateManuallyEdited = false;
     closeCustomTagCreator();
 
     syncItemFormFields();
@@ -1393,6 +1411,7 @@
         selectedDebtDirection = btn.dataset.debtDir === 'cobrar' ? 'cobrar' : 'pagar';
         syncDebtDirectionUI();
         renderItemTagSelector();
+        autoTouchItemDate();
       });
     });
     $('btn-confirm-custom-tag').addEventListener('click', addCustomTag);
@@ -1408,6 +1427,10 @@
     });
     $('item-shares').addEventListener('input', recalcInvestmentTotal);
     $('item-unit-price').addEventListener('input', recalcInvestmentTotal);
+    $('item-value').addEventListener('input', autoTouchItemDate);
+    $('item-original-cost').addEventListener('input', autoTouchItemDate);
+    $('item-date').addEventListener('change', () => { dateManuallyEdited = true; });
+    $('item-date').addEventListener('input', () => { dateManuallyEdited = true; });
     $('btn-save-item').addEventListener('click', submitItemForm);
     $('form-item').addEventListener('submit', (e) => {
       e.preventDefault();
