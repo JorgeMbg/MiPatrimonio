@@ -990,29 +990,35 @@
     const subtitle = $('pin-subtitle');
     const bioBtn = $('btn-pin-biometric');
     const cancelBtn = $('btn-pin-cancel');
+    const resetBtn = $('btn-pin-reset');
 
     subtitle.classList.remove('is-error');
 
     if (mode === 'unlock') {
+      document.body.classList.add('is-locked');
       title.textContent = 'Introduce tu PIN';
       subtitle.textContent = 'Tu patrimonio está protegido';
       bioBtn.disabled = !security.isBiometricEnabled();
       cancelBtn.classList.add('hidden');
+      if (resetBtn) resetBtn.classList.remove('hidden');
     } else if (mode === 'setup-first') {
       title.textContent = 'Crea tu PIN';
       subtitle.textContent = 'Elige un código numérico de 4 dígitos';
       bioBtn.disabled = true;
       cancelBtn.classList.remove('hidden');
+      if (resetBtn) resetBtn.classList.add('hidden');
     } else if (mode === 'setup-confirm') {
       title.textContent = 'Confirma tu PIN';
       subtitle.textContent = 'Vuelve a introducir los 4 dígitos';
       bioBtn.disabled = true;
       cancelBtn.classList.remove('hidden');
+      if (resetBtn) resetBtn.classList.add('hidden');
     } else if (mode === 'disable-verify') {
       title.textContent = 'Desactivar PIN';
       subtitle.textContent = 'Introduce tu PIN actual para confirmar';
       bioBtn.disabled = true;
       cancelBtn.classList.remove('hidden');
+      if (resetBtn) resetBtn.classList.add('hidden');
     }
 
     updatePinDots();
@@ -1023,6 +1029,7 @@
     pinBuffer = '';
     pinPendingFirst = '';
     updatePinDots();
+    document.body.classList.remove('is-locked');
     $('pin-screen').classList.remove('is-visible');
   }
 
@@ -1300,6 +1307,21 @@
     });
     $('btn-pin-backspace').addEventListener('click', handlePinBackspace);
     $('btn-pin-cancel').addEventListener('click', closePinScreen);
+    $('btn-pin-reset').addEventListener('click', () => {
+      openConfirm({
+        title: 'Quitar bloqueo de seguridad',
+        message: 'Se desactivará el PIN y la biometría para que puedas entrar de nuevo. Tus datos financieros NO se borrarán.',
+        confirmText: 'Quitar bloqueo',
+        danger: true,
+        onConfirm: () => {
+          security.clearPin();
+          security.disableBiometric();
+          closePinScreen();
+          renderSettingsView();
+          showToast('Bloqueo eliminado. Ya puedes entrar y configurarlo de nuevo.', 'success');
+        }
+      });
+    });
     $('btn-pin-biometric').addEventListener('click', async () => {
       const ok = await security.authenticateBiometric();
       if (ok) closePinScreen();

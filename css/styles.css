@@ -1457,6 +1457,19 @@ button, input, select {
    Pantalla de Bloqueo PIN (Sin parpadeo y 100% compatible con modo oscuro)
    ========================================================================== */
 
+#modal-confirm {
+  z-index: 140;
+}
+
+body.is-locked {
+  overflow: hidden;
+  height: 100dvh;
+}
+
+body.is-locked .app-shell {
+  display: none !important;
+}
+
 .pin-lock-screen {
   display: none;
   position: fixed;
