@@ -221,7 +221,18 @@
     }
   }
 
+  function cleanupLegacySecurityKeys() {
+    [
+      'app_pin',
+      'mipatrimonio_v2_pin_hash',
+      'biometric_enabled',
+      'mipatrimonio_v2_bio_enabled',
+      'mipatrimonio_v2_bio_cred_id'
+    ].forEach((k) => localStorage.removeItem(k));
+  }
+
   function loadState() {
+    cleanupLegacySecurityKeys();
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       try {

@@ -1,6 +1,6 @@
 (() => {
   const MP = window.MiPatrimonio;
-  const { utils, logos, storage, security, charts } = MP;
+  const { utils, logos, storage, charts } = MP;
 
   let state = storage.createDefaultState();
   let activeView = 'resumen';
@@ -20,24 +20,16 @@
   // Temporizador para debounce de la vista previa de logo en el modal
   let logoPreviewTimer = null;
 
-  // Estado de la pantalla PIN (unlock | setup-first | setup-confirm | disable-verify)
-  let pinMode = 'unlock';
-  let pinBuffer = '';
-  let pinPendingFirst = '';
-  let pinResetArmed = false;
-  let pinResetTimer = null;
-
   const $ = (id) => document.getElementById(id);
 
   // =========================================================================
   // Inicialización
   // =========================================================================
-  document.addEventListener('DOMContentLoaded', async () => {
+  document.addEventListener('DOMContentLoaded', () => {
     const loaded = storage.loadState();
     state = loaded.state;
 
     applyTheme(state.settings.theme);
-    await security.migrateLegacyPinIfNeeded();
 
     bindEvents();
     updateNetworkStatus();
@@ -45,15 +37,6 @@
 
     if (loaded.migratedFromV1) {
       showToast('Datos de MiPatrimonio V1 migrados automáticamente.', 'success');
-    }
-
-    // Seguridad al abrir (sin parpadeo)
-    if (security.hasPin()) {
-      openPinScreen('unlock');
-      if (security.isBiometricEnabled()) {
-        const ok = await security.authenticateBiometric();
-        if (ok) closePinScreen();
-      }
     }
 
     registerServiceWorker();
@@ -525,23 +508,6 @@
     const autoLogosToggle = $('toggle-auto-logos');
     if (autoLogosToggle) autoLogosToggle.checked = state.settings.autoLogos !== false;
 
-    const pinActive = security.hasPin();
-    $('pin-status-desc').textContent = pinActive ? 'Activado (PIN de 4 dígitos)' : 'Desactivado';
-
-    const bioToggle = $('toggle-biometric');
-    const bioSupported = security.isBiometricSupported();
-    const bioEnabled = security.isBiometricEnabled();
-    bioToggle.checked = bioEnabled;
-    bioToggle.disabled = !pinActive;
-
-    if (!pinActive) {
-      $('biometric-status-desc').textContent = 'Activa primero el bloqueo por PIN';
-    } else if (!bioSupported) {
-      $('biometric-status-desc').textContent = 'Requiere HTTPS (GitHub Pages) o localhost';
-    } else {
-      $('biometric-status-desc').textContent = bioEnabled ? 'Activado en este dispositivo' : 'Desactivado';
-    }
-
     $('goal-settings-desc').textContent = `${state.goal.title} · ${utils.formatCurrency(state.goal.target, discreet)}`;
   }
 
@@ -988,139 +954,6 @@
   }
 
   // =========================================================================
-  // Seguridad: Pantalla PIN (Desbloqueo, Creación y Desactivación sin prompt)
-  // =========================================================================
-  function openPinScreen(mode) {
-    pinMode = mode;
-    pinBuffer = '';
-    if (mode !== 'setup-confirm') pinPendingFirst = '';
-
-    const screen = $('pin-screen');
-    const title = $('pin-title');
-    const subtitle = $('pin-subtitle');
-    const bioBtn = $('btn-pin-biometric');
-    const cancelBtn = $('btn-pin-cancel');
-    const resetBtn = $('btn-pin-reset');
-
-    subtitle.classList.remove('is-error');
-
-    if (mode === 'unlock') {
-      document.body.classList.add('is-locked');
-      title.textContent = 'Introduce tu PIN';
-      subtitle.textContent = 'Tu patrimonio está protegido';
-      bioBtn.disabled = !security.isBiometricEnabled();
-      cancelBtn.classList.add('hidden');
-      if (resetBtn) resetBtn.classList.remove('hidden');
-    } else if (mode === 'setup-first') {
-      title.textContent = 'Crea tu PIN';
-      subtitle.textContent = 'Elige un código numérico de 4 dígitos';
-      bioBtn.disabled = true;
-      cancelBtn.classList.remove('hidden');
-      if (resetBtn) resetBtn.classList.add('hidden');
-    } else if (mode === 'setup-confirm') {
-      title.textContent = 'Confirma tu PIN';
-      subtitle.textContent = 'Vuelve a introducir los 4 dígitos';
-      bioBtn.disabled = true;
-      cancelBtn.classList.remove('hidden');
-      if (resetBtn) resetBtn.classList.add('hidden');
-    } else if (mode === 'disable-verify') {
-      title.textContent = 'Desactivar PIN';
-      subtitle.textContent = 'Introduce tu PIN actual para confirmar';
-      bioBtn.disabled = true;
-      cancelBtn.classList.remove('hidden');
-      if (resetBtn) resetBtn.classList.add('hidden');
-    }
-
-    updatePinDots();
-    screen.classList.add('is-visible');
-  }
-
-  function disarmPinResetButton() {
-    pinResetArmed = false;
-    clearTimeout(pinResetTimer);
-    const btn = $('btn-pin-reset');
-    if (btn) {
-      btn.classList.remove('is-armed');
-      btn.textContent = 'Borrar PIN guardado';
-    }
-  }
-
-  function closePinScreen() {
-    pinBuffer = '';
-    pinPendingFirst = '';
-    disarmPinResetButton();
-    updatePinDots();
-    document.body.classList.remove('is-locked');
-    $('pin-screen').classList.remove('is-visible');
-  }
-
-  function updatePinDots() {
-    document.querySelectorAll('#pin-dots .pin-dot').forEach((dot, idx) => {
-      dot.classList.toggle('is-filled', idx < pinBuffer.length);
-    });
-  }
-
-  async function handlePinDigit(digit) {
-    if (pinBuffer.length >= 4) return;
-    pinBuffer += String(digit);
-    updatePinDots();
-
-    if (pinBuffer.length < 4) return;
-
-    const code = pinBuffer;
-    const subtitle = $('pin-subtitle');
-
-    if (pinMode === 'unlock') {
-      const valid = await security.verifyPin(code);
-      if (valid) {
-        closePinScreen();
-      } else {
-        subtitle.textContent = 'PIN incorrecto. Inténtalo de nuevo.';
-        subtitle.classList.add('is-error');
-        setTimeout(() => {
-          pinBuffer = '';
-          updatePinDots();
-        }, 250);
-      }
-    } else if (pinMode === 'setup-first') {
-      pinPendingFirst = code;
-      setTimeout(() => openPinScreen('setup-confirm'), 150);
-    } else if (pinMode === 'setup-confirm') {
-      if (code === pinPendingFirst) {
-        await security.setPin(code);
-        closePinScreen();
-        renderSettingsView();
-        showToast('PIN configurado correctamente.', 'success');
-      } else {
-        subtitle.textContent = 'Los códigos no coinciden. Empieza de nuevo.';
-        subtitle.classList.add('is-error');
-        setTimeout(() => openPinScreen('setup-first'), 550);
-      }
-    } else if (pinMode === 'disable-verify') {
-      const valid = await security.verifyPin(code);
-      if (valid) {
-        security.clearPin();
-        closePinScreen();
-        renderSettingsView();
-        showToast('Bloqueo por PIN desactivado.', 'success');
-      } else {
-        subtitle.textContent = 'PIN incorrecto.';
-        subtitle.classList.add('is-error');
-        setTimeout(() => {
-          pinBuffer = '';
-          updatePinDots();
-        }, 250);
-      }
-    }
-  }
-
-  function handlePinBackspace() {
-    if (pinBuffer.length === 0) return;
-    pinBuffer = pinBuffer.slice(0, -1);
-    updatePinDots();
-  }
-
-  // =========================================================================
   // Copias de Seguridad (Exportar / Importar V1 y V2)
   // =========================================================================
   function handleImportFile(event) {
@@ -1205,40 +1038,6 @@
       storage.saveState(state);
       renderAll();
       showToast(state.settings.autoLogos ? 'Logos automáticos activados.' : 'Logos externos desactivados (modo offline puro).', 'info');
-    });
-    $('btn-pin-settings').addEventListener('click', () => {
-      openPinScreen(security.hasPin() ? 'disable-verify' : 'setup-first');
-    });
-
-    $('btn-clear-security-settings').addEventListener('click', () => {
-      openConfirm({
-        title: 'Borrar datos de PIN y Biometría',
-        message: 'Se eliminarán el PIN antiguo, el PIN V2 y la biometría guardados en este navegador. Tus activos, pasivos y snapshots NO se tocarán.',
-        confirmText: 'Borrar PIN',
-        danger: true,
-        onConfirm: () => {
-          security.clearAllSecurityData();
-          closePinScreen();
-          renderSettingsView();
-          showToast('Datos de PIN y biometría eliminados.', 'success');
-        }
-      });
-    });
-
-    $('toggle-biometric').addEventListener('change', async (e) => {
-      if (e.target.checked) {
-        const res = await security.enableBiometric();
-        if (!res.ok) {
-          e.target.checked = false;
-          showToast(res.reason, 'error');
-        } else {
-          showToast('Biometría activada correctamente.', 'success');
-        }
-      } else {
-        security.disableBiometric();
-        showToast('Biometría desactivada.', 'info');
-      }
-      renderSettingsView();
     });
 
     $('btn-export-backup').addEventListener('click', () => {
@@ -1337,39 +1136,8 @@
       });
     });
 
-    // Teclado PIN
-    document.querySelectorAll('[data-pin-digit]').forEach((btn) => {
-      btn.addEventListener('click', () => handlePinDigit(btn.dataset.pinDigit));
-    });
-    $('btn-pin-backspace').addEventListener('click', handlePinBackspace);
-    $('btn-pin-cancel').addEventListener('click', closePinScreen);
-    $('btn-pin-reset').addEventListener('click', () => {
-      const btn = $('btn-pin-reset');
-      if (!pinResetArmed) {
-        pinResetArmed = true;
-        btn.classList.add('is-armed');
-        btn.textContent = '¿Seguro? Pulsa otra vez para borrar';
-        clearTimeout(pinResetTimer);
-        pinResetTimer = setTimeout(disarmPinResetButton, 6000);
-        return;
-      }
-      security.clearAllSecurityData();
-      closePinScreen();
-      renderSettingsView();
-      showToast('PIN eliminado. Tus datos siguen intactos.', 'success');
-    });
-    $('btn-pin-biometric').addEventListener('click', async () => {
-      const ok = await security.authenticateBiometric();
-      if (ok) closePinScreen();
-      else showToast('No se pudo verificar con biometría.', 'error');
-    });
-
     document.addEventListener('keydown', (e) => {
-      if ($('pin-screen').classList.contains('is-visible')) {
-        if (/^\d$/.test(e.key)) handlePinDigit(e.key);
-        else if (e.key === 'Backspace') handlePinBackspace();
-        else if (e.key === 'Escape' && pinMode !== 'unlock') closePinScreen();
-      } else if (e.key === 'Escape') {
+      if (e.key === 'Escape') {
         document.querySelectorAll('.modal-overlay.is-open').forEach((m) => m.classList.remove('is-open'));
       }
     });

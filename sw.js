@@ -1,16 +1,15 @@
-const CACHE_NAME = 'mipatrimonio-v2-cache-v10';
+const CACHE_NAME = 'mipatrimonio-v2-cache-v11';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './manifest.json',
   './icono.png',
-  './css/styles.css?v=10',
-  './js/utils.js?v=10',
-  './js/logos.js?v=10',
-  './js/storage.js?v=10',
-  './js/security.js?v=10',
-  './js/charts.js?v=10',
-  './js/app.js?v=10'
+  './css/styles.css?v=11',
+  './js/utils.js?v=11',
+  './js/logos.js?v=11',
+  './js/storage.js?v=11',
+  './js/charts.js?v=11',
+  './js/app.js?v=11'
 ];
 
 self.addEventListener('install', (event) => {
@@ -33,11 +32,11 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Network-first para archivos de la app (siempre actualizado online, 100% funcional offline)
+// Network-first sin caché HTTP intermedia (evita retraso de 10 min en GitHub Pages) con respaldo offline
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const copy = response.clone();
