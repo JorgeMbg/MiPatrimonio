@@ -37,6 +37,14 @@
     }
   }
 
+  function clearAllSecurityData() {
+    localStorage.removeItem(LEGACY_V1_PIN_KEY);
+    localStorage.removeItem(PIN_HASH_KEY);
+    localStorage.removeItem('biometric_enabled');
+    localStorage.removeItem(BIO_ENABLED_KEY);
+    localStorage.removeItem(BIO_CRED_KEY);
+  }
+
   function hasPin() {
     return Boolean(localStorage.getItem(PIN_HASH_KEY));
   }
@@ -169,6 +177,7 @@
     hasPin,
     setPin,
     clearPin,
+    clearAllSecurityData,
     verifyPin,
     isBiometricSupported,
     isBiometricEnabled,

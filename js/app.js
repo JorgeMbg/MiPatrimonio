@@ -59,7 +59,15 @@
 
   function registerServiceWorker() {
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      let reloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (reloading) return;
+        reloading = true;
+        window.location.reload();
+      });
+      navigator.serviceWorker.register('./sw.js')
+        .then((reg) => reg.update().catch(() => {}))
+        .catch(() => {});
     }
   }
 
@@ -1189,6 +1197,21 @@
       openPinScreen(security.hasPin() ? 'disable-verify' : 'setup-first');
     });
 
+    $('btn-clear-security-settings').addEventListener('click', () => {
+      openConfirm({
+        title: 'Borrar datos de PIN y Biometría',
+        message: 'Se eliminarán el PIN antiguo, el PIN V2 y la biometría guardados en este navegador. Tus activos, pasivos y snapshots NO se tocarán.',
+        confirmText: 'Borrar PIN',
+        danger: true,
+        onConfirm: () => {
+          security.clearAllSecurityData();
+          closePinScreen();
+          renderSettingsView();
+          showToast('Datos de PIN y biometría eliminados.', 'success');
+        }
+      });
+    });
+
     $('toggle-biometric').addEventListener('change', async (e) => {
       if (e.target.checked) {
         const res = await security.enableBiometric();
@@ -1309,16 +1332,15 @@
     $('btn-pin-cancel').addEventListener('click', closePinScreen);
     $('btn-pin-reset').addEventListener('click', () => {
       openConfirm({
-        title: 'Quitar bloqueo de seguridad',
-        message: 'Se desactivará el PIN y la biometría para que puedas entrar de nuevo. Tus datos financieros NO se borrarán.',
-        confirmText: 'Quitar bloqueo',
+        title: 'Borrar PIN guardado',
+        message: 'Se eliminarán el PIN y la biometría guardados en este navegador para desbloquear la app. Tus datos financieros NO se borrarán.',
+        confirmText: 'Borrar PIN',
         danger: true,
         onConfirm: () => {
-          security.clearPin();
-          security.disableBiometric();
+          security.clearAllSecurityData();
           closePinScreen();
           renderSettingsView();
-          showToast('Bloqueo eliminado. Ya puedes entrar y configurarlo de nuevo.', 'success');
+          showToast('PIN eliminado. Tus datos siguen intactos.', 'success');
         }
       });
     });
