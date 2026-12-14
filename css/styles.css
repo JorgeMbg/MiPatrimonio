@@ -112,6 +112,7 @@ html, body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  touch-action: pan-x pan-y;
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
@@ -690,7 +691,7 @@ button, input, select {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
   padding: 9px 14px 9px 38px;
-  font-size: 14px;
+  font-size: 16px;
   color: var(--text-primary);
   outline: none;
   transition: border-color 0.15s ease;
@@ -1393,7 +1394,7 @@ button, input, select {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   padding: 12px 13px;
-  font-size: 15px;
+  font-size: 16px;
   color: var(--text-primary);
   outline: none;
   transition: border-color 0.15s ease;

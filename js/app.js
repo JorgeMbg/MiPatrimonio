@@ -1082,6 +1082,7 @@
 
     updateLockDots();
     showLockSubview('lock-view-pin');
+    document.documentElement.classList.add('is-app-locked');
     $('lock-gate').classList.add('is-open');
   }
 
@@ -1227,6 +1228,13 @@
   function bindEvents() {
     window.addEventListener('online', updateNetworkStatus);
     window.addEventListener('offline', updateNetworkStatus);
+
+    // Bloquear pinch-zoom y gestos de zoom en iOS Safari (sensación app nativa)
+    document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('touchmove', (e) => {
+      if (e.touches && e.touches.length > 1) e.preventDefault();
+    }, { passive: false });
 
     // Header & empty state CTA
     $('btn-discreet-header').addEventListener('click', () => setDiscreetMode(!state.settings.discreetMode));
