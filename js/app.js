@@ -24,6 +24,8 @@
   let pinMode = 'unlock';
   let pinBuffer = '';
   let pinPendingFirst = '';
+  let pinResetArmed = false;
+  let pinResetTimer = null;
 
   const $ = (id) => document.getElementById(id);
 
@@ -1033,9 +1035,20 @@
     screen.classList.add('is-visible');
   }
 
+  function disarmPinResetButton() {
+    pinResetArmed = false;
+    clearTimeout(pinResetTimer);
+    const btn = $('btn-pin-reset');
+    if (btn) {
+      btn.classList.remove('is-armed');
+      btn.textContent = 'Borrar PIN guardado';
+    }
+  }
+
   function closePinScreen() {
     pinBuffer = '';
     pinPendingFirst = '';
+    disarmPinResetButton();
     updatePinDots();
     document.body.classList.remove('is-locked');
     $('pin-screen').classList.remove('is-visible');
@@ -1331,18 +1344,19 @@
     $('btn-pin-backspace').addEventListener('click', handlePinBackspace);
     $('btn-pin-cancel').addEventListener('click', closePinScreen);
     $('btn-pin-reset').addEventListener('click', () => {
-      openConfirm({
-        title: 'Borrar PIN guardado',
-        message: 'Se eliminarán el PIN y la biometría guardados en este navegador para desbloquear la app. Tus datos financieros NO se borrarán.',
-        confirmText: 'Borrar PIN',
-        danger: true,
-        onConfirm: () => {
-          security.clearAllSecurityData();
-          closePinScreen();
-          renderSettingsView();
-          showToast('PIN eliminado. Tus datos siguen intactos.', 'success');
-        }
-      });
+      const btn = $('btn-pin-reset');
+      if (!pinResetArmed) {
+        pinResetArmed = true;
+        btn.classList.add('is-armed');
+        btn.textContent = '¿Seguro? Pulsa otra vez para borrar';
+        clearTimeout(pinResetTimer);
+        pinResetTimer = setTimeout(disarmPinResetButton, 6000);
+        return;
+      }
+      security.clearAllSecurityData();
+      closePinScreen();
+      renderSettingsView();
+      showToast('PIN eliminado. Tus datos siguen intactos.', 'success');
     });
     $('btn-pin-biometric').addEventListener('click', async () => {
       const ok = await security.authenticateBiometric();

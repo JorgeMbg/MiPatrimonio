@@ -1,16 +1,16 @@
-const CACHE_NAME = 'mipatrimonio-v2-cache-v9';
+const CACHE_NAME = 'mipatrimonio-v2-cache-v10';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './manifest.json',
   './icono.png',
-  './css/styles.css',
-  './js/utils.js',
-  './js/logos.js',
-  './js/storage.js',
-  './js/security.js',
-  './js/charts.js',
-  './js/app.js'
+  './css/styles.css?v=10',
+  './js/utils.js?v=10',
+  './js/logos.js?v=10',
+  './js/storage.js?v=10',
+  './js/security.js?v=10',
+  './js/charts.js?v=10',
+  './js/app.js?v=10'
 ];
 
 self.addEventListener('install', (event) => {
