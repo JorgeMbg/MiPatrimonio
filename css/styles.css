@@ -1454,6 +1454,241 @@ button, input, select {
 }
 
 /* ==========================================================================
+   Pantalla de Bloqueo Estilo Revolut (Hermética desde <head>, cero fugas)
+   ========================================================================== */
+
+html.is-app-locked,
+html.is-app-locked body {
+  overflow: hidden;
+  height: 100dvh;
+  overscroll-behavior: none;
+}
+
+html.is-app-locked .app-shell {
+  display: none !important;
+}
+
+.lock-gate {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: calc(24px + env(safe-area-inset-top, 0px)) 24px calc(24px + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: none;
+}
+
+html.is-app-locked .lock-gate,
+.lock-gate.is-open {
+  display: flex;
+}
+
+.lock-subview {
+  width: 100%;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: fadeIn 0.18s ease;
+}
+
+.lock-brand-avatar {
+  width: 76px;
+  height: 76px;
+  border-radius: 22px;
+  overflow: hidden;
+  margin-bottom: 20px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+  border: 1px solid var(--border-strong);
+}
+
+.lock-brand-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.lock-brand-mini {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.lock-brand-mini.is-accent {
+  background: linear-gradient(135deg, #3b82f6 0%, #10b981 100%);
+  border: none;
+  color: #ffffff;
+  box-shadow: 0 8px 24px rgba(59, 130, 246, 0.32);
+}
+
+.lock-brand-mini svg {
+  width: 24px;
+  height: 24px;
+}
+
+.lock-heading {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  margin-bottom: 6px;
+}
+
+.lock-caption {
+  font-size: 14px;
+  color: var(--text-secondary);
+  margin-bottom: 28px;
+  min-height: 20px;
+}
+
+.lock-caption.is-error {
+  color: var(--negative);
+}
+
+.lock-offer-desc {
+  max-width: 280px;
+  line-height: 1.5;
+}
+
+.btn-faceid-primary {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 15px 22px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--accent-primary);
+  color: #ffffff;
+  font-size: 15.5px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 8px 24px rgba(59, 130, 246, 0.3);
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.btn-faceid-primary:hover {
+  background: var(--accent-primary-hover);
+}
+
+.btn-faceid-primary:active {
+  transform: scale(0.97);
+}
+
+.btn-faceid-primary svg {
+  width: 21px;
+  height: 21px;
+}
+
+.lock-text-link {
+  margin-top: 20px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 8px 14px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 0.14s ease;
+}
+
+.lock-text-link:hover {
+  color: var(--text-primary);
+}
+
+.lock-dots {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 30px;
+}
+
+.lock-dots.is-shaking {
+  animation: pinShake 0.32s ease;
+}
+
+@keyframes pinShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-9px); }
+  40% { transform: translateX(9px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(6px); }
+}
+
+.lock-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  background: transparent;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+
+.lock-dot.is-filled {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  transform: scale(1.1);
+}
+
+.lock-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, clamp(62px, 18vw, 74px));
+  gap: 14px;
+  justify-content: center;
+}
+
+.lock-key {
+  width: clamp(62px, 18vw, 74px);
+  height: clamp(62px, 18vw, 74px);
+  border-radius: 50%;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 24px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.12s ease, transform 0.08s ease;
+}
+
+.lock-key:hover {
+  background: var(--bg-surface-hover);
+}
+
+.lock-key:active {
+  transform: scale(0.93);
+}
+
+.lock-key.is-ghost {
+  background: transparent;
+  border-color: transparent;
+  font-size: 20px;
+  color: var(--text-secondary);
+}
+
+.lock-key-spacer {
+  display: block;
+}
+
+/* ==========================================================================
    Toast Notifications
    ========================================================================== */
 

@@ -1,6 +1,6 @@
 (() => {
   const MP = window.MiPatrimonio;
-  const { utils, logos, storage, charts } = MP;
+  const { utils, logos, storage, auth, charts } = MP;
 
   let state = storage.createDefaultState();
   let activeView = 'resumen';
@@ -20,6 +20,12 @@
   // Temporizador para debounce de la vista previa de logo en el modal
   let logoPreviewTimer = null;
 
+  // Estado del sistema de seguridad Estilo Revolut
+  let lockMode = null; // unlock | setup-first | setup-confirm | disable-verify | change-verify | change-new | change-confirm
+  let lockPinBuffer = '';
+  let lockPinDraft = '';
+  let faceIdBusy = false;
+
   const $ = (id) => document.getElementById(id);
 
   // =========================================================================
@@ -37,6 +43,12 @@
 
     if (loaded.migratedFromV1) {
       showToast('Datos de MiPatrimonio V1 migrados automáticamente.', 'success');
+    }
+
+    if (auth.isLockEnabled()) {
+      openLockForUnlock();
+    } else {
+      document.documentElement.classList.remove('is-app-locked');
     }
 
     registerServiceWorker();
@@ -508,6 +520,29 @@
     const autoLogosToggle = $('toggle-auto-logos');
     if (autoLogosToggle) autoLogosToggle.checked = state.settings.autoLogos !== false;
 
+    const locked = auth.isLockEnabled();
+    const bioSupported = auth.isBiometricSupported();
+    const bioActive = auth.hasBiometric();
+
+    $('toggle-app-lock').checked = locked;
+    $('lock-status-desc').textContent = locked
+      ? (bioActive ? 'Activado (Face ID + PIN de respaldo)' : 'Activado (solo PIN)')
+      : 'Desactivado';
+
+    const faceToggle = $('toggle-faceid');
+    faceToggle.checked = bioActive;
+    faceToggle.disabled = !locked || !bioSupported;
+
+    if (!locked) {
+      $('faceid-status-desc').textContent = 'Activa primero el bloqueo de la app';
+    } else if (!bioSupported) {
+      $('faceid-status-desc').textContent = 'Requiere HTTPS (GitHub Pages) en un dispositivo compatible';
+    } else {
+      $('faceid-status-desc').textContent = bioActive ? 'Activado como acceso principal' : 'Desactivado';
+    }
+
+    $('btn-change-pin').classList.toggle('hidden', !locked);
+
     $('goal-settings-desc').textContent = `${state.goal.title} · ${utils.formatCurrency(state.goal.target, discreet)}`;
   }
 
@@ -954,6 +989,207 @@
   }
 
   // =========================================================================
+  // Seguridad Estilo Revolut (Face ID protagonista + PIN de respaldo oculto)
+  // =========================================================================
+  function showLockSubview(viewId) {
+    ['lock-view-faceid', 'lock-view-pin', 'lock-view-bio-offer'].forEach((id) => {
+      $(id).classList.toggle('hidden', id !== viewId);
+    });
+  }
+
+  function updateLockDots() {
+    document.querySelectorAll('#lock-pin-dots .lock-dot').forEach((dot, idx) => {
+      dot.classList.toggle('is-filled', idx < lockPinBuffer.length);
+    });
+  }
+
+  function shakeLockDots(errorMsg) {
+    const dotsWrap = $('lock-pin-dots');
+    const sub = $('lock-pin-subtitle');
+    sub.textContent = errorMsg;
+    sub.classList.add('is-error');
+    dotsWrap.classList.remove('is-shaking');
+    void dotsWrap.offsetWidth;
+    dotsWrap.classList.add('is-shaking');
+    setTimeout(() => {
+      lockPinBuffer = '';
+      updateLockDots();
+      dotsWrap.classList.remove('is-shaking');
+    }, 340);
+  }
+
+  function closeLockGate() {
+    lockMode = null;
+    lockPinBuffer = '';
+    lockPinDraft = '';
+    faceIdBusy = false;
+    updateLockDots();
+    document.documentElement.classList.remove('is-app-locked');
+    $('lock-gate').classList.remove('is-open');
+    showLockSubview('');
+    renderSettingsView();
+  }
+
+  function openLockPinMode(mode) {
+    lockMode = mode;
+    lockPinBuffer = '';
+    if (mode !== 'setup-confirm' && mode !== 'change-confirm') {
+      lockPinDraft = '';
+    }
+
+    const title = $('lock-pin-title');
+    const sub = $('lock-pin-subtitle');
+    const backBio = $('btn-switch-to-faceid');
+    const cancelBtn = $('btn-lock-cancel');
+    sub.classList.remove('is-error');
+
+    if (mode === 'unlock') {
+      title.textContent = 'Introduce tu PIN';
+      sub.textContent = 'PIN de respaldo de 4 dígitos';
+      backBio.classList.toggle('hidden', !auth.hasBiometric());
+      cancelBtn.classList.add('hidden');
+    } else if (mode === 'setup-first') {
+      title.textContent = 'Crea tu PIN de respaldo';
+      sub.textContent = 'Paso 1 de 2 · Elige 4 dígitos';
+      backBio.classList.add('hidden');
+      cancelBtn.classList.remove('hidden');
+    } else if (mode === 'setup-confirm') {
+      title.textContent = 'Confirma tu PIN';
+      sub.textContent = 'Vuelve a introducir los 4 dígitos';
+      backBio.classList.add('hidden');
+      cancelBtn.classList.remove('hidden');
+    } else if (mode === 'disable-verify') {
+      title.textContent = 'Desactivar bloqueo';
+      sub.textContent = 'Introduce tu PIN para confirmar';
+      backBio.classList.add('hidden');
+      cancelBtn.classList.remove('hidden');
+    } else if (mode === 'change-verify') {
+      title.textContent = 'PIN actual';
+      sub.textContent = 'Introduce tu PIN actual para cambiarlo';
+      backBio.classList.add('hidden');
+      cancelBtn.classList.remove('hidden');
+    } else if (mode === 'change-new') {
+      title.textContent = 'Nuevo PIN';
+      sub.textContent = 'Elige tu nuevo código de 4 dígitos';
+      backBio.classList.add('hidden');
+      cancelBtn.classList.remove('hidden');
+    } else if (mode === 'change-confirm') {
+      title.textContent = 'Confirma el nuevo PIN';
+      sub.textContent = 'Vuelve a introducir los 4 dígitos';
+      backBio.classList.add('hidden');
+      cancelBtn.classList.remove('hidden');
+    }
+
+    updateLockDots();
+    showLockSubview('lock-view-pin');
+    $('lock-gate').classList.add('is-open');
+  }
+
+  function openLockForUnlock() {
+    document.documentElement.classList.add('is-app-locked');
+    $('lock-gate').classList.add('is-open');
+
+    if (auth.hasBiometric() && auth.isBiometricSupported()) {
+      lockMode = 'unlock';
+      const statusEl = $('lock-faceid-status');
+      statusEl.textContent = 'Protegido con Face ID';
+      statusEl.classList.remove('is-error');
+      showLockSubview('lock-view-faceid');
+
+      // Intento automático suave al abrir (si iOS exige toque, el botón queda listo sin error)
+      setTimeout(() => triggerFaceIdUnlock(true), 120);
+    } else {
+      openLockPinMode('unlock');
+    }
+  }
+
+  async function triggerFaceIdUnlock(silent = false) {
+    if (faceIdBusy || lockMode !== 'unlock') return;
+    faceIdBusy = true;
+    const statusEl = $('lock-faceid-status');
+    if (!silent) {
+      statusEl.textContent = 'Verificando...';
+      statusEl.classList.remove('is-error');
+    }
+
+    const ok = await auth.authenticateBiometric();
+    faceIdBusy = false;
+
+    if (ok) {
+      closeLockGate();
+    } else if (!silent) {
+      statusEl.textContent = 'No reconocido. Inténtalo de nuevo o entra con PIN.';
+      statusEl.classList.add('is-error');
+    }
+  }
+
+  async function handleLockDigit(digit) {
+    if (!lockMode || lockPinBuffer.length >= 4) return;
+    lockPinBuffer += String(digit);
+    updateLockDots();
+    if (lockPinBuffer.length < 4) return;
+
+    const code = lockPinBuffer;
+
+    if (lockMode === 'unlock') {
+      const ok = await auth.verifyPin(code);
+      if (ok) closeLockGate();
+      else shakeLockDots('PIN incorrecto. Inténtalo de nuevo.');
+    } else if (lockMode === 'setup-first') {
+      lockPinDraft = code;
+      setTimeout(() => openLockPinMode('setup-confirm'), 130);
+    } else if (lockMode === 'setup-confirm') {
+      if (code === lockPinDraft) {
+        await auth.setupPin(code);
+        if (auth.isBiometricSupported()) {
+          lockMode = 'bio-offer';
+          showLockSubview('lock-view-bio-offer');
+        } else {
+          closeLockGate();
+          showToast('Bloqueo con PIN activado.', 'success');
+        }
+      } else {
+        shakeLockDots('Los códigos no coinciden. Empieza de nuevo.');
+        setTimeout(() => openLockPinMode('setup-first'), 480);
+      }
+    } else if (lockMode === 'disable-verify') {
+      const ok = await auth.verifyPin(code);
+      if (ok) {
+        auth.disableLock();
+        closeLockGate();
+        showToast('Bloqueo de la app desactivado.', 'info');
+      } else {
+        shakeLockDots('PIN incorrecto.');
+      }
+    } else if (lockMode === 'change-verify') {
+      const ok = await auth.verifyPin(code);
+      if (ok) {
+        setTimeout(() => openLockPinMode('change-new'), 130);
+      } else {
+        shakeLockDots('PIN actual incorrecto.');
+      }
+    } else if (lockMode === 'change-new') {
+      lockPinDraft = code;
+      setTimeout(() => openLockPinMode('change-confirm'), 130);
+    } else if (lockMode === 'change-confirm') {
+      if (code === lockPinDraft) {
+        await auth.setupPin(code);
+        closeLockGate();
+        showToast('PIN de respaldo actualizado.', 'success');
+      } else {
+        shakeLockDots('Los códigos no coinciden.');
+        setTimeout(() => openLockPinMode('change-new'), 480);
+      }
+    }
+  }
+
+  function handleLockBackspace() {
+    if (!lockMode || lockPinBuffer.length === 0) return;
+    lockPinBuffer = lockPinBuffer.slice(0, -1);
+    updateLockDots();
+  }
+
+  // =========================================================================
   // Copias de Seguridad (Exportar / Importar V1 y V2)
   // =========================================================================
   function handleImportFile(event) {
@@ -1038,6 +1274,77 @@
       storage.saveState(state);
       renderAll();
       showToast(state.settings.autoLogos ? 'Logos automáticos activados.' : 'Logos externos desactivados (modo offline puro).', 'info');
+    });
+
+    // Ajustes -> Seguridad (Estilo Revolut)
+    $('toggle-app-lock').addEventListener('change', async (e) => {
+      if (e.target.checked) {
+        // Volverá a true al completar el flujo; si cancela queda false
+        e.target.checked = false;
+        openLockPinMode('setup-first');
+      } else {
+        // Volverá a false solo si verifica correctamente
+        e.target.checked = true;
+        if (auth.hasBiometric() && auth.isBiometricSupported()) {
+          const ok = await auth.authenticateBiometric();
+          if (ok) {
+            auth.disableLock();
+            renderSettingsView();
+            showToast('Bloqueo de la app desactivado.', 'info');
+            return;
+          }
+        }
+        openLockPinMode('disable-verify');
+      }
+    });
+
+    $('toggle-faceid').addEventListener('change', async (e) => {
+      if (e.target.checked) {
+        const res = await auth.registerBiometric();
+        if (res.ok) {
+          showToast('Face ID activado como acceso principal.', 'success');
+        } else {
+          e.target.checked = false;
+          showToast(res.reason, 'error');
+        }
+      } else {
+        auth.removeBiometric();
+        showToast('Face ID desactivado. Se usará tu PIN.', 'info');
+      }
+      renderSettingsView();
+    });
+
+    $('btn-change-pin').addEventListener('click', () => {
+      openLockPinMode('change-verify');
+    });
+
+    // Controles de la pantalla de bloqueo (#lock-gate)
+    $('btn-unlock-faceid').addEventListener('click', () => triggerFaceIdUnlock(false));
+    $('btn-switch-to-pin').addEventListener('click', () => openLockPinMode('unlock'));
+    $('btn-switch-to-faceid').addEventListener('click', () => {
+      if (auth.hasBiometric()) {
+        showLockSubview('lock-view-faceid');
+        triggerFaceIdUnlock(false);
+      }
+    });
+    $('btn-lock-cancel').addEventListener('click', closeLockGate);
+    document.querySelectorAll('[data-lock-digit]').forEach((btn) => {
+      btn.addEventListener('click', () => handleLockDigit(btn.dataset.lockDigit));
+    });
+    $('btn-lock-backspace').addEventListener('click', handleLockBackspace);
+
+    $('btn-offer-enable-faceid').addEventListener('click', async () => {
+      const res = await auth.registerBiometric();
+      closeLockGate();
+      if (res.ok) {
+        showToast('Bloqueo con Face ID y PIN activado.', 'success');
+      } else {
+        showToast(`${res.reason} Tu PIN de respaldo queda activado.`, 'info');
+      }
+    });
+    $('btn-offer-skip-faceid').addEventListener('click', () => {
+      closeLockGate();
+      showToast('Bloqueo con PIN activado.', 'success');
     });
 
     $('btn-export-backup').addEventListener('click', () => {
@@ -1137,6 +1444,13 @@
     });
 
     document.addEventListener('keydown', (e) => {
+      const lockOpen = $('lock-gate').classList.contains('is-open') || document.documentElement.classList.contains('is-app-locked');
+      if (lockOpen && !$('lock-view-pin').classList.contains('hidden')) {
+        if (/^\d$/.test(e.key)) handleLockDigit(e.key);
+        else if (e.key === 'Backspace') handleLockBackspace();
+        else if (e.key === 'Escape' && lockMode !== 'unlock') closeLockGate();
+        return;
+      }
       if (e.key === 'Escape') {
         document.querySelectorAll('.modal-overlay.is-open').forEach((m) => m.classList.remove('is-open'));
       }
