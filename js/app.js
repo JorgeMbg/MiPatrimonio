@@ -402,7 +402,7 @@
     return b.totalValue - a.totalValue;
   }
 
-  function buildCategoryEntries(indexedItems, catKey, customTags) {
+  function buildCategoryEntries(indexedItems, catKey, customTags, groupOverrides = state.groupOverrides) {
     const buckets = new Map();
     const singles = [];
 
@@ -480,7 +480,7 @@
 
       const roiPct = totalCost > 0 ? ((totalValWithCost - totalCost) / totalCost) * 100 : null;
       const groupKey = `${catKey}::${bucket.key}`;
-      const customDisplayName = state.groupOverrides?.[groupKey]?.name || '';
+      const customDisplayName = groupOverrides?.[groupKey]?.name || '';
 
       result.push({
         type: 'group',
@@ -505,11 +505,14 @@
     return result;
   }
 
-  function createItemCardElement(item, catKey, catMeta, summary, discreet) {
-    const row = document.createElement('button');
-    row.type = 'button';
-    row.className = 'fintech-row';
-    row.addEventListener('click', () => openItemModal(item.id));
+  function createItemCardElement(item, catKey, catMeta, summary, discreet, opts = {}) {
+    const readOnly = Boolean(opts.readOnly);
+    const row = document.createElement(readOnly ? 'div' : 'button');
+    if (!readOnly) {
+      row.type = 'button';
+      row.addEventListener('click', () => openItemModal(item.id));
+    }
+    row.className = readOnly ? 'fintech-row is-readonly' : 'fintech-row';
 
     let badgeHtml = '';
     let valueClass = '';
@@ -649,8 +652,10 @@
     return row;
   }
 
-  function createFolderCardElement(group, catKey, catMeta, summary, discreet, sortMode, forceOpen) {
-    const isOpen = forceOpen || expandedGroups.has(group.groupKey);
+  function createFolderCardElement(group, catKey, catMeta, summary, discreet, sortMode, forceOpen, opts = {}) {
+    const readOnly = Boolean(opts.readOnly);
+    const overridesSource = opts.groupOverrides || state.groupOverrides || {};
+    const isOpen = readOnly ? Boolean(forceOpen) : (forceOpen || expandedGroups.has(group.groupKey));
     const card = document.createElement('div');
     card.className = `folder-card${isOpen ? ' is-open' : ''}`;
 
@@ -695,7 +700,7 @@
       footerParts.push('Toca para desplegar');
     }
 
-    const override = state.groupOverrides?.[group.groupKey] || {};
+    const override = overridesSource[group.groupKey] || {};
     const displayLabel = override.name || group.label;
 
     const trigger = document.createElement('button');
@@ -736,55 +741,58 @@
     });
     trigger.querySelector('.row-icon-slot').replaceWith(groupIconEl);
 
-    const openCustomizeThisFolder = () => {
-      openFolderCustomizeModal({
-        groupKey: group.groupKey,
-        defaultLabel: group.label,
-        catKey,
-        catMeta,
-        iconClass,
-        items: groupItemsRaw
-      });
-    };
-
-    // Disparador 1: Mantener pulsado 1 segundo sobre la carpeta (cancela si hay scroll)
-    let pressTimer = null;
     let longPressFired = false;
-    let startX = 0;
-    let startY = 0;
 
-    const cancelLongPress = () => {
-      if (pressTimer) {
-        clearTimeout(pressTimer);
-        pressTimer = null;
-      }
-    };
+    if (!readOnly) {
+      const openCustomizeThisFolder = () => {
+        openFolderCustomizeModal({
+          groupKey: group.groupKey,
+          defaultLabel: group.label,
+          catKey,
+          catMeta,
+          iconClass,
+          items: groupItemsRaw
+        });
+      };
 
-    trigger.addEventListener('pointerdown', (e) => {
-      if (e.button !== undefined && e.button !== 0) return;
-      longPressFired = false;
-      startX = e.clientX;
-      startY = e.clientY;
-      cancelLongPress();
-      pressTimer = setTimeout(() => {
-        pressTimer = null;
-        longPressFired = true;
-        if (navigator.vibrate) navigator.vibrate(15);
-        openCustomizeThisFolder();
-      }, 1000);
-    });
+      // Disparador 1: Mantener pulsado 1 segundo sobre la carpeta (cancela si hay scroll)
+      let pressTimer = null;
+      let startX = 0;
+      let startY = 0;
 
-    trigger.addEventListener('pointermove', (e) => {
-      if (!pressTimer) return;
-      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+      const cancelLongPress = () => {
+        if (pressTimer) {
+          clearTimeout(pressTimer);
+          pressTimer = null;
+        }
+      };
+
+      trigger.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        longPressFired = false;
+        startX = e.clientX;
+        startY = e.clientY;
         cancelLongPress();
-      }
-    });
+        pressTimer = setTimeout(() => {
+          pressTimer = null;
+          longPressFired = true;
+          if (navigator.vibrate) navigator.vibrate(15);
+          openCustomizeThisFolder();
+        }, 1000);
+      });
 
-    trigger.addEventListener('pointerup', cancelLongPress);
-    trigger.addEventListener('pointercancel', cancelLongPress);
-    trigger.addEventListener('pointerleave', cancelLongPress);
-    trigger.addEventListener('contextmenu', (e) => e.preventDefault());
+      trigger.addEventListener('pointermove', (e) => {
+        if (!pressTimer) return;
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+          cancelLongPress();
+        }
+      });
+
+      trigger.addEventListener('pointerup', cancelLongPress);
+      trigger.addEventListener('pointercancel', cancelLongPress);
+      trigger.addEventListener('pointerleave', cancelLongPress);
+      trigger.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
 
     trigger.addEventListener('click', () => {
       if (longPressFired) {
@@ -794,8 +802,10 @@
       const nowOpen = !card.classList.contains('is-open');
       card.classList.toggle('is-open', nowOpen);
       trigger.setAttribute('aria-expanded', String(nowOpen));
-      if (nowOpen) expandedGroups.add(group.groupKey);
-      else expandedGroups.delete(group.groupKey);
+      if (!readOnly) {
+        if (nowOpen) expandedGroups.add(group.groupKey);
+        else expandedGroups.delete(group.groupKey);
+      }
     });
 
     const body = document.createElement('div');
@@ -813,11 +823,11 @@
       .sort((a, b) => compareEntries(a, b, sortMode));
 
     childEntries.forEach(({ item }) => {
-      body.appendChild(createItemCardElement(item, catKey, catMeta, summary, discreet));
+      body.appendChild(createItemCardElement(item, catKey, catMeta, summary, discreet, { readOnly }));
     });
 
-    // Disparador 2 (desacoplado): botón discreto al final del desplegable
-    if (SHOW_FOLDER_EDIT_BUTTON) {
+    // Disparador 2 (desacoplado): botón discreto al final del desplegable (solo en vista editable)
+    if (!readOnly && SHOW_FOLDER_EDIT_BUTTON) {
       const editBtn = document.createElement('button');
       editBtn.type = 'button';
       editBtn.className = 'folder-edit-btn';
@@ -830,7 +840,14 @@
       `;
       editBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        openCustomizeThisFolder();
+        openFolderCustomizeModal({
+          groupKey: group.groupKey,
+          defaultLabel: group.label,
+          catKey,
+          catMeta,
+          iconClass,
+          items: groupItemsRaw
+        });
       });
       body.appendChild(editBtn);
     }
@@ -2022,6 +2039,7 @@
         pasivosPagar: totals.pasivosPagar,
         pasivosCobrar: totals.pasivosCobrar
       },
+      groupOverrides: JSON.parse(JSON.stringify(state.groupOverrides || {})),
       items: clonedItems
     };
 
@@ -2044,9 +2062,12 @@
     const snap = state.snapshots.find((s) => s.id === snapId);
     if (!snap) return;
     const discreet = state.settings.discreetMode;
+    const snapTotals = storage.computeTotalsFromItems(snap.items || []);
+    const snapOverrides = snap.groupOverrides || state.groupOverrides || {};
 
     $('snapshot-detail-title').textContent = `Snapshot · ${utils.formatDateES(snap.date)}`;
     const body = $('snapshot-detail-body');
+    body.scrollTop = 0;
     body.innerHTML = `
       <div class="card" style="padding: 14px 16px;">
         <div class="form-label">PATRIMONIO NETO EN ESA FECHA</div>
@@ -2056,64 +2077,64 @@
 
     ['cuentas', 'inversiones', 'otros', 'vivienda', 'pasivos'].forEach((catKey) => {
       const catMeta = utils.CATEGORIES[catKey];
-      const catItems = snap.items.filter((i) => i.category === catKey);
-      if (catItems.length === 0) return;
+      const rawIndexed = [];
+      (snap.items || []).forEach((item, origIndex) => {
+        if (item.category === catKey) rawIndexed.push({ item, origIndex });
+      });
+      if (rawIndexed.length === 0) return;
 
       const wrap = document.createElement('div');
+      const headDiv = document.createElement('div');
+      headDiv.className = 'snapshot-detail-cat-head';
+
       const titleDiv = document.createElement('div');
       titleDiv.className = 'settings-group-title';
       titleDiv.textContent = catMeta.title;
+
+      const totalSpan = document.createElement('span');
+      totalSpan.className = 'category-total tabular';
+      if (catKey === 'pasivos') {
+        const netDebt = snapTotals.pasivosNeto || 0;
+        if (netDebt > 0) {
+          totalSpan.classList.add('is-positive');
+          totalSpan.textContent = `+${utils.formatCurrency(netDebt, discreet)}`;
+        } else if (netDebt < 0) {
+          totalSpan.classList.add('is-liability');
+          totalSpan.textContent = `-${utils.formatCurrency(Math.abs(netDebt), discreet)}`;
+        } else {
+          totalSpan.textContent = utils.formatCurrency(0, discreet);
+        }
+      } else {
+        totalSpan.textContent = utils.formatCurrency(snapTotals[catKey] || 0, discreet);
+      }
+
+      headDiv.appendChild(titleDiv);
+      headDiv.appendChild(totalSpan);
+
       const listDiv = document.createElement('div');
       listDiv.className = 'fintech-list';
 
-      catItems.forEach((it) => {
-        let iconCls = catKey;
-        let valCls = '';
-        let val = utils.formatCurrency(it.value, discreet);
-        let dirBadge = '';
-        if (catKey === 'pasivos') {
-          if (it.direction === 'cobrar') {
-            iconCls = 'pasivos-cobrar';
-            valCls = 'is-positive';
-            val = `+${utils.formatCurrency(it.value, discreet)}`;
-            dirBadge = '<span class="roi-chip is-positive">A cobrar</span>';
-          } else {
-            valCls = 'is-liability';
-            val = `-${utils.formatCurrency(it.value, discreet)}`;
-            dirBadge = '<span class="roi-chip is-negative">A pagar</span>';
-          }
+      const customTagsForCat = state.customTags?.[catKey] || [];
+      const sortMode = getCategorySort(catKey);
+      const entries = buildCategoryEntries(rawIndexed, catKey, customTagsForCat, snapOverrides)
+        .sort((a, b) => compareEntries(a, b, sortMode));
+
+      entries.forEach((entry) => {
+        if (entry.type === 'group') {
+          listDiv.appendChild(
+            createFolderCardElement(entry, catKey, catMeta, snapTotals, discreet, sortMode, false, {
+              readOnly: true,
+              groupOverrides: snapOverrides
+            })
+          );
+        } else {
+          listDiv.appendChild(
+            createItemCardElement(entry.item, catKey, catMeta, snapTotals, discreet, { readOnly: true })
+          );
         }
-        const tickerInline = it.ticker
-          ? `<span class="ticker-inline tabular">$${utils.escapeHtml(it.ticker)}</span><span class="sub-sep" aria-hidden="true">·</span>`
-          : '';
-        const row = document.createElement('div');
-        row.className = 'fintech-row';
-        row.style.cursor = 'default';
-        row.innerHTML = `
-          <div class="row-left">
-            <div class="row-icon-slot"></div>
-            <div class="row-info">
-              <span class="row-name">${utils.escapeHtml(it.name)}</span>
-              <div class="row-sub-wrap">
-                ${tickerInline}
-                <span class="row-sub">${utils.escapeHtml(utils.getItemSubtitle(it, discreet, state.customTags?.[catKey] || []))}</span>
-              </div>
-            </div>
-          </div>
-          <div class="row-right">
-            <span class="row-value tabular ${valCls}">${val}</span>
-            ${dirBadge}
-          </div>
-        `;
-        const iconEl = logos.renderIconElement(it, catMeta, iconCls, {
-          customTags: state.customTags?.[catKey] || [],
-          autoLogos: state.settings.autoLogos !== false
-        });
-        row.querySelector('.row-icon-slot').replaceWith(iconEl);
-        listDiv.appendChild(row);
       });
 
-      wrap.appendChild(titleDiv);
+      wrap.appendChild(headDiv);
       wrap.appendChild(listDiv);
       body.appendChild(wrap);
     });

@@ -295,7 +295,7 @@
       ? totals.totalNet
       : (raw?.totalNet !== undefined ? Number(raw.totalNet) : (Number(raw?.total) || (totalAssets - totalLiabilities)));
 
-    return {
+    const outSnap = {
       id: String(raw?.id || `snap_${Date.now()}_${fallbackIdx}`),
       date: raw?.date || MP.utils.getTodayISO(),
       totalNet,
@@ -304,6 +304,15 @@
       details,
       items
     };
+
+    if (raw?.groupOverrides && typeof raw.groupOverrides === 'object') {
+      const overrides = normalizeGroupOverrides(raw.groupOverrides);
+      if (Object.keys(overrides).length > 0) {
+        outSnap.groupOverrides = overrides;
+      }
+    }
+
+    return outSnap;
   }
 
   function sortSnapshotsDesc(snapshots) {

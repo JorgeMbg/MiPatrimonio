@@ -968,6 +968,27 @@ button, input, select, textarea {
   border-color: var(--border-strong);
 }
 
+.fintech-row.is-readonly {
+  cursor: default;
+}
+
+.fintech-row.is-readonly:hover {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+}
+
+.snapshot-detail-cat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 4px 8px;
+}
+
+.snapshot-detail-cat-head .settings-group-title {
+  margin: 0;
+}
+
 /* Carpetas desplegables agrupadas por etiqueta */
 .folder-card {
   width: 100%;
