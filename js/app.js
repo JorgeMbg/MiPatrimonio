@@ -941,8 +941,11 @@
 
     syncItemFormFields();
     updateModalLogoPreview(true);
+    $('form-item').scrollTop = 0;
     openModal('modal-item');
-    setTimeout(() => $('item-name').focus(), 120);
+    if (!isEdit) {
+      setTimeout(() => $('item-name').focus(), 280);
+    }
   }
 
   function submitItemForm() {
