@@ -130,6 +130,15 @@
       .replace(/[\u0300-\u036f]/g, '');
   }
 
+  function normalizeTicker(str) {
+    return String(str || '')
+      .trim()
+      .replace(/^\$+/, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9.-]/g, '')
+      .slice(0, 12);
+  }
+
   function hasAny(text, keywords) {
     return keywords.some((kw) => text.includes(kw));
   }
@@ -145,8 +154,9 @@
     return hasAny(text, CRYPTO_SUBSTRINGS) || hasWord(text, CRYPTO_WORDS);
   }
 
-  function detectItemTag(name, category, customTags = [], direction = 'pagar') {
-    const text = normalizeText(name).trim();
+  function detectItemTag(name, category, customTags = [], direction = 'pagar', ticker = '') {
+    const cleanTicker = normalizeTicker(ticker);
+    const text = normalizeText(`${name || ''} ${cleanTicker}`).trim();
 
     // Priorizar etiquetas personalizadas del usuario si el nombre las menciona
     if (text && Array.isArray(customTags) && customTags.length > 0) {
@@ -212,7 +222,7 @@
   function getItemSubtitle(item, discreet = false, customTags = []) {
     let label = (item.tag && String(item.tag).trim())
       ? String(item.tag).trim()
-      : detectItemTag(item.name, item.category, customTags, item.direction || 'pagar');
+      : detectItemTag(item.name, item.category, customTags, item.direction || 'pagar', item.ticker || '');
 
     if (item.category === 'inversiones' && item.shares > 0 && item.unitPrice > 0) {
       const sharesDisplay = discreet ? '**' : Number(item.shares);
@@ -226,6 +236,7 @@
   MP.utils = {
     escapeHtml,
     normalizeText,
+    normalizeTicker,
     getTodayISO,
     formatDateES,
     formatDateShort,

@@ -331,7 +331,12 @@
 
       const rawList = state.items.filter((i) => i.category === catKey);
       const filtered = sortItems(
-        query ? rawList.filter((i) => i.name.toLowerCase().includes(query)) : rawList
+        query
+          ? rawList.filter((i) =>
+              i.name.toLowerCase().includes(query) ||
+              (i.ticker && (`$${i.ticker}`).toLowerCase().includes(query))
+            )
+          : rawList
       );
 
       // Total de la cabecera de sección
@@ -393,12 +398,19 @@
           badgeHtml = `<span class="roi-chip tabular ${cls}">${utils.formatSignedCurrency(diff, discreet)} (${utils.formatSignedPercent(pct)})</span>`;
         }
 
+        const tickerPill = item.ticker
+          ? `<span class="ticker-pill tabular">$${utils.escapeHtml(item.ticker)}</span>`
+          : '';
+
         row.innerHTML = `
           <div class="row-left">
             <div class="row-icon-slot"></div>
             <div class="row-info">
               <span class="row-name">${utils.escapeHtml(item.name)}</span>
-              <span class="row-sub">${utils.escapeHtml(utils.getItemSubtitle(item, discreet, state.customTags?.[catKey] || []))}</span>
+              <div class="row-sub-wrap">
+                ${tickerPill}
+                <span class="row-sub">${utils.escapeHtml(utils.getItemSubtitle(item, discreet, state.customTags?.[catKey] || []))}</span>
+              </div>
             </div>
           </div>
           <div class="row-right">
@@ -629,8 +641,9 @@
   function renderItemTagSelector() {
     const cat = $('item-category').value;
     const name = $('item-name').value;
+    const ticker = cat === 'inversiones' ? ($('item-ticker')?.value || '') : '';
     const customs = getCategoryCustomTags(cat);
-    const detected = utils.detectItemTag(name, cat, customs, selectedDebtDirection);
+    const detected = utils.detectItemTag(name, cat, customs, selectedDebtDirection, ticker);
     const presets = utils.TAG_PRESETS[cat] || [];
 
     const preview = $('item-tag-preview');
@@ -715,6 +728,7 @@
         name: $('item-name').value.trim(),
         category: cat,
         tag: selectedManualTag || undefined,
+        ticker: cat === 'inversiones' ? utils.normalizeTicker($('item-ticker')?.value || '') : undefined,
         direction: selectedDebtDirection
       };
       const el = logos.renderIconElement(draftItem, catMeta, iconClass, {
@@ -790,6 +804,7 @@
     $('item-id').value = item ? item.id : '';
     $('item-name').value = item ? item.name : '';
     $('item-category').value = item ? item.category : 'cuentas';
+    $('item-ticker').value = item?.ticker || '';
     $('item-shares').value = item?.shares ?? '';
     $('item-unit-price').value = item?.unitPrice ?? '';
     $('item-value').value = item ? item.value : '';
@@ -829,6 +844,7 @@
       direction: category === 'pasivos' ? selectedDebtDirection : undefined,
       value,
       originalCost: costRaw !== '' ? parseFloat(costRaw) : undefined,
+      ticker: category === 'inversiones' ? $('item-ticker').value : undefined,
       shares: $('item-shares').value !== '' ? parseFloat($('item-shares').value) : undefined,
       unitPrice: $('item-unit-price').value !== '' ? parseFloat($('item-unit-price').value) : undefined,
       date
@@ -1403,6 +1419,7 @@
 
     // Modal Item
     $('item-name').addEventListener('input', renderItemTagSelector);
+    $('item-ticker').addEventListener('input', renderItemTagSelector);
     $('item-category').addEventListener('change', () => {
       selectedManualTag = '';
       selectedDebtDirection = 'pagar';

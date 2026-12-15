@@ -72,24 +72,47 @@
     { keys: ['coinbase'], domain: 'coinbase.com', label: 'CB', bg: '#0052ff', fg: '#ffffff' },
     { keys: ['kraken'], domain: 'kraken.com', label: 'KRK', bg: '#5741d9', fg: '#ffffff' },
 
-    // Big Tech, Empresas y Tarjetas
+    // Big Tech, Empresas, Acciones y Tarjetas
     { keys: ['apple', 'aapl'], domain: 'apple.com', label: 'AAPL', bg: '#111827', fg: '#ffffff' },
     { keys: ['nvidia', 'nvda'], domain: 'nvidia.com', label: 'NVDA', bg: '#76b900', fg: '#0b0d12' },
     { keys: ['microsoft', 'msft'], domain: 'microsoft.com', label: 'MSFT', bg: '#00a4ef', fg: '#ffffff' },
     { keys: ['amazon', 'amzn'], domain: 'amazon.com', label: 'AMZN', bg: '#ff9900', fg: '#0b0d12' },
-    { keys: ['google', 'alphabet', 'googl'], domain: 'google.com', label: 'GOOG', bg: '#4285f4', fg: '#ffffff' },
+    { keys: ['google', 'alphabet', 'googl', 'goog'], domain: 'google.com', label: 'GOOG', bg: '#4285f4', fg: '#ffffff' },
     { keys: ['meta', 'facebook'], domain: 'meta.com', label: 'META', bg: '#0668e1', fg: '#ffffff' },
     { keys: ['tesla', 'tsla'], domain: 'tesla.com', label: 'TSLA', bg: '#cc0000', fg: '#ffffff' },
     { keys: ['netflix', 'nflx'], domain: 'netflix.com', label: 'NFLX', bg: '#e50914', fg: '#ffffff' },
     { keys: ['spotify', 'spot'], domain: 'spotify.com', label: 'SPOT', bg: '#1db954', fg: '#0b0d12' },
-    { keys: ['inditex', 'zara'], domain: 'inditex.com', label: 'ITX', bg: '#111827', fg: '#ffffff' },
-    { keys: ['iberdrola'], domain: 'iberdrola.es', label: 'IBE', bg: '#5c8a00', fg: '#ffffff' },
-    { keys: ['telefonica', 'movistar'], domain: 'telefonica.com', label: 'TEF', bg: '#0066ff', fg: '#ffffff' },
-    { keys: ['repsol'], domain: 'repsol.es', label: 'REP', bg: '#ff6900', fg: '#ffffff' },
-    { keys: ['nike'], domain: 'nike.com', label: 'NKE', bg: '#111111', fg: '#ffffff' },
+    { keys: ['amd'], domain: 'amd.com', label: 'AMD', bg: '#111827', fg: '#ffffff' },
+    { keys: ['intel', 'intc'], domain: 'intel.com', label: 'INTC', bg: '#0071c5', fg: '#ffffff' },
+    { keys: ['asml'], domain: 'asml.com', label: 'ASML', bg: '#0f238c', fg: '#ffffff' },
+    { keys: ['tsmc', 'tsm'], domain: 'tsmc.com', label: 'TSM', bg: '#c8102e', fg: '#ffffff' },
+    { keys: ['broadcom', 'avgo'], domain: 'broadcom.com', label: 'AVGO', bg: '#cc092f', fg: '#ffffff' },
+    { keys: ['palantir', 'pltr'], domain: 'palantir.com', label: 'PLTR', bg: '#111827', fg: '#ffffff' },
+    { keys: ['oracle', 'orcl'], domain: 'oracle.com', label: 'ORCL', bg: '#c74634', fg: '#ffffff' },
+    { keys: ['adobe', 'adbe'], domain: 'adobe.com', label: 'ADBE', bg: '#ff0000', fg: '#ffffff' },
+    { keys: ['salesforce', 'crm'], domain: 'salesforce.com', label: 'CRM', bg: '#00a1e0', fg: '#ffffff' },
+    { keys: ['sap'], domain: 'sap.com', label: 'SAP', bg: '#008fd3', fg: '#ffffff' },
+    { keys: ['uber'], domain: 'uber.com', label: 'UBER', bg: '#000000', fg: '#ffffff' },
+    { keys: ['airbnb', 'abnb'], domain: 'airbnb.com', label: 'ABNB', bg: '#ff385c', fg: '#ffffff' },
+    { keys: ['coca cola', 'cocacola', 'coca-cola'], domain: 'coca-colacompany.com', label: 'KO', bg: '#f40009', fg: '#ffffff' },
+    { keys: ['pepsi', 'pepsico', 'pep'], domain: 'pepsico.com', label: 'PEP', bg: '#004b93', fg: '#ffffff' },
+    { keys: ['mcdonalds', 'mcdonald', 'mcd'], domain: 'mcdonalds.com', label: 'MCD', bg: '#da291c', fg: '#ffc72c' },
+    { keys: ['disney', 'dis'], domain: 'thewaltdisneycompany.com', label: 'DIS', bg: '#113ccf', fg: '#ffffff' },
+    { keys: ['alibaba', 'baba'], domain: 'alibaba.com', label: 'BABA', bg: '#ff6a00', fg: '#ffffff' },
+    { keys: ['novo nordisk', 'nvo'], domain: 'novonordisk.com', label: 'NVO', bg: '#001965', fg: '#ffffff' },
+    { keys: ['lvmh'], domain: 'lvmh.com', label: 'LVMH', bg: '#111827', fg: '#ffffff' },
+    { keys: ['berkshire', 'brk.b', 'brk-b'], domain: 'berkshirehathaway.com', label: 'BRK', bg: '#1e3a8a', fg: '#ffffff' },
+    { keys: ['costco', 'cost'], domain: 'costco.com', label: 'COST', bg: '#005daa', fg: '#ffffff' },
+    { keys: ['walmart', 'wmt'], domain: 'walmart.com', label: 'WMT', bg: '#0071ce', fg: '#ffc220' },
+    { keys: ['microstrategy', 'strategy', 'mstr'], domain: 'strategy.com', label: 'MSTR', bg: '#d9232e', fg: '#ffffff' },
+    { keys: ['inditex', 'zara', 'itx'], domain: 'inditex.com', label: 'ITX', bg: '#111827', fg: '#ffffff' },
+    { keys: ['iberdrola', 'ibe'], domain: 'iberdrola.es', label: 'IBE', bg: '#5c8a00', fg: '#ffffff' },
+    { keys: ['telefonica', 'movistar', 'tef'], domain: 'telefonica.com', label: 'TEF', bg: '#0066ff', fg: '#ffffff' },
+    { keys: ['repsol', 'rep'], domain: 'repsol.es', label: 'REP', bg: '#ff6900', fg: '#ffffff' },
+    { keys: ['nike', 'nke'], domain: 'nike.com', label: 'NKE', bg: '#111111', fg: '#ffffff' },
     { keys: ['visa'], domain: 'visa.com', label: 'VISA', bg: '#1a1f71', fg: '#ffffff' },
     { keys: ['mastercard'], domain: 'mastercard.com', label: 'MC', bg: '#eb001b', fg: '#ffffff' },
-    { keys: ['amex', 'american express'], domain: 'americanexpress.com', label: 'AMEX', bg: '#2e77bc', fg: '#ffffff' },
+    { keys: ['amex', 'american express', 'axp'], domain: 'americanexpress.com', label: 'AMEX', bg: '#2e77bc', fg: '#ffffff' },
 
     // Gaming, Crowdfunding y Coleccionismo
     { keys: ['cs2', 'csgo', 'counter strike', 'counter-strike'], domain: 'counter-strike.net', label: 'CS2', bg: '#eab308', fg: '#0f172a' },
@@ -208,18 +231,63 @@
     return !builtIns.includes(normTag);
   }
 
+  // Tickers muy cortos (1-2 letras) o específicos que solo evaluamos sobre el campo Ticker para evitar falsos positivos
+  const TICKER_EXACT_MAP = {
+    V: { domain: 'visa.com', label: 'V', bg: '#1a1f71', fg: '#ffffff' },
+    MA: { domain: 'mastercard.com', label: 'MA', bg: '#eb001b', fg: '#ffffff' },
+    KO: { domain: 'coca-colacompany.com', label: 'KO', bg: '#f40009', fg: '#ffffff' },
+    PG: { domain: 'pg.com', label: 'PG', bg: '#003da5', fg: '#ffffff' },
+    MC: { domain: 'lvmh.com', label: 'LVMH', bg: '#111827', fg: '#ffffff' },
+    SAN: { domain: 'bancosantander.es', label: 'SAN', bg: '#ec0000', fg: '#ffffff' },
+    JNJ: { domain: 'jnj.com', label: 'JNJ', bg: '#d51900', fg: '#ffffff' },
+    COIN: { domain: 'coinbase.com', label: 'COIN', bg: '#0052ff', fg: '#ffffff' },
+    VOO: { domain: 'vanguard.com', label: 'VOO', bg: '#96151d', fg: '#ffffff' },
+    SPY: { domain: 'ssga.com', label: 'SPY', bg: '#1b365d', fg: '#ffffff' }
+  };
+
+  function findBrandByTicker(rawTicker) {
+    const clean = MP.utils.normalizeTicker ? MP.utils.normalizeTicker(rawTicker) : String(rawTicker || '').trim().toUpperCase();
+    if (!clean) return null;
+    // Permitir tanto el ticker completo (ej. BRK.B) como la raíz sin mercado (ej. ITX.MC -> ITX, BTC-EUR -> BTC)
+    const base = clean.split(/[.-]/)[0];
+    if (TICKER_EXACT_MAP[clean]) return TICKER_EXACT_MAP[clean];
+    if (TICKER_EXACT_MAP[base]) return TICKER_EXACT_MAP[base];
+    return findCatalogBrand(clean) || (base !== clean ? findCatalogBrand(base) : null);
+  }
+
   function resolveLogoSpec(item, options = {}) {
     const { customTags = [], autoLogos = true } = options;
     const category = item.category || 'otros';
+    const cleanTicker = MP.utils.normalizeTicker ? MP.utils.normalizeTicker(item.ticker) : '';
     const effectiveTag = (item.tag && String(item.tag).trim())
       ? String(item.tag).trim()
-      : MP.utils.detectItemTag(item.name || '', category, customTags, item.direction || 'pagar');
+      : MP.utils.detectItemTag(item.name || '', category, customTags, item.direction || 'pagar', cleanTicker);
 
-    // Regla doble: si el tag es personalizado (ej. CS2), priorizar el TAG; si es genérico (ej. Cuenta corriente), usar el NOMBRE
+    // Regla doble: si el tag es personalizado (o marca prioritaria como CS2), priorizar el TAG; si no, usar TICKER / NOMBRE
     const useCustomTag = isCustomUserTag(effectiveTag, category);
     const sourceText = useCustomTag ? effectiveTag : (item.name || '');
 
-    // Capa 1: Diccionario curado
+    // Capa 1A: Si tiene Ticker y no manda una etiqueta personalizada, probar el Ticker en el catálogo
+    if (!useCustomTag && cleanTicker) {
+      const tickerBrand = findBrandByTicker(cleanTicker);
+      if (tickerBrand) {
+        let imgUrl = null;
+        if (autoLogos && navigator.onLine) {
+          imgUrl = tickerBrand.cryptoSymbol ? buildCryptoIconUrl(tickerBrand.cryptoSymbol) : buildFaviconUrl(tickerBrand.domain);
+        }
+        return {
+          source: 'ticker',
+          imgUrl,
+          fallbackBadge: {
+            label: tickerBrand.label,
+            bg: tickerBrand.bg,
+            fg: tickerBrand.fg
+          }
+        };
+      }
+    }
+
+    // Capa 1B: Diccionario curado por nombre o etiqueta
     const brand = findCatalogBrand(sourceText);
     if (brand) {
       let imgUrl = null;
@@ -237,6 +305,11 @@
       };
     }
 
+    // Monograma limpio del ticker como respaldo si no hubo marca en catálogo
+    const tickerFallbackBadge = (!useCustomTag && cleanTicker)
+      ? { label: cleanTicker.split('.')[0].slice(0, 5), bg: '#1e293b', fg: '#e2e8f0' }
+      : null;
+
     // Capa 2: Deducción inteligente de dominio / cripto para marcas nuevas
     if (autoLogos && navigator.onLine) {
       const guessedUrl = inferSmartUrl(sourceText, {
@@ -248,16 +321,16 @@
         return {
           source: useCustomTag ? 'tag' : 'name',
           imgUrl: guessedUrl,
-          fallbackBadge: null
+          fallbackBadge: tickerFallbackBadge
         };
       }
     }
 
-    // Capa 3: Sin marca -> icono limpio de categoría
+    // Capa 3: Monograma de Ticker (si existe) o icono limpio de categoría
     return {
-      source: 'category',
+      source: tickerFallbackBadge ? 'ticker' : 'category',
       imgUrl: null,
-      fallbackBadge: null
+      fallbackBadge: tickerFallbackBadge
     };
   }
 

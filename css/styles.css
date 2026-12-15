@@ -929,13 +929,35 @@ button, input, select {
   word-break: break-word;
 }
 
+.row-sub-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  min-width: 0;
+}
+
+.ticker-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+
 .row-sub {
   font-size: 12px;
   color: var(--text-secondary);
-  margin-top: 3px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .row-right {
@@ -1399,6 +1421,38 @@ button, input, select {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+}
+
+#item-inv-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+#item-inv-fields.hidden {
+  display: none;
+}
+
+.ticker-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ticker-prefix {
+  position: absolute;
+  left: 13px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--accent-primary);
+  pointer-events: none;
+}
+
+.ticker-input {
+  padding-left: 28px;
+  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0.4px;
 }
 
 .form-label {

@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" href="./icono.png">
   <link rel="icon" type="image/png" href="./icono.png">
 
-  <link rel="stylesheet" href="./css/styles.css?v=16">
+  <link rel="stylesheet" href="./css/styles.css?v=17">
   <script>
     (function () {
       try {
@@ -442,14 +442,24 @@
           </div>
         </div>
 
-        <div class="form-row-2 hidden" id="item-inv-fields">
+        <div class="hidden" id="item-inv-fields">
           <div class="form-field">
-            <label class="form-label" for="item-shares">ACCIONES / UDS</label>
-            <input type="number" step="any" min="0" class="form-input tabular" id="item-shares" placeholder="Ej: 15">
+            <label class="form-label" for="item-ticker">TICKER — OPCIONAL</label>
+            <div class="ticker-input-wrap">
+              <span class="ticker-prefix" aria-hidden="true">$</span>
+              <input type="text" class="form-input ticker-input" id="item-ticker" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ej: AAPL, NVDA, VWCE, ITX">
+            </div>
           </div>
-          <div class="form-field">
-            <label class="form-label" for="item-unit-price">PRECIO UNITARIO (€)</label>
-            <input type="number" step="0.0001" min="0" class="form-input tabular" id="item-unit-price" placeholder="Ej: 92.40">
+
+          <div class="form-row-2">
+            <div class="form-field">
+              <label class="form-label" for="item-shares">ACCIONES / UDS</label>
+              <input type="number" step="any" min="0" class="form-input tabular" id="item-shares" placeholder="Ej: 15">
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="item-unit-price">PRECIO UNITARIO (€)</label>
+              <input type="number" step="0.0001" min="0" class="form-input tabular" id="item-unit-price" placeholder="Ej: 92.40">
+            </div>
           </div>
         </div>
 
@@ -632,11 +642,11 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=16"></script>
-  <script defer src="./js/logos.js?v=16"></script>
-  <script defer src="./js/storage.js?v=16"></script>
-  <script defer src="./js/auth.js?v=16"></script>
-  <script defer src="./js/charts.js?v=16"></script>
-  <script defer src="./js/app.js?v=16"></script>
+  <script defer src="./js/utils.js?v=17"></script>
+  <script defer src="./js/logos.js?v=17"></script>
+  <script defer src="./js/storage.js?v=17"></script>
+  <script defer src="./js/auth.js?v=17"></script>
+  <script defer src="./js/charts.js?v=17"></script>
+  <script defer src="./js/app.js?v=17"></script>
 </body>
 </html>

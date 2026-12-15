@@ -94,6 +94,10 @@
     }
 
     if (category === 'inversiones') {
+      const cleanTicker = MP.utils.normalizeTicker(raw?.ticker);
+      if (cleanTicker) {
+        item.ticker = cleanTicker;
+      }
       const shares = Number(raw?.shares);
       const unitPrice = Number(raw?.unitPrice);
       if (Number.isFinite(shares) && shares > 0 && Number.isFinite(unitPrice) && unitPrice > 0) {
