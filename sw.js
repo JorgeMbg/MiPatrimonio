@@ -1,16 +1,16 @@
-const CACHE_NAME = 'mipatrimonio-v2-cache-v21';
+const CACHE_NAME = 'mipatrimonio-v2-cache-v22';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './manifest.json',
   './icono.png',
-  './css/styles.css?v=21',
-  './js/utils.js?v=21',
-  './js/logos.js?v=21',
-  './js/storage.js?v=21',
-  './js/auth.js?v=21',
-  './js/charts.js?v=21',
-  './js/app.js?v=21'
+  './css/styles.css?v=22',
+  './js/utils.js?v=22',
+  './js/logos.js?v=22',
+  './js/storage.js?v=22',
+  './js/auth.js?v=22',
+  './js/charts.js?v=22',
+  './js/app.js?v=22'
 ];
 
 self.addEventListener('install', (event) => {
@@ -33,9 +33,12 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Network-first sin caché HTTP intermedia (evita retraso de 10 min en GitHub Pages) con respaldo offline
+// Network-first solo para recursos propios (deja logos externos usar caché HTTP nativa)
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const reqUrl = new URL(event.request.url);
+  if (reqUrl.origin !== self.location.origin) return;
+
   event.respondWith(
     fetch(event.request, { cache: 'no-cache' })
       .then((response) => {
@@ -45,6 +48,12 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match('./index.html')))
+      .catch(() =>
+        caches.match(event.request).then((cached) => {
+          if (cached) return cached;
+          if (event.request.mode === 'navigate') return caches.match('./index.html');
+          return new Response('', { status: 503, statusText: 'Offline' });
+        })
+      )
   );
 });

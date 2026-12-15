@@ -392,14 +392,14 @@ button, input, select, textarea {
 
 .dashboard-top-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   margin-bottom: 24px;
 }
 
 @media (min-width: 780px) {
   .dashboard-top-grid {
-    grid-template-columns: 1.45fr 1fr;
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
     align-items: stretch;
   }
 }
@@ -753,11 +753,17 @@ button, input, select, textarea {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
   padding: 6px 12px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-secondary);
   cursor: pointer;
   outline: none;
+}
+
+@media (max-width: 639px) {
+  .sort-select {
+    font-size: 16px;
+  }
 }
 
 /* ==========================================================================
@@ -1463,9 +1469,17 @@ button, input, select, textarea {
   font-weight: 500;
 }
 
+html.has-modal-open,
+html.has-modal-open body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 .modal-body {
   padding: 18px 20px 22px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -2089,7 +2103,7 @@ html.is-app-locked .lock-gate,
 .custom-tag-input {
   flex: 1;
   padding: 9px 12px;
-  font-size: 13.5px;
+  font-size: 16px;
 }
 
 .category-total.is-positive,

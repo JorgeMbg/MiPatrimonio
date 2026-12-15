@@ -20,8 +20,9 @@
   // Controla si el usuario ha cambiado manualmente la fecha en el modal
   let dateManuallyEdited = false;
 
-  // Temporizador para debounce de la vista previa de logo en el modal
+  // Temporizadores de vista previa de logo y foco en modal
   let logoPreviewTimer = null;
+  let itemModalFocusTimer = null;
 
   // Estado del sistema de seguridad Estilo Revolut
   let lockMode = null; // unlock | setup-first | setup-confirm | disable-verify | change-verify | change-new | change-confirm
@@ -88,14 +89,40 @@
     }, 3000);
   }
 
+  function persistState() {
+    const ok = storage.saveState(state);
+    if (!ok) {
+      showToast('No se pudieron guardar los cambios: almacenamiento lleno o restringido.', 'error');
+    }
+    return ok;
+  }
+
+  function syncModalBodyLock() {
+    const anyOpen = Boolean(document.querySelector('.modal-overlay.is-open'));
+    document.documentElement.classList.toggle('has-modal-open', anyOpen);
+  }
+
   function openModal(id) {
     const el = $(id);
-    if (el) el.classList.add('is-open');
+    if (el) {
+      el.classList.add('is-open');
+      syncModalBodyLock();
+    }
   }
 
   function closeModal(id) {
+    if (id === 'modal-item') {
+      clearTimeout(itemModalFocusTimer);
+      itemModalFocusTimer = null;
+    }
+    if (id === 'modal-confirm') {
+      confirmCallback = null;
+    }
     const el = $(id);
-    if (el) el.classList.remove('is-open');
+    if (el) {
+      el.classList.remove('is-open');
+      syncModalBodyLock();
+    }
   }
 
   function openConfirm({ title, message, confirmText = 'Confirmar', danger = false, onConfirm }) {
@@ -123,13 +150,13 @@
 
   function toggleTheme(isDark) {
     state.settings.theme = isDark ? 'dark' : 'light';
-    storage.saveState(state);
+    persistState();
     applyTheme(state.settings.theme);
   }
 
   function setDiscreetMode(enabled) {
     state.settings.discreetMode = Boolean(enabled);
-    storage.saveState(state);
+    persistState();
     renderAll();
   }
 
@@ -299,8 +326,13 @@
     return arr;
   }
 
+  function refreshCategoryLists() {
+    const summary = storage.computeSummary(state);
+    renderCategoryLists(summary, state.settings.discreetMode);
+  }
+
   function renderCategoryLists(summary, discreet) {
-    const query = searchQuery.trim().toLowerCase();
+    const query = utils.normalizeText(searchQuery).trim();
     const catKeys = ['cuentas', 'inversiones', 'otros', 'vivienda', 'pasivos'];
     const totalItemsCount = state.items.length;
 
@@ -330,13 +362,21 @@
       const catMeta = utils.CATEGORIES[catKey];
 
       const rawList = state.items.filter((i) => i.category === catKey);
+      const customTagsForCat = state.customTags?.[catKey] || [];
       const filtered = sortItems(
         query
-          ? rawList.filter((i) =>
-              i.name.toLowerCase().includes(query) ||
-              (i.ticker && (`$${i.ticker}`).toLowerCase().includes(query)) ||
-              (i.notes && i.notes.toLowerCase().includes(query))
-            )
+          ? rawList.filter((i) => {
+              const normName = utils.normalizeText(i.name);
+              const normTicker = i.ticker ? utils.normalizeText(`$${i.ticker}`) : '';
+              const normTag = utils.normalizeText(utils.getItemTagLabel(i, customTagsForCat));
+              const normNotes = i.notes ? utils.normalizeText(i.notes) : '';
+              return (
+                normName.includes(query) ||
+                normTicker.includes(query) ||
+                normTag.includes(query) ||
+                normNotes.includes(query)
+              );
+            })
           : rawList
       );
 
@@ -571,7 +611,7 @@
           danger: true,
           onConfirm: () => {
             state.snapshots = state.snapshots.filter((s) => s.id !== snap.id);
-            storage.saveState(state);
+            persistState();
             renderAll();
             showToast('Snapshot eliminado.', 'success');
           }
@@ -674,7 +714,7 @@
     }
 
     customs.push(raw);
-    storage.saveState(state);
+    persistState();
     selectedManualTag = raw;
     closeCustomTagCreator();
     renderItemTagSelector();
@@ -687,7 +727,7 @@
     if (selectedManualTag === tagName) {
       selectedManualTag = '';
     }
-    storage.saveState(state);
+    persistState();
     renderItemTagSelector();
     showToast(`Etiqueta "${tagName}" eliminada de sugerencias.`, 'info');
   }
@@ -943,8 +983,14 @@
     updateModalLogoPreview(true);
     $('form-item').scrollTop = 0;
     openModal('modal-item');
+    clearTimeout(itemModalFocusTimer);
     if (!isEdit) {
-      setTimeout(() => $('item-name').focus(), 280);
+      itemModalFocusTimer = setTimeout(() => {
+        itemModalFocusTimer = null;
+        if ($('modal-item').classList.contains('is-open')) {
+          $('item-name').focus();
+        }
+      }, 280);
     }
   }
 
@@ -986,7 +1032,7 @@
       showToast('Elemento añadido.', 'success');
     }
 
-    storage.saveState(state);
+    persistState();
     closeModal('modal-item');
     renderAll();
   }
@@ -1003,7 +1049,7 @@
       danger: true,
       onConfirm: () => {
         state.items = state.items.filter((i) => i.id !== id);
-        storage.saveState(state);
+        persistState();
         closeModal('modal-item');
         renderAll();
         showToast('Elemento eliminado.', 'success');
@@ -1028,7 +1074,7 @@
       return;
     }
     state.goal = { title, target };
-    storage.saveState(state);
+    persistState();
     closeModal('modal-goal');
     renderAll();
     showToast('Objetivo actualizado.', 'success');
@@ -1040,6 +1086,20 @@
   function openSnapshotModal() {
     $('snapshot-input-date').value = utils.getTodayISO();
     openModal('modal-snapshot');
+  }
+
+  function commitSnapshot(snap, replaceExistingDate = false) {
+    const filtered = replaceExistingDate
+      ? state.snapshots.filter((s) => s.date !== snap.date)
+      : state.snapshots;
+    state.snapshots = storage.sortSnapshotsDesc([snap, ...filtered]);
+    persistState();
+    closeModal('modal-snapshot');
+    renderAll();
+    showToast(
+      replaceExistingDate ? 'Snapshot de esa fecha actualizado.' : 'Snapshot guardado correctamente.',
+      'success'
+    );
   }
 
   function submitSnapshotForm() {
@@ -1070,11 +1130,19 @@
       items: clonedItems
     };
 
-    state.snapshots = storage.sortSnapshotsDesc([snap, ...state.snapshots]);
-    storage.saveState(state);
-    closeModal('modal-snapshot');
-    renderAll();
-    showToast('Snapshot guardado correctamente.', 'success');
+    const existingSameDate = state.snapshots.find((s) => s.date === date);
+    if (existingSameDate) {
+      openConfirm({
+        title: 'Actualizar snapshot existente',
+        message: `Ya existe un snapshot guardado el ${utils.formatDateES(date)}. ¿Quieres reemplazarlo con los datos actuales?`,
+        confirmText: 'Reemplazar',
+        danger: false,
+        onConfirm: () => commitSnapshot(snap, true)
+      });
+      return;
+    }
+
+    commitSnapshot(snap, false);
   }
 
   function openSnapshotDetailModal(snapId) {
@@ -1120,6 +1188,9 @@
             dirBadge = '<span class="roi-chip is-negative">A pagar</span>';
           }
         }
+        const tickerPill = it.ticker
+          ? `<span class="ticker-pill tabular">$${utils.escapeHtml(it.ticker)}</span>`
+          : '';
         const row = document.createElement('div');
         row.className = 'fintech-row';
         row.style.cursor = 'default';
@@ -1127,7 +1198,10 @@
           <div class="row-left">
             <div class="row-icon-slot"></div>
             <div class="row-info">
-              <span class="row-name">${utils.escapeHtml(it.name)}</span>
+              <div class="row-name-wrap">
+                <span class="row-name">${utils.escapeHtml(it.name)}</span>
+                ${tickerPill}
+              </div>
               <span class="row-sub">${utils.escapeHtml(utils.getItemSubtitle(it, discreet, state.customTags?.[catKey] || []))}</span>
             </div>
           </div>
@@ -1377,7 +1451,7 @@
         danger: false,
         onConfirm: () => {
           state = result.state;
-          storage.saveState(state);
+          persistState();
           renderAll();
           showToast(`Copia ${result.sourceVersion} importada con éxito.`, 'success');
         }
@@ -1412,12 +1486,18 @@
 
     // Tarjeta objetivo
     $('goal-card').addEventListener('click', openGoalModal);
+    $('goal-card').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openGoalModal();
+      }
+    });
     $('btn-edit-goal-settings').addEventListener('click', openGoalModal);
 
-    // Buscador, filtros y orden
+    // Buscador, filtros y orden (actualiza solo listas sin redibujar la gráfica)
     $('search-input').addEventListener('input', (e) => {
       searchQuery = e.target.value;
-      renderSummaryView();
+      refreshCategoryLists();
     });
 
     document.querySelectorAll('[data-filter]').forEach((chip) => {
@@ -1426,13 +1506,13 @@
         document.querySelectorAll('[data-filter]').forEach((c) => {
           c.classList.toggle('is-active', c.dataset.filter === activeFilter);
         });
-        renderSummaryView();
+        refreshCategoryLists();
       });
     });
 
     $('sort-select').addEventListener('change', (e) => {
       sortBy = e.target.value;
-      renderSummaryView();
+      refreshCategoryLists();
     });
 
     // Histórico
@@ -1443,7 +1523,7 @@
     $('toggle-discreet-mode').addEventListener('change', (e) => setDiscreetMode(e.target.checked));
     $('toggle-auto-logos').addEventListener('change', (e) => {
       state.settings.autoLogos = Boolean(e.target.checked);
-      storage.saveState(state);
+      persistState();
       renderAll();
       showToast(state.settings.autoLogos ? 'Logos automáticos activados.' : 'Logos externos desactivados (modo offline puro).', 'info');
     });
@@ -1537,7 +1617,7 @@
           const prevSettings = { ...state.settings };
           state = storage.createDefaultState();
           state.settings = prevSettings;
-          storage.saveState(state);
+          persistState();
           renderAll();
           showToast('Datos restablecidos.', 'info');
         }
@@ -1638,7 +1718,7 @@
         return;
       }
       if (e.key === 'Escape') {
-        document.querySelectorAll('.modal-overlay.is-open').forEach((m) => m.classList.remove('is-open'));
+        document.querySelectorAll('.modal-overlay.is-open').forEach((m) => closeModal(m.id));
       }
     });
   }

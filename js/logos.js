@@ -155,21 +155,22 @@
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
-  function matchesBrandKey(normText, normKey) {
-    if (!normText || !normKey) return false;
-    // Evitar falsos positivos en claves cortas (ej. "ing" en "parking", "sol" en "consolidado")
-    const re = new RegExp(`(^|[^a-z0-9])${escapeRegex(normKey)}($|[^a-z0-9])`);
-    return re.test(normText);
-  }
+  // Precompilar expresiones regulares del catálogo una sola vez para acelerar el renderizado
+  const COMPILED_CATALOG = BRAND_CATALOG.map((brand) => ({
+    brand,
+    patterns: brand.keys
+      .map((k) => MP.utils.normalizeText(k).trim())
+      .filter(Boolean)
+      .map((normKey) => new RegExp(`(^|[^a-z0-9])${escapeRegex(normKey)}($|[^a-z0-9])`))
+  }));
 
   function findCatalogBrand(rawText) {
     const normText = MP.utils.normalizeText(rawText).trim();
     if (!normText) return null;
-    for (const brand of BRAND_CATALOG) {
-      for (const k of brand.keys) {
-        const normKey = MP.utils.normalizeText(k).trim();
-        if (matchesBrandKey(normText, normKey)) {
-          return brand;
+    for (const entry of COMPILED_CATALOG) {
+      for (const re of entry.patterns) {
+        if (re.test(normText)) {
+          return entry.brand;
         }
       }
     }
@@ -358,14 +359,6 @@
     const el = document.createElement('div');
     const spec = resolveLogoSpec(item, options);
 
-    // Pintar primero respaldo limpio (cero parpadeo y cero imágenes rotas)
-    applyFallbackContent(el, catMeta, iconClass, spec.fallbackBadge);
-
-    if (!spec.imgUrl) return el;
-
-    const cached = urlStatusCache.get(spec.imgUrl);
-    if (cached === 'fail') return el;
-
     const mountImage = () => {
       const img = document.createElement('img');
       img.className = 'brand-logo-img';
@@ -373,17 +366,23 @@
       img.alt = '';
       img.decoding = 'async';
       img.referrerPolicy = 'no-referrer';
-      el.className = `cat-icon has-logo`;
+      el.className = 'cat-icon has-logo';
       el.style.background = '';
       el.style.color = '';
       el.innerHTML = '';
       el.appendChild(img);
     };
 
+    const cached = spec.imgUrl ? urlStatusCache.get(spec.imgUrl) : null;
     if (cached === 'ok') {
       mountImage();
       return el;
     }
+
+    // Pintar respaldo limpio mientras carga o si no hay imagen
+    applyFallbackContent(el, catMeta, iconClass, spec.fallbackBadge);
+
+    if (!spec.imgUrl || cached === 'fail') return el;
 
     // Precargar en memoria para validar tamaño real (> 16px descarta el globo genérico de Google)
     const probe = new Image();

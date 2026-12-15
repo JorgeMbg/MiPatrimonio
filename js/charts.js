@@ -141,7 +141,7 @@
       hit.addEventListener('click', () => showPoint(idx));
     });
 
-    containerEl.addEventListener('mouseleave', hideTooltip);
+    containerEl.onmouseleave = hideTooltip;
   }
 
   MP.charts = {
