@@ -163,17 +163,17 @@ button:focus:not(:focus-visible),
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  padding-top: calc(60px + env(safe-area-inset-top, 0px));
   padding-bottom: calc(128px + env(safe-area-inset-bottom, 0px));
 }
 
 .app-header {
-  position: -webkit-sticky;
-  position: sticky;
+  position: fixed;
   top: 0;
+  left: 0;
+  right: 0;
   z-index: 40;
-  background-color: var(--bg-header);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background-color: var(--bg-page);
   border-bottom: 1px solid var(--border-subtle);
   padding-top: env(safe-area-inset-top, 0px);
 }
@@ -233,24 +233,21 @@ button:focus:not(:focus-visible),
   flex-direction: column;
   justify-content: center;
   min-width: 0;
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition: opacity 0.18s ease;
 }
 
 .brand-scrolled {
   opacity: 0;
-  transform: translateY(6px);
   pointer-events: none;
 }
 
 .app-header.is-scrolled .brand-default {
   opacity: 0;
-  transform: translateY(-6px);
   pointer-events: none;
 }
 
 .app-header.is-scrolled .brand-scrolled {
   opacity: 1;
-  transform: translateY(0);
   pointer-events: auto;
 }
 
