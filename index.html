@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" href="./icono.png">
   <link rel="icon" type="image/png" href="./icono.png">
 
-  <link rel="stylesheet" href="./css/styles.css?v=27">
+  <link rel="stylesheet" href="./css/styles.css?v=28">
   <script>
     (function () {
       try {
@@ -523,8 +523,17 @@
         <div class="hidden" id="item-debt-fields">
           <div class="form-row-2">
             <div class="form-field">
-              <label class="form-label" for="item-debt-installments">CUOTAS RESTANTES</label>
-              <input type="number" step="1" min="0" class="form-input tabular" id="item-debt-installments" placeholder="Ej: 2">
+              <label class="form-label" for="item-debt-frequency">PERIODICIDAD</label>
+              <select class="form-select" id="item-debt-frequency">
+                <option value="">Sin especificar</option>
+                <option value="mensual">Mensual</option>
+                <option value="semanal">Semanal</option>
+                <option value="quincenal">Quincenal</option>
+                <option value="trimestral">Trimestral</option>
+                <option value="semestral">Semestral</option>
+                <option value="anual">Anual</option>
+                <option value="unico">Pago único</option>
+              </select>
             </div>
             <div class="form-field">
               <label class="form-label" for="item-debt-installment-amount">IMPORTE CUOTA (€)</label>
@@ -873,11 +882,11 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=27"></script>
-  <script defer src="./js/logos.js?v=27"></script>
-  <script defer src="./js/storage.js?v=27"></script>
-  <script defer src="./js/auth.js?v=27"></script>
-  <script defer src="./js/charts.js?v=27"></script>
-  <script defer src="./js/app.js?v=27"></script>
+  <script defer src="./js/utils.js?v=28"></script>
+  <script defer src="./js/logos.js?v=28"></script>
+  <script defer src="./js/storage.js?v=28"></script>
+  <script defer src="./js/auth.js?v=28"></script>
+  <script defer src="./js/charts.js?v=28"></script>
+  <script defer src="./js/app.js?v=28"></script>
 </body>
 </html>

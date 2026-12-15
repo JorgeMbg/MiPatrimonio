@@ -15,6 +15,7 @@
   }
 
   const VALID_SORTS = new Set(['value-desc', 'value-asc', 'name-asc', 'date-desc', 'created-asc', 'roi-desc']);
+  const VALID_DEBT_FREQUENCIES = new Set(['semanal', 'quincenal', 'mensual', 'trimestral', 'semestral', 'anual', 'unico']);
 
   function createDefaultCategorySorts() {
     return {
@@ -145,9 +146,8 @@
 
     if (category === 'pasivos') {
       item.direction = raw?.direction === 'cobrar' ? 'cobrar' : 'pagar';
-      const instLeft = Math.round(Number(raw?.installmentsLeft));
-      if (Number.isFinite(instLeft) && instLeft > 0) {
-        item.installmentsLeft = instLeft;
+      if (typeof raw?.paymentFrequency === 'string' && VALID_DEBT_FREQUENCIES.has(raw.paymentFrequency)) {
+        item.paymentFrequency = raw.paymentFrequency;
       }
       const instAmount = Number(raw?.installmentAmount);
       if (Number.isFinite(instAmount) && instAmount > 0) {
