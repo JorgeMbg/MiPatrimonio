@@ -84,6 +84,9 @@
   let lockPinDraft = '';
   let lockTargetLength = 4;
   let faceIdBusy = false;
+  let pinBusy = false;
+  let lockTransitionTimer = null;
+  let lockShakeTimer = null;
 
   const PIN_LENGTH_HINTS = {
     4: {
@@ -137,22 +140,62 @@
     }
   }
 
+  function clearLockTimers() {
+    clearTimeout(lockTransitionTimer);
+    clearTimeout(lockShakeTimer);
+    lockTransitionTimer = null;
+    lockShakeTimer = null;
+  }
+
+  function setPrivacyCurtain(show) {
+    if (!show) {
+      document.documentElement.classList.remove('is-privacy-curtain');
+      return;
+    }
+    if (
+      state.settings.hideOnBackground !== false &&
+      appHydrated &&
+      !document.documentElement.classList.contains('is-app-locked')
+    ) {
+      document.documentElement.classList.add('is-privacy-curtain');
+    }
+  }
+
   function clearSensitiveDomAndMemory() {
     clearTimeout(logoPreviewTimer);
     clearTimeout(folderLogoPreviewTimer);
+    clearLockTimers();
+    setPrivacyCurtain(false);
     logos.setExternalEnabled(false);
     state = storage.createDefaultState();
     appHydrated = false;
     expandedGroups.clear();
+    searchQuery = '';
+    pendingEncryptedImportText = null;
+    pendingCorruptRaw = null;
+    lockPinBuffer = '';
+    lockPinDraft = '';
+    pinBusy = false;
 
-    document.querySelectorAll('.modal-overlay.is-open').forEach((m) => m.classList.remove('is-open'));
-    syncModalBodyLock();
+    document.querySelectorAll('.modal-overlay.is-open').forEach((m) => closeModal(m.id));
+    ['form-item', 'form-folder', 'form-goal', 'form-snapshot', 'form-export', 'form-import-password'].forEach((id) => {
+      const form = $(id);
+      if (form && typeof form.reset === 'function') form.reset();
+    });
+    const searchEl = $('search-input');
+    if (searchEl) searchEl.value = '';
+    const userNameEl = $('input-user-name');
+    if (userNameEl) userNameEl.value = '';
 
     ['hero-net-worth', 'header-mini-balance', 'hero-total-assets', 'hero-total-liabilities'].forEach((id) => {
       const el = $(id);
       if (el) el.textContent = '0,00 €';
     });
-    ['list-cuentas', 'list-inversiones', 'list-otros', 'list-vivienda', 'list-pasivos', 'summary-chart', 'history-chart', 'snapshot-list', 'compare-hero', 'compare-categories', 'compare-movers'].forEach((id) => {
+    ['hero-delta-pill', 'distribution-receivable-pill', 'distribution-liability-pill', 'brand-greeting', 'goal-title-display', 'goal-target-display', 'goal-pct-display', 'goal-remaining-display', 'goal-settings-desc', 'snapshot-detail-title'].forEach((id) => {
+      const el = $(id);
+      if (el) el.textContent = '';
+    });
+    ['list-cuentas', 'list-inversiones', 'list-otros', 'list-vivienda', 'list-pasivos', 'summary-chart', 'history-chart', 'snapshot-list', 'snapshot-detail-body', 'compare-hero', 'compare-categories', 'compare-movers'].forEach((id) => {
       const el = $(id);
       if (el) el.innerHTML = '';
     });
@@ -179,10 +222,10 @@
       let reloading = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (reloading) return;
-        const anyModalOpen = Boolean(document.querySelector('.modal-overlay.is-open'));
-        if (anyModalOpen) {
+        const anyBlockingOverlay = Boolean(document.querySelector('.modal-overlay.is-open, .lock-gate.is-open'));
+        if (anyBlockingOverlay) {
           pendingSwReload = true;
-          showToast('Nueva versión lista: se actualizará al cerrar el formulario.', 'info');
+          showToast('Nueva versión lista: se actualizará al cerrar el panel actual.', 'info');
           return;
         }
         reloading = true;
@@ -263,7 +306,7 @@
     if (document.activeElement && typeof document.activeElement.blur === 'function') {
       document.activeElement.blur();
     }
-    if (pendingSwReload && !document.querySelector('.modal-overlay.is-open')) {
+    if (pendingSwReload && !document.querySelector('.modal-overlay.is-open, .lock-gate.is-open')) {
       pendingSwReload = false;
       window.location.reload();
     }
@@ -283,13 +326,15 @@
   // Tema, Modo Discreto y Red
   // =========================================================================
   function applyTheme(theme) {
-    document.documentElement.setAttribute('data-theme', theme);
+    const cleanTheme = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', cleanTheme);
+    try { localStorage.setItem(storage.THEME_KEY, cleanTheme); } catch {}
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'light' ? '#f4f6fa' : '#0b0d12');
+      metaTheme.setAttribute('content', cleanTheme === 'light' ? '#f4f6fa' : '#0b0d12');
     }
     const toggle = $('toggle-dark-mode');
-    if (toggle) toggle.checked = theme === 'dark';
+    if (toggle) toggle.checked = cleanTheme === 'dark';
   }
 
   function toggleTheme(isDark) {
@@ -1355,17 +1400,31 @@
       });
 
       const matchedFromIds = new Set();
+      const matchedPairs = new Map();
       const diffs = [];
 
-      toItems.forEach((itTo) => {
-        let itFrom = fromMap.get(itTo.id);
-        if (!itFrom) {
-          const candidates = fromByName.get(`${itTo.category}::${utils.normalizeText(itTo.name)}`) || [];
-          const fallback = candidates.find((cand) => !matchedFromIds.has(cand.id));
-          if (fallback) itFrom = fallback;
+      // Pasada 1: emparejar todos los IDs exactos primero
+      toItems.forEach((itTo, idx) => {
+        const exact = fromMap.get(itTo.id);
+        if (exact && !matchedFromIds.has(exact.id)) {
+          matchedFromIds.add(exact.id);
+          matchedPairs.set(idx, exact);
         }
-        if (itFrom) matchedFromIds.add(itFrom.id);
+      });
 
+      // Pasada 2: emparejar los sobrantes por categoría y nombre
+      toItems.forEach((itTo, idx) => {
+        if (matchedPairs.has(idx)) return;
+        const candidates = fromByName.get(`${itTo.category}::${utils.normalizeText(itTo.name)}`) || [];
+        const fallback = candidates.find((cand) => !matchedFromIds.has(cand.id));
+        if (fallback) {
+          matchedFromIds.add(fallback.id);
+          matchedPairs.set(idx, fallback);
+        }
+      });
+
+      toItems.forEach((itTo, idx) => {
+        const itFrom = matchedPairs.get(idx) || null;
         const prevNet = itFrom ? itemSignedNetValue(itFrom) : 0;
         const currNet = itemSignedNetValue(itTo);
         const diff = utils.fromCents(utils.toCents(currNet) - utils.toCents(prevNet));
@@ -1501,6 +1560,8 @@
     $('toggle-discreet-mode').checked = discreet;
     const autoLogosToggle = $('toggle-auto-logos');
     if (autoLogosToggle) autoLogosToggle.checked = state.settings.autoLogos !== false;
+    const hideBgToggle = $('toggle-hide-background');
+    if (hideBgToggle) hideBgToggle.checked = state.settings.hideOnBackground !== false;
     const userNameInput = $('input-user-name');
     if (userNameInput && document.activeElement !== userNameInput) {
       userNameInput.value = state.settings.userName || '';
@@ -2059,41 +2120,180 @@
     const name = $('item-name').value.trim();
     const category = $('item-category').value;
     const value = parseFloat($('item-value').value);
-    const costRaw = $('item-original-cost').value;
+    const costRaw = $('item-original-cost').value.trim();
     const date = $('item-date').value || utils.getTodayISO();
 
-    if (!name || !Number.isFinite(value) || value < 0) {
-      showToast('Introduce un nombre y un importe válido.', 'error');
+    if (!name || !Number.isFinite(value) || value < 0 || value > 1e12) {
+      showToast('Introduce un nombre y un importe válido (entre 0 y 1 billón €).', 'error');
+      return;
+    }
+    if (!utils.isValidISODate(date)) {
+      showToast('Introduce una fecha de actualización válida.', 'error');
       return;
     }
 
+    let originalCost;
+    if (costRaw !== '' && category !== 'cuentas' && category !== 'pasivos') {
+      const parsedCost = parseFloat(costRaw);
+      if (!Number.isFinite(parsedCost) || parsedCost < 0 || parsedCost > 1e12) {
+        showToast('El coste original debe ser un importe válido mayor o igual a 0 €.', 'error');
+        return;
+      }
+      if (parsedCost > 0) originalCost = parsedCost;
+    }
+
+    let shares;
+    let unitPrice;
+    if (category === 'inversiones') {
+      const sharesRaw = $('item-shares').value.trim();
+      const unitRaw = $('item-unit-price').value.trim();
+      if (sharesRaw !== '') {
+        const parsedShares = parseFloat(sharesRaw);
+        if (!Number.isFinite(parsedShares) || parsedShares <= 0 || parsedShares > 1e12) {
+          showToast('Las acciones / unidades deben ser un número positivo válido.', 'error');
+          return;
+        }
+        shares = parsedShares;
+      }
+      if (unitRaw !== '') {
+        const parsedUnit = parseFloat(unitRaw);
+        if (!Number.isFinite(parsedUnit) || parsedUnit <= 0 || parsedUnit > 1e9) {
+          showToast('El precio unitario debe ser un importe positivo válido.', 'error');
+          return;
+        }
+        unitPrice = parsedUnit;
+      }
+    }
+
+    let installmentAmount;
+    let interestRate;
+    let originalDebt;
+    let dueDate;
+    if (category === 'pasivos') {
+      const instRaw = $('item-debt-installment-amount').value.trim();
+      const taeRaw = $('item-debt-tae').value.trim();
+      const origRaw = $('item-debt-original').value.trim();
+      const dueRaw = $('item-debt-due-date').value.trim();
+      if (instRaw !== '') {
+        const parsedInst = parseFloat(instRaw);
+        if (!Number.isFinite(parsedInst) || parsedInst <= 0 || parsedInst > 1e12) {
+          showToast('El importe de la cuota debe ser un número positivo válido.', 'error');
+          return;
+        }
+        installmentAmount = parsedInst;
+      }
+      if (taeRaw !== '') {
+        const parsedTae = parseFloat(taeRaw);
+        if (!Number.isFinite(parsedTae) || parsedTae < 0 || parsedTae > 100) {
+          showToast('El interés (TAE) debe estar entre 0% y 100%.', 'error');
+          return;
+        }
+        interestRate = parsedTae;
+      }
+      if (origRaw !== '') {
+        const parsedOrig = parseFloat(origRaw);
+        if (!Number.isFinite(parsedOrig) || parsedOrig <= 0 || parsedOrig > 1e12) {
+          showToast('El importe original debe ser un número positivo válido.', 'error');
+          return;
+        }
+        originalDebt = parsedOrig;
+      }
+      if (dueRaw !== '') {
+        if (!utils.isValidISODate(dueRaw)) {
+          showToast('La fecha de vencimiento no es válida.', 'error');
+          return;
+        }
+        dueDate = dueRaw;
+      }
+    }
+
+    let areaSqm;
+    let ownershipPct;
+    let monthlyRent;
+    let annualExpenses;
+    let purchaseYear;
+    if (category === 'vivienda') {
+      const sqmRaw = $('item-housing-sqm').value.trim();
+      const ownRaw = $('item-housing-ownership').value.trim();
+      const rentRaw = $('item-housing-rent').value.trim();
+      const expRaw = $('item-housing-expenses').value.trim();
+      const yrRaw = $('item-housing-year').value.trim();
+      if (sqmRaw !== '') {
+        const parsedSqm = parseFloat(sqmRaw);
+        if (!Number.isFinite(parsedSqm) || parsedSqm <= 0 || parsedSqm > 1e7) {
+          showToast('La superficie (m²) debe ser un número positivo válido.', 'error');
+          return;
+        }
+        areaSqm = parsedSqm;
+      }
+      if (ownRaw !== '') {
+        const parsedOwn = parseFloat(ownRaw);
+        if (!Number.isFinite(parsedOwn) || parsedOwn <= 0 || parsedOwn > 100) {
+          showToast('El porcentaje de propiedad debe estar entre 0 y 100%.', 'error');
+          return;
+        }
+        ownershipPct = parsedOwn;
+      }
+      if (rentRaw !== '') {
+        const parsedRent = parseFloat(rentRaw);
+        if (!Number.isFinite(parsedRent) || parsedRent <= 0 || parsedRent > 1e9) {
+          showToast('El alquiler mensual debe ser un importe positivo válido.', 'error');
+          return;
+        }
+        monthlyRent = parsedRent;
+      }
+      if (expRaw !== '') {
+        const parsedExp = parseFloat(expRaw);
+        if (!Number.isFinite(parsedExp) || parsedExp < 0 || parsedExp > 1e9) {
+          showToast('Los gastos anuales deben ser un importe mayor o igual a 0 €.', 'error');
+          return;
+        }
+        annualExpenses = parsedExp;
+      }
+      if (yrRaw !== '') {
+        const parsedYr = Number(yrRaw);
+        if (!Number.isInteger(parsedYr) || parsedYr < 1900 || parsedYr > 2100) {
+          showToast('El año de compra debe estar entre 1900 y 2100.', 'error');
+          return;
+        }
+        purchaseYear = parsedYr;
+      }
+    }
+
     const existingItem = id ? state.items.find((i) => i.id === id) : null;
+    if (id && !existingItem) {
+      closeModal('modal-item');
+      renderAll();
+      showToast('Este elemento ya no existe (puede haberse eliminado en otra pestaña).', 'error');
+      return;
+    }
+
     const next = storage.normalizeItem({
-      id: id || `${Date.now()}`,
+      id: id || utils.generateId('item'),
       name,
       category,
       tag: selectedManualTag || undefined,
       direction: category === 'pasivos' ? selectedDebtDirection : undefined,
       value,
-      originalCost: costRaw !== '' ? parseFloat(costRaw) : undefined,
+      originalCost,
       includeInPortfolio: storage.isPortfolioCategory(category) ? $('item-include-portfolio').checked : undefined,
       groupByTag: $('item-group-by-tag').checked,
       createdAt: existingItem?.createdAt || Date.now(),
       ticker: category === 'inversiones' ? $('item-ticker').value : undefined,
-      shares: $('item-shares').value !== '' ? parseFloat($('item-shares').value) : undefined,
-      unitPrice: $('item-unit-price').value !== '' ? parseFloat($('item-unit-price').value) : undefined,
+      shares,
+      unitPrice,
       paymentFrequency: category === 'pasivos' ? ($('item-debt-frequency').value || undefined) : undefined,
-      installmentAmount: category === 'pasivos' && $('item-debt-installment-amount').value !== '' ? parseFloat($('item-debt-installment-amount').value) : undefined,
-      interestRate: category === 'pasivos' && $('item-debt-tae').value !== '' ? parseFloat($('item-debt-tae').value) : undefined,
-      originalDebt: category === 'pasivos' && $('item-debt-original').value !== '' ? parseFloat($('item-debt-original').value) : undefined,
-      dueDate: category === 'pasivos' ? $('item-debt-due-date').value : undefined,
+      installmentAmount,
+      interestRate,
+      originalDebt,
+      dueDate,
       location: category === 'vivienda' ? $('item-housing-location').value : undefined,
       cadastralRef: category === 'vivienda' ? $('item-housing-catastro').value : undefined,
-      areaSqm: category === 'vivienda' && $('item-housing-sqm').value !== '' ? parseFloat($('item-housing-sqm').value) : undefined,
-      ownershipPct: category === 'vivienda' && $('item-housing-ownership').value !== '' ? parseFloat($('item-housing-ownership').value) : undefined,
-      monthlyRent: category === 'vivienda' && $('item-housing-rent').value !== '' ? parseFloat($('item-housing-rent').value) : undefined,
-      annualExpenses: category === 'vivienda' && $('item-housing-expenses').value !== '' ? parseFloat($('item-housing-expenses').value) : undefined,
-      purchaseYear: category === 'vivienda' && $('item-housing-year').value !== '' ? parseInt($('item-housing-year').value, 10) : undefined,
+      areaSqm,
+      ownershipPct,
+      monthlyRent,
+      annualExpenses,
+      purchaseYear,
       notes: $('item-notes').value,
       date
     });
@@ -2102,7 +2302,13 @@
     let toastMsg = 'Elemento añadido.';
     if (id) {
       const idx = state.items.findIndex((i) => i.id === id);
-      if (idx !== -1) state.items[idx] = next;
+      if (idx === -1) {
+        closeModal('modal-item');
+        renderAll();
+        showToast('Este elemento ya no existe.', 'error');
+        return;
+      }
+      state.items[idx] = next;
       toastMsg = 'Elemento actualizado.';
     } else {
       state.items.push(next);
@@ -2281,8 +2487,12 @@
 
   function submitSnapshotForm() {
     const date = $('snapshot-input-date').value;
-    if (!date) {
-      showToast('Selecciona una fecha para el snapshot.', 'error');
+    if (!date || !utils.isValidISODate(date)) {
+      showToast('Selecciona una fecha válida para el snapshot.', 'error');
+      return;
+    }
+    if (date > utils.getTodayISO()) {
+      showToast('No se puede guardar un snapshot con una fecha futura.', 'error');
       return;
     }
 
@@ -2290,7 +2500,7 @@
     const totals = storage.computeTotalsFromItems(clonedItems);
 
     const snap = {
-      id: `snap_${Date.now()}`,
+      id: utils.generateId('snap'),
       date,
       totalNet: totals.totalNet,
       totalAssets: totals.totalAssets,
@@ -2327,8 +2537,11 @@
     const snap = state.snapshots.find((s) => s.id === snapId);
     if (!snap) return;
     const discreet = state.settings.discreetMode;
-    const snapTotals = storage.computeTotalsFromItems(snap.items || []);
-    const snapOverrides = snap.groupOverrides || state.groupOverrides || {};
+    const snapItems = Array.isArray(snap.items) ? snap.items : [];
+    const snapTotals = storage.computeTotalsFromItems(snapItems);
+    const snapOverrides = Object.prototype.hasOwnProperty.call(snap, 'groupOverrides')
+      ? snap.groupOverrides
+      : (state.groupOverrides || {});
 
     $('snapshot-detail-title').textContent = `Snapshot · ${utils.formatDateES(snap.date)}`;
     const body = $('snapshot-detail-body');
@@ -2340,10 +2553,45 @@
       </div>
     `;
 
+    if (snapItems.length === 0) {
+      const summaryRows = [
+        { label: 'Cuentas Bancarias', val: Number(snap.details?.cuentas) || 0, sign: '' },
+        { label: 'Inversiones y Bolsa', val: Number(snap.details?.inversiones) || 0, sign: '' },
+        { label: 'Otros Activos', val: Number(snap.details?.otros) || 0, sign: '' },
+        { label: 'Vivienda', val: Number(snap.details?.vivienda) || 0, sign: '' },
+        { label: 'Deudas a cobrar', val: Number(snap.details?.pasivosCobrar) || 0, sign: '+', cls: 'is-positive' },
+        { label: 'Deudas a pagar', val: Number(snap.details?.pasivosPagar ?? snap.details?.pasivos) || 0, sign: '-', cls: 'is-liability' }
+      ].filter((r) => r.val > 0);
+
+      if (summaryRows.length > 0) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.style.padding = '12px 16px';
+        card.innerHTML =
+          `<div class="form-label" style="margin-bottom: 10px;">RESUMEN POR CATEGORÍA</div>` +
+          summaryRows
+            .map((r) => `
+              <div class="comparator-mover-row" style="padding: 6px 0;">
+                <span class="comparator-mover-name">${utils.escapeHtml(r.label)}</span>
+                <span class="comparator-mover-val tabular ${r.cls || ''}">${r.sign}${utils.formatCurrency(r.val, discreet)}</span>
+              </div>
+            `)
+            .join('');
+        body.appendChild(card);
+      } else {
+        const note = document.createElement('p');
+        note.className = 'form-helper';
+        note.textContent = 'Este snapshot solo conserva el balance neto total de esa fecha.';
+        body.appendChild(note);
+      }
+      openModal('modal-snapshot-detail');
+      return;
+    }
+
     ['cuentas', 'inversiones', 'otros', 'vivienda', 'pasivos'].forEach((catKey) => {
       const catMeta = utils.CATEGORIES[catKey];
       const rawIndexed = [];
-      (snap.items || []).forEach((item, origIndex) => {
+      snapItems.forEach((item, origIndex) => {
         if (item.category === catKey) rawIndexed.push({ item, origIndex });
       });
       if (rawIndexed.length === 0) return;
@@ -2474,7 +2722,9 @@
     dotsWrap.classList.remove('is-shaking');
     void dotsWrap.offsetWidth;
     dotsWrap.classList.add('is-shaking');
-    setTimeout(() => {
+    clearTimeout(lockShakeTimer);
+    lockShakeTimer = setTimeout(() => {
+      lockShakeTimer = null;
       lockPinBuffer = '';
       updateLockDots();
       dotsWrap.classList.remove('is-shaking');
@@ -2516,10 +2766,12 @@
 
   function closeLockGate(unlockedNow = false) {
     stopLockoutCountdown();
+    clearLockTimers();
     lockMode = null;
     lockPinBuffer = '';
     lockPinDraft = '';
     faceIdBusy = false;
+    pinBusy = false;
     updateLockDots();
     document.documentElement.classList.remove('is-app-locked');
     $('lock-gate').classList.remove('is-open');
@@ -2529,9 +2781,15 @@
     } else if (appHydrated) {
       renderSettingsView();
     }
+    if (pendingSwReload && !document.querySelector('.modal-overlay.is-open, .lock-gate.is-open')) {
+      pendingSwReload = false;
+      window.location.reload();
+    }
   }
 
   function openLockPinMode(mode, preferredLen = null) {
+    clearLockTimers();
+    pinBusy = false;
     lockMode = mode;
     lockPinBuffer = '';
     if (mode !== 'setup-confirm' && mode !== 'change-confirm') {
@@ -2611,6 +2869,11 @@
   }
 
   function openLockForUnlock() {
+    clearLockTimers();
+    setPrivacyCurtain(false);
+    lockPinBuffer = '';
+    lockPinDraft = '';
+    pinBusy = false;
     document.documentElement.classList.add('is-app-locked');
     $('lock-gate').classList.add('is-open');
 
@@ -2659,7 +2922,7 @@
   }
 
   async function handleLockDigit(digit) {
-    if (!lockMode || lockPinBuffer.length >= lockTargetLength) return;
+    if (!lockMode || pinBusy || lockPinBuffer.length >= lockTargetLength) return;
     const isVerifyMode = lockMode === 'unlock' || lockMode === 'disable-verify' || lockMode === 'disable-bio-verify' || lockMode === 'change-verify';
     if (isVerifyMode && auth.getLockoutRemainingMs() > 0) {
       ensureLockoutCountdown();
@@ -2671,78 +2934,115 @@
     if (lockPinBuffer.length < lockTargetLength) return;
 
     const code = lockPinBuffer;
+    const currentMode = lockMode;
+    pinBusy = true;
 
-    if (lockMode === 'unlock') {
-      const ok = await auth.verifyPin(code);
-      if (ok) {
-        auth.resetFailedAttempts();
-        closeLockGate(true);
-      } else {
-        handleFailedPinAttempt('PIN incorrecto. Inténtalo de nuevo.');
-      }
-    } else if (lockMode === 'setup-first') {
-      lockPinDraft = code;
-      setTimeout(() => openLockPinMode('setup-confirm'), 130);
-    } else if (lockMode === 'setup-confirm') {
-      if (code === lockPinDraft) {
-        await auth.setupPin(code);
-        if (auth.isBiometricSupported()) {
-          lockMode = 'bio-offer';
-          showLockSubview('lock-view-bio-offer');
+    try {
+      if (currentMode === 'unlock') {
+        const ok = await auth.verifyPin(code);
+        if (lockMode !== 'unlock') return;
+        if (ok) {
+          auth.resetFailedAttempts();
+          closeLockGate(true);
         } else {
-          closeLockGate(false);
-          showToast('Bloqueo con PIN activado.', 'success');
+          handleFailedPinAttempt('PIN incorrecto. Inténtalo de nuevo.');
         }
-      } else {
-        const prevLen = lockTargetLength;
-        shakeLockDots('Los códigos no coinciden. Empieza de nuevo.');
-        setTimeout(() => openLockPinMode('setup-first', prevLen), 480);
+      } else if (currentMode === 'setup-first') {
+        lockPinDraft = code;
+        lockTransitionTimer = setTimeout(() => {
+          lockTransitionTimer = null;
+          if (lockMode === 'setup-first') openLockPinMode('setup-confirm');
+        }, 130);
+      } else if (currentMode === 'setup-confirm') {
+        if (code === lockPinDraft) {
+          try {
+            await auth.setupPin(code);
+          } catch (err) {
+            closeLockGate(false);
+            showToast(err?.message || 'No se pudo configurar el PIN.', 'error');
+            return;
+          }
+          if (auth.isBiometricSupported()) {
+            lockMode = 'bio-offer';
+            showLockSubview('lock-view-bio-offer');
+          } else {
+            closeLockGate(false);
+            showToast('Bloqueo con PIN activado.', 'success');
+          }
+        } else {
+          const prevLen = lockTargetLength;
+          shakeLockDots('Los códigos no coinciden. Empieza de nuevo.');
+          lockTransitionTimer = setTimeout(() => {
+            lockTransitionTimer = null;
+            if (lockMode === 'setup-confirm') openLockPinMode('setup-first', prevLen);
+          }, 480);
+        }
+      } else if (currentMode === 'disable-verify') {
+        const ok = await auth.verifyPin(code);
+        if (lockMode !== 'disable-verify') return;
+        if (ok) {
+          auth.disableLock();
+          closeLockGate(false);
+          showToast('Bloqueo de la app desactivado.', 'info');
+        } else {
+          handleFailedPinAttempt('PIN incorrecto.');
+        }
+      } else if (currentMode === 'disable-bio-verify') {
+        const ok = await auth.verifyPin(code);
+        if (lockMode !== 'disable-bio-verify') return;
+        if (ok) {
+          auth.resetFailedAttempts();
+          auth.removeBiometric();
+          closeLockGate(false);
+          showToast('Face ID desactivado. Se usará tu PIN.', 'info');
+        } else {
+          handleFailedPinAttempt('PIN incorrecto.');
+        }
+      } else if (currentMode === 'change-verify') {
+        const ok = await auth.verifyPin(code);
+        if (lockMode !== 'change-verify') return;
+        if (ok) {
+          auth.resetFailedAttempts();
+          lockTransitionTimer = setTimeout(() => {
+            lockTransitionTimer = null;
+            if (lockMode === 'change-verify') openLockPinMode('change-new');
+          }, 130);
+        } else {
+          handleFailedPinAttempt('PIN actual incorrecto.');
+        }
+      } else if (currentMode === 'change-new') {
+        lockPinDraft = code;
+        lockTransitionTimer = setTimeout(() => {
+          lockTransitionTimer = null;
+          if (lockMode === 'change-new') openLockPinMode('change-confirm');
+        }, 130);
+      } else if (currentMode === 'change-confirm') {
+        if (code === lockPinDraft) {
+          try {
+            await auth.setupPin(code);
+          } catch (err) {
+            closeLockGate(false);
+            showToast(err?.message || 'No se pudo actualizar el PIN.', 'error');
+            return;
+          }
+          closeLockGate(false);
+          showToast('PIN de respaldo actualizado.', 'success');
+        } else {
+          const prevLen = lockTargetLength;
+          shakeLockDots('Los códigos no coinciden.');
+          lockTransitionTimer = setTimeout(() => {
+            lockTransitionTimer = null;
+            if (lockMode === 'change-confirm') openLockPinMode('change-new', prevLen);
+          }, 480);
+        }
       }
-    } else if (lockMode === 'disable-verify') {
-      const ok = await auth.verifyPin(code);
-      if (ok) {
-        auth.disableLock();
-        closeLockGate(false);
-        showToast('Bloqueo de la app desactivado.', 'info');
-      } else {
-        handleFailedPinAttempt('PIN incorrecto.');
-      }
-    } else if (lockMode === 'disable-bio-verify') {
-      const ok = await auth.verifyPin(code);
-      if (ok) {
-        auth.resetFailedAttempts();
-        auth.removeBiometric();
-        closeLockGate(false);
-        showToast('Face ID desactivado. Se usará tu PIN.', 'info');
-      } else {
-        handleFailedPinAttempt('PIN incorrecto.');
-      }
-    } else if (lockMode === 'change-verify') {
-      const ok = await auth.verifyPin(code);
-      if (ok) {
-        auth.resetFailedAttempts();
-        setTimeout(() => openLockPinMode('change-new'), 130);
-      } else {
-        handleFailedPinAttempt('PIN actual incorrecto.');
-      }
-    } else if (lockMode === 'change-new') {
-      lockPinDraft = code;
-      setTimeout(() => openLockPinMode('change-confirm'), 130);
-    } else if (lockMode === 'change-confirm') {
-      if (code === lockPinDraft) {
-        await auth.setupPin(code);
-        closeLockGate(false);
-        showToast('PIN de respaldo actualizado.', 'success');
-      } else {
-        const prevLen = lockTargetLength;
-        shakeLockDots('Los códigos no coinciden.');
-        setTimeout(() => openLockPinMode('change-new', prevLen), 480);
-      }
+    } finally {
+      pinBusy = false;
     }
   }
 
   function handleLockBackspace() {
-    if (!lockMode || lockPinBuffer.length === 0) return;
+    if (!lockMode || pinBusy || lockPinBuffer.length === 0) return;
     lockPinBuffer = lockPinBuffer.slice(0, -1);
     updateLockDots();
   }
@@ -2896,11 +3196,13 @@
     window.addEventListener('online', updateNetworkStatus);
     window.addEventListener('offline', updateNetworkStatus);
 
-    // Auto-bloqueo tras pasar un tiempo en segundo plano
+    // Cortina opcional en segundo plano + auto-bloqueo tras 60 s fuera de la app
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         backgroundedAt = Date.now();
+        setPrivacyCurtain(true);
       } else if (document.visibilityState === 'visible') {
+        setPrivacyCurtain(false);
         if (auth.isLockEnabled() && appHydrated && backgroundedAt > 0 && (Date.now() - backgroundedAt) >= AUTO_LOCK_IDLE_MS) {
           clearSensitiveDomAndMemory();
           openLockForUnlock();
@@ -2908,10 +3210,34 @@
         backgroundedAt = 0;
       }
     });
+    window.addEventListener('pagehide', () => {
+      backgroundedAt = Date.now();
+      setPrivacyCurtain(true);
+    });
+    window.addEventListener('pageshow', () => {
+      setPrivacyCurtain(false);
+    });
 
-    // Sincronización multi-pestaña (evita sobrescritura por pestañas antiguas)
+    // Sincronización multi-pestaña (evita sobrescritura por pestañas antiguas y gestiona localStorage.clear())
     window.addEventListener('storage', (e) => {
-      if (e.key === auth.LOCK_ENABLED_KEY || e.key === auth.PIN_HASH_KEY || e.key === auth.PIN_LENGTH_KEY) {
+      if (e.key === null) {
+        if (appHydrated) {
+          state = storage.createDefaultState();
+          expandedGroups.clear();
+          logos.clearCache();
+          logos.setExternalEnabled(state.settings.autoLogos !== false);
+          applyTheme(state.settings.theme);
+          renderAll();
+          showToast('Almacenamiento limpiado desde otra pestaña.', 'info');
+        }
+        return;
+      }
+      if (
+        e.key === auth.LOCK_ENABLED_KEY ||
+        e.key === auth.PIN_HASH_KEY ||
+        e.key === auth.PIN_LENGTH_KEY ||
+        e.key === auth.BIO_CRED_KEY
+      ) {
         if (auth.isLockEnabled() && appHydrated) {
           clearSensitiveDomAndMemory();
           openLockForUnlock();
@@ -3095,6 +3421,22 @@
       openLockPinMode('change-verify');
     });
 
+    $('toggle-hide-background')?.addEventListener('change', (e) => {
+      const prev = state.settings.hideOnBackground;
+      const next = Boolean(e.target.checked);
+      state.settings.hideOnBackground = next;
+      if (!persistState()) {
+        state.settings.hideOnBackground = prev;
+        e.target.checked = prev !== false;
+        return;
+      }
+      if (!next) setPrivacyCurtain(false);
+      showToast(
+        next ? 'Ocultación en segundo plano activada.' : 'Ocultación en segundo plano desactivada.',
+        'info'
+      );
+    });
+
     // Controles de la pantalla de bloqueo (#lock-gate)
     $('btn-unlock-faceid').addEventListener('click', () => triggerFaceIdUnlock(false));
     $('btn-switch-to-pin').addEventListener('click', () => openLockPinMode('unlock'));
@@ -3179,6 +3521,8 @@
             return;
           }
           storage.clearLegacyV1Data();
+          storage.clearCorruptBackup();
+          logos.clearCache();
           expandedGroups.clear();
           renderAll();
           showToast('Datos restablecidos.', 'info');
@@ -3233,7 +3577,12 @@
         const shares = parseFloat($('item-shares').value);
         const val = parseFloat($('item-value').value);
         if (Number.isFinite(shares) && shares > 0 && Number.isFinite(val) && val > 0) {
-          $('item-unit-price').value = String(Number((val / shares).toFixed(4)));
+          const rawUnit = val / shares;
+          const decimals = rawUnit >= 1 ? 4 : 8;
+          const roundedUnit = Number(rawUnit.toFixed(decimals));
+          if (roundedUnit > 0) {
+            $('item-unit-price').value = String(roundedUnit);
+          }
         }
       }
       autoTouchItemDate();

@@ -1,6 +1,7 @@
 (() => {
   const MP = (window.MiPatrimonio = window.MiPatrimonio || {});
   const STORAGE_KEY = 'mipatrimonio_v2_state';
+  const THEME_KEY = 'mp_v2_theme';
   const CORRUPT_BACKUP_KEY = 'mipatrimonio_v2_corrupt_raw';
   const V1_ASSETS_KEY = 'net_worth_assets_v1';
   const V1_SNAPSHOTS_KEY = 'net_worth_snapshots_v1';
@@ -83,6 +84,7 @@
         theme: 'dark',
         discreetMode: false,
         autoLogos: true,
+        hideOnBackground: true,
         userName: '',
         categorySorts: createDefaultCategorySorts()
       }
@@ -128,13 +130,20 @@
 
   function dedupeEntriesById(entries, prefix) {
     const seen = new Set();
+    const nextSuffix = new Map();
     return entries.map((entry, idx) => {
-      let id = typeof entry.id === 'string' ? entry.id.trim().slice(0, 80) : '';
-      if (!id) id = `${prefix}_${Date.now()}_${idx}`;
+      let baseId = typeof entry.id === 'string' ? entry.id.trim().slice(0, 80) : '';
+      if (!baseId) {
+        baseId = MP.utils.generateId
+          ? MP.utils.generateId(prefix)
+          : `${prefix}_${Date.now()}_${idx}`;
+      }
+      let id = baseId;
       if (seen.has(id)) {
-        let suffix = 1;
-        while (seen.has(`${id}_${suffix}`)) suffix += 1;
-        id = `${id}_${suffix}`;
+        let suffix = nextSuffix.get(baseId) || 1;
+        while (seen.has(`${baseId}_${suffix}`)) suffix += 1;
+        id = `${baseId}_${suffix}`;
+        nextSuffix.set(baseId, suffix + 1);
       }
       seen.add(id);
       return id === entry.id ? entry : { ...entry, id };
@@ -247,9 +256,11 @@
       }
       const shares = Number(raw?.shares);
       const unitPrice = Number(raw?.unitPrice);
-      if (Number.isFinite(shares) && shares > 0 && shares <= 1e12 && Number.isFinite(unitPrice) && unitPrice > 0 && unitPrice <= 1e9) {
+      if (Number.isFinite(shares) && shares > 0 && shares <= 1e12) {
         item.shares = shares;
-        item.unitPrice = unitPrice;
+        if (Number.isFinite(unitPrice) && unitPrice > 0 && unitPrice <= 1e9) {
+          item.unitPrice = unitPrice;
+        }
       }
     }
 
@@ -343,10 +354,13 @@
     const totalAssets = fromCents(totalAssetsC);
     const totalLiabilities = fromCents(totalLiabilitiesC);
     const computedNet = fromCents(totalAssetsC - totalLiabilitiesC);
+    const hasNonZeroDetails = totalAssetsC > 0 || totalLiabilitiesC > 0;
 
     let totalNet = computedNet;
     if (hasItems) {
       totalNet = totals.totalNet;
+    } else if (hasNonZeroDetails) {
+      totalNet = computedNet;
     } else if (raw?.totalNet !== undefined && raw?.totalNet !== null && raw?.totalNet !== '' && Number.isFinite(Number(raw.totalNet))) {
       totalNet = roundMoney(toFiniteNumber(raw.totalNet, computedNet));
     } else if (raw?.total !== undefined && raw?.total !== null && raw?.total !== '' && Number.isFinite(Number(raw.total))) {
@@ -354,7 +368,7 @@
     }
 
     const outSnap = {
-      id: String(raw?.id || `snap_${Date.now()}_${fallbackIdx}`).trim().slice(0, 80) || `snap_${Date.now()}_${fallbackIdx}`,
+      id: String(raw?.id || (MP.utils.generateId ? MP.utils.generateId('snap') : `snap_${Date.now()}_${fallbackIdx}`)).trim().slice(0, 80) || `snap_${Date.now()}_${fallbackIdx}`,
       date: MP.utils.normalizeISODate(typeof raw?.date === 'string' ? raw.date : '', MP.utils.getTodayISO()),
       totalNet,
       totalAssets,
@@ -364,10 +378,7 @@
     };
 
     if (isPlainObject(raw?.groupOverrides)) {
-      const overrides = normalizeGroupOverrides(raw.groupOverrides);
-      if (Object.keys(overrides).length > 0) {
-        outSnap.groupOverrides = overrides;
-      }
+      outSnap.groupOverrides = normalizeGroupOverrides(raw.groupOverrides);
     }
 
     return outSnap;
@@ -503,11 +514,13 @@
           state.settings.theme = parsed.settings.theme === 'light' ? 'light' : 'dark';
           state.settings.discreetMode = Boolean(parsed.settings.discreetMode);
           state.settings.autoLogos = parsed.settings.autoLogos !== false;
+          state.settings.hideOnBackground = parsed.settings.hideOnBackground !== false;
           state.settings.userName = typeof parsed.settings.userName === 'string'
             ? parsed.settings.userName.trim().slice(0, 24)
             : '';
           state.settings.categorySorts = normalizeCategorySorts(parsed.settings.categorySorts);
         }
+        try { localStorage.setItem(THEME_KEY, state.settings.theme); } catch {}
         cleanupLegacySecurityKeys();
         return { state, migratedFromV1: false, corrupted: false };
       } catch {
@@ -524,7 +537,10 @@
     const migrated = tryMigrateFromV1LocalStorage();
     if (migrated) {
       const saved = saveState(migrated);
-      if (saved) cleanupLegacySecurityKeys();
+      if (saved) {
+        cleanupLegacySecurityKeys();
+        clearLegacyV1Data();
+      }
       return {
         state: migrated,
         migratedFromV1: saved,
@@ -540,6 +556,9 @@
   function saveState(state) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      if (state?.settings?.theme) {
+        localStorage.setItem(THEME_KEY, state.settings.theme === 'light' ? 'light' : 'dark');
+      }
       return true;
     } catch {
       return false;
@@ -852,10 +871,23 @@
       return { ok: false, error: 'La copia no contiene elementos válidos.' };
     }
 
+    const validCats = new Set(['cuentas', 'inversiones', 'otros', 'vivienda', 'pasivos']);
     let negativeValuesFixed = 0;
+    let invalidValuesFixed = 0;
+    let invalidDatesFixed = 0;
+    let unknownCategoriesFixed = 0;
+
     validRawItems.forEach((it) => {
       const num = Number(it.value);
-      if (Number.isFinite(num) && num < 0) negativeValuesFixed += 1;
+      if (!Number.isFinite(num) || num > 1e12) invalidValuesFixed += 1;
+      else if (num < 0) negativeValuesFixed += 1;
+
+      if (it.date !== undefined && it.date !== null && it.date !== '' && !MP.utils.isValidISODate(String(it.date))) {
+        invalidDatesFixed += 1;
+      }
+      if (it.category !== undefined && !validCats.has(it.category)) {
+        unknownCategoriesFixed += 1;
+      }
     });
 
     const nextState = createDefaultState();
@@ -886,6 +918,9 @@
     if (skippedItems > 0) warnings.push(`${skippedItems} elementos corruptos ignorados`);
     if (skippedSnapshots > 0) warnings.push(`${skippedSnapshots} snapshots corruptos ignorados`);
     if (negativeValuesFixed > 0) warnings.push(`${negativeValuesFixed} importes negativos ajustados a 0 €`);
+    if (invalidValuesFixed > 0) warnings.push(`${invalidValuesFixed} importes inválidos o fuera de rango ajustados`);
+    if (invalidDatesFixed > 0) warnings.push(`${invalidDatesFixed} fechas inválidas ajustadas a hoy`);
+    if (unknownCategoriesFixed > 0) warnings.push(`${unknownCategoriesFixed} categorías desconocidas movidas a Otros`);
 
     return {
       ok: true,
@@ -899,6 +934,7 @@
 
   MP.storage = {
     STORAGE_KEY,
+    THEME_KEY,
     CORRUPT_BACKUP_KEY,
     ENCRYPTED_BACKUP_FORMAT,
     isPortfolioCategory,

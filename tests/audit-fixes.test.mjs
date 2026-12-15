@@ -33,9 +33,10 @@ function createMockLocalStorage() {
   };
 }
 
-function loadAppModules({ locked = false } = {}) {
+function loadAppModules({ locked = false, withCryptoSubtle = true, credentials = null, origin = 'https://example.test' } = {}) {
   const localStorage = createMockLocalStorage();
   const classSet = new Set(locked ? ['is-app-locked'] : []);
+  const attrs = new Map();
   const imageProbes = [];
 
   class MockElement {
@@ -102,9 +103,13 @@ function loadAppModules({ locked = false } = {}) {
     Intl,
     btoa: (str) => Buffer.from(str, 'binary').toString('base64'),
     atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
-    crypto: webcrypto,
+    crypto: withCryptoSubtle
+      ? webcrypto
+      : { getRandomValues: (arr) => webcrypto.getRandomValues(arr) },
     localStorage,
-    navigator: { onLine: true, credentials: null },
+    location: { origin },
+    PublicKeyCredential: credentials ? function PublicKeyCredential() {} : undefined,
+    navigator: { onLine: true, credentials },
     Image: MockImage,
     document: {
       documentElement: {
@@ -112,7 +117,9 @@ function loadAppModules({ locked = false } = {}) {
           contains: (c) => classSet.has(c),
           add: (c) => classSet.add(c),
           remove: (c) => classSet.delete(c)
-        }
+        },
+        setAttribute: (k, v) => attrs.set(k, String(v)),
+        getAttribute: (k) => attrs.get(k) ?? null
       },
       createElement: (tag) => new MockElement(tag)
     },
@@ -120,7 +127,7 @@ function loadAppModules({ locked = false } = {}) {
     clearTimeout
   };
   sandbox.window = sandbox;
-  sandbox.isSecureContext = true;
+  sandbox.isSecureContext = withCryptoSubtle;
 
   const ctx = vm.createContext(sandbox);
   for (const rel of ['js/utils.js', 'js/logos.js', 'js/storage.js', 'js/auth.js', 'js/charts.js']) {
@@ -132,7 +139,10 @@ function loadAppModules({ locked = false } = {}) {
     MP: sandbox.MiPatrimonio,
     localStorage,
     imageProbes,
-    MockElement
+    MockElement,
+    classSet,
+    attrs,
+    ctx
   };
 }
 
@@ -363,4 +373,154 @@ test('charts.js: filtra puntos NaN/Infinity sin corromper el SVG', () => {
   ]);
   assert.equal(container.innerHTML.includes('<svg'), true);
   assert.equal(container.innerHTML.includes('NaN'), false);
+});
+
+test('boot.js: aplica is-app-locked aunque el estado JSON esté corrupto y lee mp_v2_theme', () => {
+  const { localStorage, classSet, attrs, ctx } = loadAppModules();
+  localStorage.setItem('mipatrimonio_v2_state', '{JSON_CORRUPTO');
+  localStorage.setItem('mp_v2_lock_enabled', '1');
+  localStorage.setItem('mp_v2_pin_hash', 'pbkdf2$310000$abc$def');
+  localStorage.setItem('mp_v2_theme', 'light');
+
+  const bootCode = fs.readFileSync(path.join(ROOT, 'js/boot.js'), 'utf8');
+  vm.runInContext(bootCode, ctx, { filename: 'js/boot.js' });
+
+  assert.equal(classSet.has('is-app-locked'), true);
+  assert.equal(attrs.get('data-theme'), 'light');
+});
+
+test('storage.js v40: limpieza V1 tras migrar, shares sin unitPrice, snapshot consistente, deduplicación O(n) y warnings ampliados', () => {
+  const { MP, localStorage } = loadAppModules();
+
+  // Migración V1 -> V2 limpia las claves antiguas y sincroniza mp_v2_theme
+  localStorage.setItem('net_worth_assets_v1', JSON.stringify([{ id: 'a1', name: 'BBVA', category: 'cuentas', value: 500 }]));
+  localStorage.setItem('dark_mode_enabled', 'false');
+  const migrated = MP.storage.loadState();
+  assert.equal(migrated.migratedFromV1, true);
+  assert.equal(localStorage.getItem('net_worth_assets_v1'), null);
+  assert.equal(localStorage.getItem('dark_mode_enabled'), null);
+  assert.equal(localStorage.getItem(MP.storage.THEME_KEY), 'light');
+  assert.equal(migrated.state.settings.hideOnBackground, true);
+
+  // normalizeItem conserva shares incluso sin unitPrice
+  const cryptoItem = MP.storage.normalizeItem({
+    id: 'c1',
+    name: 'SHIB',
+    category: 'inversiones',
+    value: 10,
+    shares: 1000000
+  });
+  assert.equal(cryptoItem.shares, 1000000);
+  assert.equal(cryptoItem.unitPrice, undefined);
+
+  // normalizeSnapshot reconcilia totalNet con details cuando hay details sin items y conserva groupOverrides vacíos
+  const snap = MP.storage.normalizeSnapshot({
+    id: 's_legacy',
+    date: '2026-01-01',
+    totalNet: 999999,
+    details: { cuentas: 1000, inversiones: 500, pasivosPagar: 200 },
+    groupOverrides: {},
+    items: []
+  });
+  assert.equal(snap.totalNet, 1300);
+  assert.deepEqual(snap.groupOverrides, {});
+
+  // parseBackupJson advierte sobre fechas, categorías y valores no finitos + deduplicación rápida
+  const manyDupes = Array.from({ length: 1500 }, () => ({
+    id: 'dup',
+    name: 'Activo',
+    category: 'desconocida',
+    value: 'NaN',
+    date: '2026-02-31'
+  }));
+  const parsed = MP.storage.parseBackupJson(JSON.stringify({ version: '2.0', items: manyDupes, snapshots: [] }), null);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.itemsCount, 1500);
+  assert.equal(new Set(parsed.state.items.map((i) => i.id)).size, 1500);
+  assert.equal(parsed.warnings.some((w) => w.includes('fechas inválidas')), true);
+  assert.equal(parsed.warnings.some((w) => w.includes('categorías desconocidas')), true);
+  assert.equal(parsed.warnings.some((w) => w.includes('importes inválidos')), true);
+});
+
+test('auth.js v40: rechaza crear PIN sin crypto.subtle y WebAuthn valida fail-closed + clientDataJSON', async () => {
+  const { MP: insecureMP } = loadAppModules({ withCryptoSubtle: false });
+  await assert.rejects(() => insecureMP.auth.setupPin('123456'), /HTTPS/);
+
+  const credRaw = new Uint8Array([1, 2, 3, 4]).buffer;
+  const toB64Url = (buf) => Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const encodeClientData = (obj) => new TextEncoder().encode(JSON.stringify(obj)).buffer;
+  const makeAuthData = (flags) => {
+    const arr = new Uint8Array(37);
+    arr[32] = flags;
+    return arr.buffer;
+  };
+
+  let mockGetImpl = async () => null;
+  const { MP, localStorage } = loadAppModules({
+    origin: 'https://jorgembg.github.io',
+    credentials: {
+      get: (opts) => mockGetImpl(opts)
+    }
+  });
+  await MP.auth.setupPin('258064');
+  localStorage.setItem(MP.auth.BIO_CRED_KEY, toB64Url(credRaw));
+
+  // Fail-closed: authenticatorData ausente
+  mockGetImpl = async ({ publicKey }) => ({
+    rawId: credRaw,
+    response: {
+      authenticatorData: new ArrayBuffer(10),
+      clientDataJSON: encodeClientData({ type: 'webauthn.get', origin: 'https://jorgembg.github.io', challenge: toB64Url(publicKey.challenge) })
+    }
+  });
+  assert.equal(await MP.auth.authenticateBiometric(), false);
+
+  // Fail-closed: falta UP (0x01) o UV (0x04)
+  mockGetImpl = async ({ publicKey }) => ({
+    rawId: credRaw,
+    response: {
+      authenticatorData: makeAuthData(0x04),
+      clientDataJSON: encodeClientData({ type: 'webauthn.get', origin: 'https://jorgembg.github.io', challenge: toB64Url(publicKey.challenge) })
+    }
+  });
+  assert.equal(await MP.auth.authenticateBiometric(), false);
+
+  // Fail-closed: challenge incorrecto
+  mockGetImpl = async () => ({
+    rawId: credRaw,
+    response: {
+      authenticatorData: makeAuthData(0x05),
+      clientDataJSON: encodeClientData({ type: 'webauthn.get', origin: 'https://jorgembg.github.io', challenge: 'challenge-falso' })
+    }
+  });
+  assert.equal(await MP.auth.authenticateBiometric(), false);
+
+  // Fail-closed: origin incorrecto
+  mockGetImpl = async ({ publicKey }) => ({
+    rawId: credRaw,
+    response: {
+      authenticatorData: makeAuthData(0x05),
+      clientDataJSON: encodeClientData({ type: 'webauthn.get', origin: 'https://otro-sitio.test', challenge: toB64Url(publicKey.challenge) })
+    }
+  });
+  assert.equal(await MP.auth.authenticateBiometric(), false);
+
+  // Válido: UP+UV + clientDataJSON exacto
+  mockGetImpl = async ({ publicKey }) => ({
+    rawId: credRaw,
+    response: {
+      authenticatorData: makeAuthData(0x05),
+      clientDataJSON: encodeClientData({ type: 'webauthn.get', origin: 'https://jorgembg.github.io', challenge: toB64Url(publicKey.challenge) })
+    }
+  });
+  assert.equal(await MP.auth.authenticateBiometric(), true);
+});
+
+test('utils.js v40: generateId único y formatUnitPrice con precisión para cripto', () => {
+  const { MP } = loadAppModules();
+  const id1 = MP.utils.generateId('item');
+  const id2 = MP.utils.generateId('item');
+  assert.equal(id1.startsWith('item_'), true);
+  assert.notEqual(id1, id2);
+  assert.equal(MP.utils.formatUnitPrice(0.000012).includes('0,000012'), true);
 });

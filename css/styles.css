@@ -2445,6 +2445,30 @@ html.is-app-locked .lock-gate,
   display: flex;
 }
 
+.privacy-curtain {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 125;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+html.is-privacy-curtain .privacy-curtain {
+  display: flex;
+}
+
+.privacy-curtain-title {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
 .lock-subview {
   width: 100%;
   max-width: 340px;

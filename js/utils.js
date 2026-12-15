@@ -16,6 +16,21 @@
     useGrouping: 'always'
   });
 
+  const smallUnitFmt = new Intl.NumberFormat('es-ES', {
+    style: 'decimal',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 8,
+    useGrouping: 'always'
+  });
+
+  function generateId(prefix = 'id') {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return `${prefix}_${window.crypto.randomUUID()}`;
+    }
+    const rand = Math.random().toString(36).slice(2, 10);
+    return `${prefix}_${Date.now()}_${rand}`;
+  }
+
   function escapeHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -165,7 +180,8 @@
     if (discreet) return '****';
     const raw = Number(value);
     const num = Number.isFinite(raw) ? raw : 0;
-    return `${unitFmt.format(num)} €`;
+    const fmt = (Math.abs(num) > 0 && Math.abs(num) < 0.01) ? smallUnitFmt : unitFmt;
+    return `${fmt.format(num)} €`;
   }
 
   function formatSignedPercent(value) {
@@ -345,6 +361,7 @@
   }
 
   MP.utils = {
+    generateId,
     escapeHtml,
     normalizeText,
     normalizeTicker,

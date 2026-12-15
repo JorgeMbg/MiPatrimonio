@@ -14,6 +14,7 @@
   const PBKDF2_ITERATIONS = 310000;
   const MAX_FREE_ATTEMPTS = 5;
   const LOCKOUT_STEPS_SEC = [30, 60, 120, 300];
+  const MAX_LOCKOUT_MS = LOCKOUT_STEPS_SEC[LOCKOUT_STEPS_SEC.length - 1] * 1000;
 
   function normalizePinLength(len) {
     const n = parseInt(len, 10);
@@ -101,12 +102,12 @@
   }
 
   async function hashPinForStorage(pin) {
-    if (window.crypto && window.crypto.subtle) {
-      const salt = new Uint8Array(16);
-      window.crypto.getRandomValues(salt);
-      return hashPinPbkdf2(pin, salt, PBKDF2_ITERATIONS);
+    if (!window.crypto || !window.crypto.subtle) {
+      throw new Error('Crear un PIN seguro requiere abrir la app por HTTPS o localhost.');
     }
-    return hashPinLegacy(pin);
+    const salt = new Uint8Array(16);
+    window.crypto.getRandomValues(salt);
+    return hashPinPbkdf2(pin, salt, PBKDF2_ITERATIONS);
   }
 
   function isLockEnabled() {
@@ -128,6 +129,10 @@
     if (rem <= 0) {
       localStorage.removeItem(PIN_LOCK_UNTIL_KEY);
       return 0;
+    }
+    if (rem > MAX_LOCKOUT_MS) {
+      localStorage.setItem(PIN_LOCK_UNTIL_KEY, String(Date.now() + MAX_LOCKOUT_MS));
+      return MAX_LOCKOUT_MS;
     }
     return rem;
   }
@@ -284,12 +289,22 @@
       const returnedId = bufferToBase64Url(assertion.rawId);
       if (!constantTimeEqual(returnedId, credId)) return false;
 
+      // Verificación fail-closed de authenticatorData (UP + UV)
       const authData = assertion.response?.authenticatorData;
-      if (authData && authData.byteLength >= 33) {
-        const flags = new Uint8Array(authData)[32];
-        const userVerified = (flags & 0x04) !== 0;
-        if (!userVerified) return false;
-      }
+      if (!authData || authData.byteLength < 33) return false;
+      const flags = new Uint8Array(authData)[32];
+      const userPresent = (flags & 0x01) !== 0;
+      const userVerified = (flags & 0x04) !== 0;
+      if (!userPresent || !userVerified) return false;
+
+      // Verificación de clientDataJSON (type, origin y challenge del intento)
+      const clientDataBuf = assertion.response?.clientDataJSON;
+      if (!clientDataBuf || clientDataBuf.byteLength === 0) return false;
+      const clientData = JSON.parse(new TextDecoder().decode(clientDataBuf));
+      if (!clientData || typeof clientData !== 'object') return false;
+      if (clientData.type !== 'webauthn.get') return false;
+      if (window.location?.origin && clientData.origin !== window.location.origin) return false;
+      if (!constantTimeEqual(clientData.challenge, bufferToBase64Url(challenge))) return false;
 
       resetFailedAttempts();
       return true;
@@ -302,6 +317,7 @@
     LOCK_ENABLED_KEY,
     PIN_HASH_KEY,
     PIN_LENGTH_KEY,
+    BIO_CRED_KEY,
     MIN_PIN_LENGTH,
     MAX_PIN_LENGTH,
     normalizePinLength,

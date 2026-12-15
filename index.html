@@ -9,15 +9,15 @@
 
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com https://assets.coincap.io; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- PWA & iOS -->
-  <link rel="manifest" href="./manifest.json?v=39">
+  <link rel="manifest" href="./manifest.json?v=40">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="./icono.png?v=39">
-  <link rel="icon" type="image/png" href="./icono.png?v=39">
+  <link rel="apple-touch-icon" href="./icono.png?v=40">
+  <link rel="icon" type="image/png" href="./icono.png?v=40">
 
-  <link rel="stylesheet" href="./css/styles.css?v=39">
-  <script src="./js/boot.js?v=39"></script>
+  <link rel="stylesheet" href="./css/styles.css?v=40">
+  <script src="./js/boot.js?v=40"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -403,6 +403,17 @@
               </div>
               <span class="chevron">›</span>
             </button>
+
+            <div class="settings-row">
+              <div class="settings-label-wrap">
+                <span class="settings-label">Ocultar en segundo plano</span>
+                <span class="settings-desc">Tapa tus saldos al cambiar de app en multitarea; desactívalo si no lo necesitas</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="toggle-hide-background" checked>
+                <span class="switch-slider"></span>
+              </label>
+            </div>
           </div>
         </div>
 
@@ -549,7 +560,7 @@
             </div>
             <div class="form-field">
               <label class="form-label" for="item-unit-price">PRECIO UNITARIO (€)</label>
-              <input type="number" step="0.0001" min="0" class="form-input tabular" id="item-unit-price" placeholder="Ej: 92.40">
+              <input type="number" step="any" min="0" class="form-input tabular" id="item-unit-price" placeholder="Ej: 92.40">
             </div>
           </div>
         </div>
@@ -620,11 +631,11 @@
           <div class="form-row-2">
             <div class="form-field">
               <label class="form-label" for="item-housing-rent">ALQUILER MENSUAL (€)</label>
-              <input type="number" step="1" min="0" class="form-input tabular" id="item-housing-rent" placeholder="Opcional">
+              <input type="number" step="0.01" min="0" class="form-input tabular" id="item-housing-rent" placeholder="Opcional">
             </div>
             <div class="form-field">
               <label class="form-label" for="item-housing-expenses">GASTOS ANUALES (€)</label>
-              <input type="number" step="1" min="0" class="form-input tabular" id="item-housing-expenses" placeholder="IBI + Com.">
+              <input type="number" step="0.01" min="0" class="form-input tabular" id="item-housing-expenses" placeholder="IBI + Com.">
             </div>
           </div>
 
@@ -774,7 +785,7 @@
         </div>
         <div class="form-field">
           <label class="form-label" for="goal-input-target">IMPORTE OBJETIVO (€)</label>
-          <input type="number" step="100" min="1" class="form-input tabular" id="goal-input-target" placeholder="Ej: 60000" required>
+          <input type="number" step="any" min="1" class="form-input tabular" id="goal-input-target" placeholder="Ej: 60000" required>
         </div>
       </form>
     </div>
@@ -900,7 +911,7 @@
     <!-- Sub-vista 1: Face ID Protagonista -->
     <div class="lock-subview hidden" id="lock-view-faceid">
       <div class="lock-brand-avatar">
-        <img src="./icono.png?v=39" alt="MiPatrimonio">
+        <img src="./icono.png?v=40" alt="MiPatrimonio">
       </div>
       <h2 class="lock-heading">MiPatrimonio</h2>
       <p class="lock-caption" id="lock-faceid-status">Protegido con Face ID</p>
@@ -992,15 +1003,23 @@
     </div>
   </div>
 
+  <!-- CORTINA DE PRIVACIDAD EN SEGUNDO PLANO -->
+  <div class="privacy-curtain" id="privacy-curtain" aria-hidden="true">
+    <div class="lock-brand-avatar">
+      <img src="./icono.png?v=40" alt="">
+    </div>
+    <span class="privacy-curtain-title">MiPatrimonio</span>
+  </div>
+
   <!-- TOASTS -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=39"></script>
-  <script defer src="./js/logos.js?v=39"></script>
-  <script defer src="./js/storage.js?v=39"></script>
-  <script defer src="./js/auth.js?v=39"></script>
-  <script defer src="./js/charts.js?v=39"></script>
-  <script defer src="./js/app.js?v=39"></script>
+  <script defer src="./js/utils.js?v=40"></script>
+  <script defer src="./js/logos.js?v=40"></script>
+  <script defer src="./js/storage.js?v=40"></script>
+  <script defer src="./js/auth.js?v=40"></script>
+  <script defer src="./js/charts.js?v=40"></script>
+  <script defer src="./js/app.js?v=40"></script>
 </body>
 </html>
