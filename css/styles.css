@@ -949,6 +949,16 @@ button, input, select, textarea {
   color: var(--text-primary);
 }
 
+.debt-tae-zero {
+  font-weight: 600;
+  color: var(--positive);
+}
+
+.debt-tae-cost {
+  font-weight: 600;
+  color: var(--color-otros);
+}
+
 .fintech-row:hover {
   background: var(--bg-surface-hover);
   border-color: var(--border-strong);
@@ -1673,13 +1683,15 @@ html.has-modal-open body {
   gap: 12px;
 }
 
-#item-inv-fields {
+#item-inv-fields,
+#item-debt-fields {
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
-#item-inv-fields.hidden {
+#item-inv-fields.hidden,
+#item-debt-fields.hidden {
   display: none;
 }
 

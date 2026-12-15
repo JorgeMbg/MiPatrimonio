@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" href="./icono.png">
   <link rel="icon" type="image/png" href="./icono.png">
 
-  <link rel="stylesheet" href="./css/styles.css?v=25">
+  <link rel="stylesheet" href="./css/styles.css?v=26">
   <script>
     (function () {
       try {
@@ -520,6 +520,35 @@
           </div>
         </div>
 
+        <div class="hidden" id="item-debt-fields">
+          <div class="form-row-2">
+            <div class="form-field">
+              <label class="form-label" for="item-debt-installments">CUOTAS RESTANTES</label>
+              <input type="number" step="1" min="0" class="form-input tabular" id="item-debt-installments" placeholder="Ej: 2">
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="item-debt-installment-amount">IMPORTE CUOTA (€)</label>
+              <input type="number" step="0.01" min="0" class="form-input tabular" id="item-debt-installment-amount" placeholder="Ej: 250">
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-field">
+              <label class="form-label" for="item-debt-tae">INTERÉS (TAE %)</label>
+              <input type="number" step="0.01" min="0" max="100" class="form-input tabular" id="item-debt-tae" placeholder="Ej: 0 ó 3.1">
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="item-debt-original">IMPORTE ORIGINAL (€)</label>
+              <input type="number" step="0.01" min="0" class="form-input tabular" id="item-debt-original" placeholder="Ej: 750">
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="item-debt-due-date">FECHA FIN / VENCIMIENTO — OPCIONAL</label>
+            <input type="date" class="form-input" id="item-debt-due-date">
+          </div>
+        </div>
+
         <div class="form-field">
           <label class="form-label" id="item-value-label" for="item-value">VALOR ACTUAL (€)</label>
           <input type="number" step="0.01" min="0" class="form-input tabular" id="item-value" placeholder="Ej: 5400" required>
@@ -564,6 +593,21 @@
           <div class="inv-metric-cell hidden" id="metric-avg-cost-wrap">
             <span class="inv-metric-label">Precio medio</span>
             <strong class="inv-metric-val tabular" id="metric-avg-cost">0,00 €</strong>
+          </div>
+        </div>
+
+        <div class="inv-metrics-card hidden" id="item-debt-metrics" aria-live="polite">
+          <div class="inv-metric-cell hidden" id="metric-debt-paid-wrap">
+            <span class="inv-metric-label">Amortizado</span>
+            <strong class="inv-metric-val tabular" id="metric-debt-paid">0%</strong>
+          </div>
+          <div class="inv-metric-cell hidden" id="metric-debt-quota-wrap">
+            <span class="inv-metric-label">Cuota</span>
+            <strong class="inv-metric-val tabular" id="metric-debt-quota">0,00 €</strong>
+          </div>
+          <div class="inv-metric-cell hidden" id="metric-debt-extra-wrap">
+            <span class="inv-metric-label" id="metric-debt-extra-label">Interés</span>
+            <strong class="inv-metric-val tabular" id="metric-debt-extra">0% TAE</strong>
           </div>
         </div>
 
@@ -772,11 +816,11 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=25"></script>
-  <script defer src="./js/logos.js?v=25"></script>
-  <script defer src="./js/storage.js?v=25"></script>
-  <script defer src="./js/auth.js?v=25"></script>
-  <script defer src="./js/charts.js?v=25"></script>
-  <script defer src="./js/app.js?v=25"></script>
+  <script defer src="./js/utils.js?v=26"></script>
+  <script defer src="./js/logos.js?v=26"></script>
+  <script defer src="./js/storage.js?v=26"></script>
+  <script defer src="./js/auth.js?v=26"></script>
+  <script defer src="./js/charts.js?v=26"></script>
+  <script defer src="./js/app.js?v=26"></script>
 </body>
 </html>

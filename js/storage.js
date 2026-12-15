@@ -145,6 +145,27 @@
 
     if (category === 'pasivos') {
       item.direction = raw?.direction === 'cobrar' ? 'cobrar' : 'pagar';
+      const instLeft = Math.round(Number(raw?.installmentsLeft));
+      if (Number.isFinite(instLeft) && instLeft > 0) {
+        item.installmentsLeft = instLeft;
+      }
+      const instAmount = Number(raw?.installmentAmount);
+      if (Number.isFinite(instAmount) && instAmount > 0) {
+        item.installmentAmount = instAmount;
+      }
+      if (raw?.interestRate !== undefined && raw?.interestRate !== null && raw?.interestRate !== '') {
+        const rate = Number(raw.interestRate);
+        if (Number.isFinite(rate) && rate >= 0 && rate <= 100) {
+          item.interestRate = rate;
+        }
+      }
+      const origDebt = Number(raw?.originalDebt);
+      if (Number.isFinite(origDebt) && origDebt > 0) {
+        item.originalDebt = origDebt;
+      }
+      if (typeof raw?.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.dueDate.trim())) {
+        item.dueDate = raw.dueDate.trim();
+      }
     }
 
     if (originalCost !== undefined && category !== 'cuentas' && category !== 'pasivos') {

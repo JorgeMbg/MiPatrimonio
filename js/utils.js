@@ -49,6 +49,23 @@
     return `${parts[2]} ${months[mIdx]}`;
   }
 
+  function formatMonthYearShort(isoStr) {
+    if (!isoStr) return '';
+    const parts = String(isoStr).split('-');
+    if (parts.length !== 3) return isoStr;
+    const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    const mIdx = Math.max(0, Math.min(11, parseInt(parts[1], 10) - 1));
+    return `${months[mIdx]} ${parts[0]}`;
+  }
+
+  function formatTae(rate) {
+    const num = Number(rate);
+    if (!Number.isFinite(num)) return '';
+    const rounded = Math.round(num * 100) / 100;
+    const str = Number.isInteger(rounded) ? String(rounded) : String(rounded).replace('.', ',');
+    return `${str}% TAE`;
+  }
+
   function formatCurrency(value, discreet = false) {
     if (discreet) return '******';
     const num = Number(value) || 0;
@@ -249,6 +266,8 @@
     getTodayISO,
     formatDateES,
     formatDateShort,
+    formatMonthYearShort,
+    formatTae,
     formatCurrency,
     formatSignedCurrency,
     formatUnitPrice,

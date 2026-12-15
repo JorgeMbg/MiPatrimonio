@@ -423,6 +423,8 @@
       let totalWeightedValue = 0;
       let totalCost = 0;
       let totalValWithCost = 0;
+      let totalInstallmentAmount = 0;
+      let furthestDueDate = '';
       let latestDate = '';
       let minCreatedOrder = Infinity;
       let hasAnyNotes = false;
@@ -436,6 +438,12 @@
         if (catKey !== 'pasivos' && item.originalCost > 0) {
           totalCost += item.originalCost;
           totalValWithCost += val;
+        }
+        if (catKey === 'pasivos') {
+          if (item.installmentAmount > 0) totalInstallmentAmount += item.installmentAmount;
+          if (item.dueDate && String(item.dueDate) > furthestDueDate) {
+            furthestDueDate = String(item.dueDate);
+          }
         }
         if (item.date && String(item.date) > latestDate) {
           latestDate = String(item.date);
@@ -460,6 +468,8 @@
         totalWeightedValue,
         totalCost,
         totalValWithCost,
+        totalInstallmentAmount,
+        furthestDueDate,
         roiPct,
         latestDate,
         createdOrder: minCreatedOrder,
@@ -510,7 +520,14 @@
     const isPortfolioCat = storage.isPortfolioCategory(catKey);
     const isWeighted = isPortfolioCat && item.includeInPortfolio !== false && summary.portfolioTotal > 0 && item.value > 0;
     const hasShares = catKey === 'inversiones' && item.shares > 0 && item.unitPrice > 0;
-    const useFooter = isWeighted || hasShares;
+    const hasDebtExtras = catKey === 'pasivos' && (
+      item.installmentsLeft > 0 ||
+      item.installmentAmount > 0 ||
+      item.interestRate !== undefined ||
+      item.originalDebt > 0 ||
+      Boolean(item.dueDate)
+    );
+    const useFooter = isWeighted || hasShares || hasDebtExtras;
 
     if (useFooter) {
       row.classList.add('has-footer');
@@ -524,7 +541,28 @@
         const sharesDisplay = discreet ? '**' : Number(item.shares);
         footerParts.push(utils.escapeHtml(`${sharesDisplay} ud × ${utils.formatUnitPrice(item.unitPrice, discreet)}`));
       }
-      if (item.date) {
+      if (hasDebtExtras) {
+        if (item.installmentsLeft > 0 && item.installmentAmount > 0) {
+          const instCount = discreet ? '**' : item.installmentsLeft;
+          footerParts.push(`<strong class="row-footer-weight">${utils.escapeHtml(`${instCount} × ${utils.formatCurrency(item.installmentAmount, discreet)}`)}</strong>`);
+        } else if (item.installmentAmount > 0) {
+          footerParts.push(`<strong class="row-footer-weight">${utils.escapeHtml(`Cuota: ${utils.formatCurrency(item.installmentAmount, discreet)}`)}</strong>`);
+        } else if (item.installmentsLeft > 0) {
+          footerParts.push(utils.escapeHtml(`${item.installmentsLeft} ${item.installmentsLeft === 1 ? 'cuota' : 'cuotas'}`));
+        }
+        if (item.interestRate !== undefined) {
+          const taeCls = item.interestRate === 0 ? 'debt-tae-zero' : 'debt-tae-cost';
+          footerParts.push(`<span class="${taeCls}">${utils.escapeHtml(utils.formatTae(item.interestRate))}</span>`);
+        }
+        if (item.originalDebt > 0 && item.originalDebt >= item.value) {
+          const paidPct = Math.round(((item.originalDebt - item.value) / item.originalDebt) * 100);
+          footerParts.push(utils.escapeHtml(`${paidPct}% pagado`));
+        }
+        if (item.dueDate) {
+          footerParts.push(utils.escapeHtml(`Fin: ${utils.formatMonthYearShort(item.dueDate)}`));
+        }
+      }
+      if (item.date && !hasDebtExtras) {
         footerParts.push(utils.escapeHtml(utils.formatDateES(item.date)));
       }
 
@@ -612,7 +650,12 @@
       const pctStr = utils.formatPercent((group.totalWeightedValue / summary.portfolioTotal) * 100);
       footerParts.push(`<strong class="row-footer-weight">${utils.escapeHtml(pctStr)} cartera</strong>`);
     }
-    if (group.latestDate) {
+    if (catKey === 'pasivos' && group.totalInstallmentAmount > 0) {
+      footerParts.push(`<strong class="row-footer-weight">${utils.escapeHtml(`Cuotas: ${utils.formatCurrency(group.totalInstallmentAmount, discreet)}`)}</strong>`);
+    }
+    if (catKey === 'pasivos' && group.furthestDueDate) {
+      footerParts.push(utils.escapeHtml(`Fin: ${utils.formatMonthYearShort(group.furthestDueDate)}`));
+    } else if (group.latestDate) {
       footerParts.push(utils.escapeHtml(utils.formatDateES(group.latestDate)));
     }
     if (footerParts.length === 0) {
@@ -1203,6 +1246,7 @@
     const cat = $('item-category').value;
     const isPortfolioCat = storage.isPortfolioCategory(cat);
     $('item-inv-fields').classList.toggle('hidden', cat !== 'inversiones');
+    $('item-debt-fields').classList.toggle('hidden', cat !== 'pasivos');
     $('item-debt-direction-field').classList.toggle('hidden', cat !== 'pasivos');
     $('item-cost-field').classList.toggle('hidden', cat === 'cuentas' || cat === 'pasivos');
     $('item-portfolio-weight-field').classList.toggle('hidden', !isPortfolioCat);
@@ -1214,6 +1258,7 @@
     }
     renderItemTagSelector();
     updateInvestmentMetricsPreview();
+    updateDebtMetricsPreview();
   }
 
   function updateNotesCounter() {
@@ -1277,6 +1322,69 @@
     card.classList.remove('hidden');
   }
 
+  function updateDebtMetricsPreview() {
+    const card = $('item-debt-metrics');
+    if (!card) return;
+
+    const cat = $('item-category').value;
+    if (cat !== 'pasivos') {
+      card.classList.add('hidden');
+      return;
+    }
+
+    const val = parseFloat($('item-value').value);
+    const origDebt = parseFloat($('item-debt-original').value);
+    const instAmount = parseFloat($('item-debt-installment-amount').value);
+    const taeRaw = $('item-debt-tae').value;
+    const taeNum = taeRaw !== '' ? parseFloat(taeRaw) : NaN;
+    const dueDate = $('item-debt-due-date').value;
+
+    const showPaid = Number.isFinite(origDebt) && origDebt > 0 && Number.isFinite(val) && val >= 0 && origDebt >= val;
+    const showQuota = Number.isFinite(instAmount) && instAmount > 0;
+    const showTae = Number.isFinite(taeNum) && taeNum >= 0;
+    const showDue = Boolean(dueDate);
+    const showExtra = showTae || showDue;
+
+    const visibleCount = (showPaid ? 1 : 0) + (showQuota ? 1 : 0) + (showExtra ? 1 : 0);
+    if (visibleCount === 0) {
+      card.classList.add('hidden');
+      return;
+    }
+
+    $('metric-debt-paid-wrap').classList.toggle('hidden', !showPaid);
+    if (showPaid) {
+      const paidPct = ((origDebt - val) / origDebt) * 100;
+      $('metric-debt-paid').textContent = utils.formatPercent(paidPct);
+    }
+
+    $('metric-debt-quota-wrap').classList.toggle('hidden', !showQuota);
+    if (showQuota) {
+      $('metric-debt-quota').textContent = utils.formatCurrency(instAmount, state.settings.discreetMode);
+    }
+
+    $('metric-debt-extra-wrap').classList.toggle('hidden', !showExtra);
+    if (showTae) {
+      $('metric-debt-extra-label').textContent = 'Interés';
+      $('metric-debt-extra').textContent = utils.formatTae(taeNum);
+    } else if (showDue) {
+      $('metric-debt-extra-label').textContent = 'Fin previsto';
+      $('metric-debt-extra').textContent = utils.formatMonthYearShort(dueDate);
+    }
+
+    card.classList.toggle('is-three-cols', visibleCount >= 3);
+    card.classList.remove('hidden');
+  }
+
+  function recalcDebtTotal() {
+    const inst = parseInt($('item-debt-installments').value, 10);
+    const amount = parseFloat($('item-debt-installment-amount').value);
+    if (Number.isFinite(inst) && inst > 0 && Number.isFinite(amount) && amount > 0) {
+      $('item-value').value = (inst * amount).toFixed(2);
+    }
+    autoTouchItemDate();
+    updateDebtMetricsPreview();
+  }
+
   function autoTouchItemDate() {
     if (dateManuallyEdited) return;
     const dateInput = $('item-date');
@@ -1311,6 +1419,11 @@
     $('item-ticker').value = item?.ticker || '';
     $('item-shares').value = item?.shares ?? '';
     $('item-unit-price').value = item?.unitPrice ?? '';
+    $('item-debt-installments').value = item?.installmentsLeft ?? '';
+    $('item-debt-installment-amount').value = item?.installmentAmount ?? '';
+    $('item-debt-tae').value = item?.interestRate ?? '';
+    $('item-debt-original').value = item?.originalDebt ?? '';
+    $('item-debt-due-date').value = item?.dueDate || '';
     $('item-value').value = item ? item.value : '';
     $('item-original-cost').value = item?.originalCost ?? '';
     $('item-include-portfolio').checked = item ? (item.includeInPortfolio !== false) : true;
@@ -1368,6 +1481,11 @@
       ticker: category === 'inversiones' ? $('item-ticker').value : undefined,
       shares: $('item-shares').value !== '' ? parseFloat($('item-shares').value) : undefined,
       unitPrice: $('item-unit-price').value !== '' ? parseFloat($('item-unit-price').value) : undefined,
+      installmentsLeft: category === 'pasivos' && $('item-debt-installments').value !== '' ? parseInt($('item-debt-installments').value, 10) : undefined,
+      installmentAmount: category === 'pasivos' && $('item-debt-installment-amount').value !== '' ? parseFloat($('item-debt-installment-amount').value) : undefined,
+      interestRate: category === 'pasivos' && $('item-debt-tae').value !== '' ? parseFloat($('item-debt-tae').value) : undefined,
+      originalDebt: category === 'pasivos' && $('item-debt-original').value !== '' ? parseFloat($('item-debt-original').value) : undefined,
+      dueDate: category === 'pasivos' ? $('item-debt-due-date').value : undefined,
       notes: $('item-notes').value,
       date
     });
@@ -2084,9 +2202,16 @@
     });
     $('item-shares').addEventListener('input', recalcInvestmentTotal);
     $('item-unit-price').addEventListener('input', recalcInvestmentTotal);
+    $('item-debt-installments').addEventListener('input', recalcDebtTotal);
+    $('item-debt-installment-amount').addEventListener('input', recalcDebtTotal);
+    $('item-debt-tae').addEventListener('input', updateDebtMetricsPreview);
+    $('item-debt-original').addEventListener('input', updateDebtMetricsPreview);
+    $('item-debt-due-date').addEventListener('change', updateDebtMetricsPreview);
+    $('item-debt-due-date').addEventListener('input', updateDebtMetricsPreview);
     $('item-value').addEventListener('input', () => {
       autoTouchItemDate();
       updateInvestmentMetricsPreview();
+      updateDebtMetricsPreview();
     });
     $('item-original-cost').addEventListener('input', () => {
       autoTouchItemDate();
