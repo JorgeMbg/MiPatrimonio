@@ -658,8 +658,11 @@
       container.appendChild(btn);
     });
 
-    // 2. Chips personalizados del usuario (con botón × discreto)
-    customs.forEach((tagName) => {
+    // 2. Chips personalizados del usuario (sin duplicar presets integrados, con botón × discreto)
+    const presetNorms = new Set(presets.map((p) => utils.normalizeText(p).trim()));
+    customs
+      .filter((tagName) => !presetNorms.has(utils.normalizeText(tagName).trim()))
+      .forEach((tagName) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `tag-chip is-custom ${selectedManualTag === tagName ? 'is-active' : ''}`;

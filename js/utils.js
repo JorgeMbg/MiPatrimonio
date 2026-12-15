@@ -114,11 +114,14 @@
 
   const TAG_PRESETS = {
     cuentas: ['Cuenta corriente', 'Cuenta remunerada', 'Cuenta ahorro', 'Depósito', 'Efectivo'],
-    inversiones: ['ETF', 'Plan de inversión', 'Fondo indexado', 'Acciones', 'Criptomoneda', 'Renta fija', 'Plan de pensiones'],
-    otros: ['Vehículo', 'Metal / Bien', 'Colección', 'Otro activo'],
+    inversiones: ['ETF', 'Plan de inversión', 'Fondo indexado', 'Acciones', 'Criptomoneda', 'Oro', 'Materias primas', 'Renta fija', 'Plan de pensiones'],
+    otros: ['Criptomoneda', 'CS2', 'Crowdfunding', 'Vehículo', 'Colección', 'Otro activo'],
     vivienda: ['Vivienda habitual', 'Segunda residencia', 'Inversión / Alquiler', 'Garaje / Trastero', 'Terreno'],
     pasivos: ['Hipoteca', 'Préstamo', 'Tarjeta de crédito', 'Amigo / Familiar', 'Fianza', 'Impuestos', 'Deuda']
   };
+
+  const CRYPTO_SUBSTRINGS = ['cripto', 'crypto', 'bitcoin', 'ethereum', 'solana', 'tether', 'cardano', 'ripple', 'dogecoin', 'chainlink', 'polkadot', 'avalanche', 'binance', 'coinbase', 'kraken', 'bit2me', 'kucoin', 'bybit', 'ledger', 'trezor', 'metamask', 'phantom'];
+  const CRYPTO_WORDS = ['btc', 'eth', 'sol', 'usdc', 'usdt', 'ada', 'xrp', 'bnb', 'doge', 'avax', 'link', 'dot', 'ton', 'sui', 'wallet'];
 
   function normalizeText(str) {
     return String(str || '')
@@ -129,6 +132,17 @@
 
   function hasAny(text, keywords) {
     return keywords.some((kw) => text.includes(kw));
+  }
+
+  function hasWord(text, words) {
+    return words.some((w) => {
+      const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`).test(text);
+    });
+  }
+
+  function isCryptoText(text) {
+    return hasAny(text, CRYPTO_SUBSTRINGS) || hasWord(text, CRYPTO_WORDS);
   }
 
   function detectItemTag(name, category, customTags = [], direction = 'pagar') {
@@ -153,7 +167,9 @@
 
     if (category === 'inversiones') {
       if (hasAny(text, ['pension', 'jubilacion'])) return 'Plan de pensiones';
-      if (hasAny(text, ['cripto', 'crypto', 'btc', 'bitcoin', 'eth', 'ethereum', 'sol', 'solana', 'usdc', 'usdt', 'ada', 'xrp', 'binance', 'coinbase'])) return 'Criptomoneda';
+      if (isCryptoText(text)) return 'Criptomoneda';
+      if (hasWord(text, ['oro', 'gold', 'xau', 'sgld', '4gld', 'igln', 'phau', 'gld']) || hasAny(text, ['lingote', 'physical gold', 'oro fisico'])) return 'Oro';
+      if (hasWord(text, ['plata', 'silver', 'xag', 'oil', 'brent', 'wti', 'cobre', 'copper', 'platino', 'platinum', 'paladio', 'uranio', 'litio', 'trigo', 'cafe']) || hasAny(text, ['petroleo', 'crudo', 'gas natural', 'materias primas', 'materia prima', 'commodit'])) return 'Materias primas';
       if (hasAny(text, ['monetario', 'bono', 'letra', 'tesoro', 'renta fija'])) return 'Renta fija';
       if (hasAny(text, ['etf', 'ishares', 'spdr', 'xtrackers', 'invesco', 'vwce', 'iwda', 'vuaa', 'cspx', 'qqq', 'eqqq'])) return 'ETF';
       if (hasAny(text, ['plan de inversion', 'plan inversion']) || /^plan\b/.test(text)) return 'Plan de inversión';
@@ -164,9 +180,11 @@
     }
 
     if (category === 'otros') {
-      if (hasAny(text, ['coche', 'moto', 'furgoneta', 'vehiculo', 'bici'])) return 'Vehículo';
-      if (hasAny(text, ['oro', 'plata', 'reloj', 'joya'])) return 'Metal / Bien';
-      if (hasAny(text, ['coleccion', 'arte', 'skin', 'carta', 'lego'])) return 'Colección';
+      if (hasWord(text, ['cs2', 'csgo', 'awp', 'ak47', 'm4a1', 'm4a4', 'knife', 'gloves', 'skin', 'skins']) || hasAny(text, ['cs:go', 'counter strike', 'counter-strike', 'ak-47', 'cuchillo', 'guantes', 'karambit', 'butterfly', 'doppler', 'csfloat', 'skinport', 'buff163', 'steam'])) return 'CS2';
+      if (isCryptoText(text)) return 'Criptomoneda';
+      if (hasWord(text, ['p2p', 'sego']) || hasAny(text, ['crowdfunding', 'crowdlending', 'urbanitae', 'wecity', 'civislend', 'mintos', 'housers', 'stockcrowd', 'estateguru', 'peerberry', 'robocash', 'fellow funder', 'startupxplore'])) return 'Crowdfunding';
+      if (hasAny(text, ['coche', 'moto', 'furgoneta', 'vehiculo', 'bici', 'patinete'])) return 'Vehículo';
+      if (hasAny(text, ['coleccion', 'arte', 'carta', 'pokemon', 'magic', 'lego', 'reloj', 'rolex', 'omega', 'joya', 'zapatilla', 'sneaker', 'figura'])) return 'Colección';
       return 'Otro activo';
     }
 

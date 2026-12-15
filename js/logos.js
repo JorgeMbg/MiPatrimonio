@@ -91,9 +91,14 @@
     { keys: ['mastercard'], domain: 'mastercard.com', label: 'MC', bg: '#eb001b', fg: '#ffffff' },
     { keys: ['amex', 'american express'], domain: 'americanexpress.com', label: 'AMEX', bg: '#2e77bc', fg: '#ffffff' },
 
-    // Gaming y Coleccionismo
+    // Gaming, Crowdfunding y Coleccionismo
     { keys: ['cs2', 'csgo', 'counter strike', 'counter-strike'], domain: 'counter-strike.net', label: 'CS2', bg: '#eab308', fg: '#0f172a' },
     { keys: ['steam'], domain: 'steampowered.com', label: 'STM', bg: '#1b2838', fg: '#ffffff' },
+    { keys: ['urbanitae'], domain: 'urbanitae.com', label: 'URB', bg: '#0f2d52', fg: '#ffffff' },
+    { keys: ['wecity'], domain: 'wecity.com', label: 'WCT', bg: '#111827', fg: '#ffffff' },
+    { keys: ['civislend'], domain: 'civislend.com', label: 'CIV', bg: '#0b4f6c', fg: '#ffffff' },
+    { keys: ['mintos'], domain: 'mintos.com', label: 'MNT', bg: '#16a34a', fg: '#ffffff' },
+    { keys: ['housers'], domain: 'housers.com', label: 'HSR', bg: '#1d4ed8', fg: '#ffffff' },
     { keys: ['valorant'], domain: 'playvalorant.com', label: 'VAL', bg: '#ff4655', fg: '#ffffff' },
     { keys: ['league of legends', 'lol'], domain: 'leagueoflegends.com', label: 'LoL', bg: '#0a323c', fg: '#c89b3c' },
     { keys: ['fortnite'], domain: 'fortnite.com', label: 'FN', bg: '#2563eb', fg: '#ffffff' },
@@ -109,7 +114,7 @@
   const PERSONAL_OR_GENERIC = [
     'efectivo', 'cartera', 'metalico', 'cash', 'hucha', 'emergencia', 'ahorro', 'nomina',
     'piso', 'casa', 'vivienda', 'chalet', 'garaje', 'trastero', 'terreno', 'parcela', 'local', 'inmueble',
-    'coche', 'moto', 'furgoneta', 'vehiculo', 'bici', 'bicicleta', 'oro', 'plata', 'reloj', 'joya',
+    'coche', 'moto', 'furgoneta', 'vehiculo', 'bici', 'bicicleta', 'oro', 'plata', 'cobre', 'petroleo', 'crudo', 'platino', 'paladio', 'lingote', 'materias', 'reloj', 'joya',
     'hipoteca', 'prestamo', 'financiacion', 'deuda', 'fianza', 'hacienda', 'impuesto', 'irpf', 'iva',
     'amigo', 'familiar', 'hermano', 'hermana', 'padre', 'madre', 'padres', 'pareja', 'dinero', 'devolucion',
     'otros', 'otro', 'varios', 'general', 'personal', 'principal', 'secundaria', 'segunda'
@@ -119,7 +124,7 @@
   const FILLER_WORDS = new Set([
     'cuenta', 'cuentas', 'corriente', 'remunerada', 'ahorro', 'deposito', 'banco',
     'acciones', 'accion', 'etf', 'fondo', 'fondos', 'indexado', 'plan', 'inversion', 'bolsa',
-    'cripto', 'crypto', 'criptomoneda', 'tarjeta', 'credito', 'debito', 'skins', 'skin',
+    'cripto', 'crypto', 'criptomoneda', 'crowdfunding', 'crowdlending', 'tarjeta', 'credito', 'debito', 'skins', 'skin',
     'de', 'del', 'la', 'el', 'los', 'las', 'mi', 'mis', 'en', 'con', 'para', 'a'
   ]);
 
@@ -192,9 +197,13 @@
     return buildFaviconUrl(`${slug}.com`);
   }
 
+  // Etiquetas integradas que representan una marca/juego concreto y deben priorizar el logo de la etiqueta
+  const BRAND_PRIORITY_TAGS = new Set(['cs2']);
+
   function isCustomUserTag(tag, category) {
     if (!tag || !String(tag).trim()) return false;
     const normTag = MP.utils.normalizeText(tag).trim();
+    if (BRAND_PRIORITY_TAGS.has(normTag)) return true;
     const builtIns = (MP.utils.TAG_PRESETS[category] || []).map((t) => MP.utils.normalizeText(t).trim());
     return !builtIns.includes(normTag);
   }
