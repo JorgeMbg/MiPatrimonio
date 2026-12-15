@@ -195,30 +195,101 @@ button:focus:not(:focus-visible),
 }
 
 .brand-mark {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 10px;
-  background: linear-gradient(135deg, #3b82f6 0%, #10b981 100%);
+  background: #131720;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 3px 10px rgba(59, 130, 246, 0.28);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+}
+
+[data-theme="light"] .brand-mark {
+  background: #0b0d12;
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.14);
 }
 
 .brand-mark svg {
-  width: 18px;
-  height: 18px;
-  color: #ffffff;
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+
+.brand-text-stack {
+  display: grid;
+  align-items: center;
+  min-width: 0;
+}
+
+.brand-default,
+.brand-scrolled {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.brand-scrolled {
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+}
+
+.app-header.is-scrolled .brand-default {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+}
+
+.app-header.is-scrolled .brand-scrolled {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
 }
 
 .brand-title {
-  font-size: 18px;
+  font-size: 16.5px;
   font-weight: 700;
   letter-spacing: -0.35px;
+  line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.brand-subtitle {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  line-height: 1.2;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.brand-mini-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.brand-mini-balance {
+  font-size: 15.5px;
+  font-weight: 800;
+  letter-spacing: -0.35px;
+  line-height: 1.2;
+  color: var(--text-primary);
+  margin-top: 1px;
+  white-space: nowrap;
 }
 
 .status-dot-badge {
@@ -279,9 +350,30 @@ button:focus:not(:focus-visible),
   border-color: rgba(59, 130, 246, 0.3);
 }
 
+.icon-btn.is-primary-circle {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(59, 130, 246, 0.34);
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .icon-btn.is-primary-circle:hover {
+    background: var(--accent-primary-hover);
+    border-color: var(--accent-primary-hover);
+    color: #ffffff;
+  }
+}
+
+.icon-btn.is-primary-circle:active {
+  transform: scale(0.95);
+}
+
 .icon-btn svg {
   width: 18px;
   height: 18px;
+  display: block;
 }
 
 .btn-primary-pill {
@@ -367,6 +459,15 @@ button:focus:not(:focus-visible),
   letter-spacing: -1.5px;
   line-height: 1.05;
   color: var(--text-primary);
+}
+
+.hero-amount.is-interactive {
+  cursor: pointer;
+  transition: opacity 0.14s ease;
+}
+
+.hero-amount.is-interactive:active {
+  opacity: 0.7;
 }
 
 .delta-pill {

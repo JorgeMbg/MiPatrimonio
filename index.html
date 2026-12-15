@@ -8,14 +8,14 @@
   <meta name="theme-color" content="#0b0d12">
 
   <!-- PWA & iOS -->
-  <link rel="manifest" href="./manifest.json">
+  <link rel="manifest" href="./manifest.json?v=32">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="./icono.png">
-  <link rel="icon" type="image/png" href="./icono.png">
+  <link rel="apple-touch-icon" href="./icono.png?v=32">
+  <link rel="icon" type="image/png" href="./icono.png?v=32">
 
-  <link rel="stylesheet" href="./css/styles.css?v=31">
+  <link rel="stylesheet" href="./css/styles.css?v=32">
   <script>
     (function () {
       try {
@@ -35,18 +35,28 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- CABECERA FINTECH (Estilo B) -->
-    <header class="app-header">
+    <!-- CABECERA FINTECH (Opción A — Anillo 3 + Balance al hacer scroll) -->
+    <header class="app-header" id="app-header">
       <div class="header-inner">
         <div class="brand-group">
           <div class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="8"></circle>
-              <path d="M12 8v8"></path>
-              <path d="M9.5 10.5c0-1.1 1.1-2 2.5-2s2.5.9 2.5 2-1.1 1.7-2.5 2-2.5.9-2.5 2 1.1 2 2.5 2 2.5-.9 2.5-2"></path>
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M6.5 14A9.8 9.8 0 0 1 14 6.5" stroke="#3b82f6" stroke-width="3.4" stroke-linecap="round"></path>
+              <path d="M18 6.5A9.8 9.8 0 0 1 25.5 14" stroke="#10b981" stroke-width="3.4" stroke-linecap="round"></path>
+              <path d="M25.5 18A9.8 9.8 0 0 1 18 25.5" stroke="#f59e0b" stroke-width="3.4" stroke-linecap="round"></path>
+              <path d="M14 25.5A9.8 9.8 0 0 1 6.5 18" stroke="#a855f7" stroke-width="3.4" stroke-linecap="round"></path>
             </svg>
           </div>
-          <h1 class="brand-title">Patrimonio Neto</h1>
+          <div class="brand-text-stack">
+            <div class="brand-default">
+              <h1 class="brand-title">MiPatrimonio</h1>
+              <span class="brand-subtitle">Hola, Jorge</span>
+            </div>
+            <div class="brand-scrolled" aria-hidden="true">
+              <span class="brand-mini-label">Patrimonio Neto</span>
+              <span class="brand-mini-balance tabular" id="header-mini-balance">0,00 €</span>
+            </div>
+          </div>
           <span class="status-dot-badge is-offline hidden" id="network-badge" role="status">
             <span class="status-dot"></span>
             <span id="network-label">Sin conexión</span>
@@ -55,12 +65,11 @@
 
         <div class="header-actions">
           <button type="button" class="icon-btn" id="btn-discreet-header" aria-label="Alternar modo discreto" aria-pressed="false"></button>
-          <button type="button" class="btn-primary-pill" id="btn-open-add">
+          <button type="button" class="icon-btn is-primary-circle" id="btn-open-add" aria-label="Añadir nuevo elemento" title="Añadir nuevo">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
               <line x1="12" y1="5" x2="12" y2="19"></line>
               <line x1="5" y1="12" x2="19" y2="12"></line>
             </svg>
-            <span>Nuevo</span>
           </button>
         </div>
       </div>
@@ -73,7 +82,7 @@
         <div class="hero-section">
           <div class="hero-eyebrow">Balance Neto Total</div>
           <div class="hero-balance-row">
-            <div class="hero-amount tabular" id="hero-net-worth">0,00 €</div>
+            <div class="hero-amount is-interactive tabular" id="hero-net-worth" role="button" tabindex="0" aria-label="Alternar modo discreto" title="Toca para ocultar o mostrar importes">0,00 €</div>
             <span class="delta-pill tabular hidden" id="hero-delta-pill"></span>
           </div>
           <div class="hero-submetrics tabular">
@@ -820,7 +829,7 @@
     <!-- Sub-vista 1: Face ID Protagonista -->
     <div class="lock-subview hidden" id="lock-view-faceid">
       <div class="lock-brand-avatar">
-        <img src="./icono.png" alt="MiPatrimonio">
+        <img src="./icono.png?v=32" alt="MiPatrimonio">
       </div>
       <h2 class="lock-heading">MiPatrimonio</h2>
       <p class="lock-caption" id="lock-faceid-status">Protegido con Face ID</p>
@@ -905,11 +914,11 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=31"></script>
-  <script defer src="./js/logos.js?v=31"></script>
-  <script defer src="./js/storage.js?v=31"></script>
-  <script defer src="./js/auth.js?v=31"></script>
-  <script defer src="./js/charts.js?v=31"></script>
-  <script defer src="./js/app.js?v=31"></script>
+  <script defer src="./js/utils.js?v=32"></script>
+  <script defer src="./js/logos.js?v=32"></script>
+  <script defer src="./js/storage.js?v=32"></script>
+  <script defer src="./js/auth.js?v=32"></script>
+  <script defer src="./js/charts.js?v=32"></script>
+  <script defer src="./js/app.js?v=32"></script>
 </body>
 </html>

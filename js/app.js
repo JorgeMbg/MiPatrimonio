@@ -73,6 +73,7 @@
   let lockPinBuffer = '';
   let lockPinDraft = '';
   let faceIdBusy = false;
+  let heroOutOfView = false;
 
   const $ = (id) => document.getElementById(id);
 
@@ -86,6 +87,7 @@
     applyTheme(state.settings.theme);
 
     bindEvents();
+    initHeaderScrollObserver();
     updateNetworkStatus();
     renderAll();
 
@@ -217,6 +219,38 @@
     label.textContent = 'Sin conexión';
   }
 
+  function syncHeaderScrolledState() {
+    const header = $('app-header');
+    if (!header) return;
+    const showCompact = activeView === 'resumen' && heroOutOfView;
+    header.classList.toggle('is-scrolled', showCompact);
+    const scrolledBox = header.querySelector('.brand-scrolled');
+    if (scrolledBox) scrolledBox.setAttribute('aria-hidden', String(!showCompact));
+  }
+
+  function initHeaderScrollObserver() {
+    const heroEl = $('hero-net-worth');
+    if (!heroEl) return;
+
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          heroOutOfView = !entry.isIntersecting && entry.boundingClientRect.top < 80;
+          syncHeaderScrolledState();
+        },
+        { rootMargin: '-64px 0px 0px 0px', threshold: 0 }
+      );
+      observer.observe(heroEl);
+    } else {
+      window.addEventListener('scroll', () => {
+        heroOutOfView = window.scrollY > 95;
+        syncHeaderScrolledState();
+      }, { passive: true });
+    }
+  }
+
   // =========================================================================
   // Navegación
   // =========================================================================
@@ -229,7 +263,15 @@
       btn.classList.toggle('is-active', btn.dataset.nav === viewName);
     });
 
-    if (viewName === 'resumen') renderSummaryView();
+    if (viewName === 'resumen') {
+      renderSummaryView();
+      const heroEl = $('hero-net-worth');
+      heroOutOfView = heroEl ? heroEl.getBoundingClientRect().bottom <= 68 : false;
+    } else {
+      heroOutOfView = false;
+    }
+    syncHeaderScrolledState();
+
     if (viewName === 'historico') renderHistoryView();
     if (viewName === 'ajustes') renderSettingsView();
   }
@@ -285,8 +327,11 @@
     const discreet = state.settings.discreetMode;
     const summary = storage.computeSummary(state);
 
-    // Hero
-    $('hero-net-worth').textContent = utils.formatCurrency(summary.totalNet, discreet);
+    // Hero + balance compacto de cabecera
+    const formattedNet = utils.formatCurrency(summary.totalNet, discreet);
+    $('hero-net-worth').textContent = formattedNet;
+    const headerMini = $('header-mini-balance');
+    if (headerMini) headerMini.textContent = formattedNet;
     $('hero-total-assets').textContent = utils.formatCurrency(summary.totalAssets, discreet);
     const liabWrap = $('hero-liabilities-wrap');
     if (liabWrap) {
@@ -2399,6 +2444,19 @@
     $('btn-discreet-header').addEventListener('click', () => setDiscreetMode(!state.settings.discreetMode));
     $('btn-open-add').addEventListener('click', () => openItemModal(null));
     $('btn-empty-add').addEventListener('click', () => openItemModal(null));
+
+    // Toque en cifra principal del Hero alterna modo discreto
+    const heroAmountEl = $('hero-net-worth');
+    heroAmountEl.addEventListener('click', () => {
+      heroAmountEl.blur();
+      setDiscreetMode(!state.settings.discreetMode);
+    });
+    heroAmountEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        setDiscreetMode(!state.settings.discreetMode);
+      }
+    });
 
     // Navegación flotante
     document.querySelectorAll('[data-nav]').forEach((btn) => {
