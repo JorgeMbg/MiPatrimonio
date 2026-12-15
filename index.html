@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" href="./icono.png">
   <link rel="icon" type="image/png" href="./icono.png">
 
-  <link rel="stylesheet" href="./css/styles.css?v=26">
+  <link rel="stylesheet" href="./css/styles.css?v=27">
   <script>
     (function () {
       try {
@@ -549,6 +549,48 @@
           </div>
         </div>
 
+        <div class="hidden" id="item-housing-fields">
+          <div class="form-field">
+            <label class="form-label" for="item-housing-location">UBICACIÓN / DIRECCIÓN — OPCIONAL</label>
+            <input type="text" class="form-input" id="item-housing-location" maxlength="120" placeholder="Ej: Madrid · Chamberí">
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="item-housing-catastro">REFERENCIA CATASTRAL — OPCIONAL</label>
+            <div class="input-with-action">
+              <input type="text" class="form-input catastro-input" id="item-housing-catastro" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ej: 1234567VK4713S0001WX">
+              <button type="button" class="btn-inline-copy hidden" id="btn-copy-catastro" aria-label="Copiar referencia catastral">Copiar</button>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-field">
+              <label class="form-label" for="item-housing-sqm">SUPERFICIE (m²)</label>
+              <input type="number" step="0.5" min="0" class="form-input tabular" id="item-housing-sqm" placeholder="Ej: 85">
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="item-housing-ownership">% PROPIEDAD</label>
+              <input type="number" step="0.1" min="0" max="100" class="form-input tabular" id="item-housing-ownership" placeholder="Ej: 100 ó 50">
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-field">
+              <label class="form-label" for="item-housing-rent">ALQUILER MENSUAL (€)</label>
+              <input type="number" step="1" min="0" class="form-input tabular" id="item-housing-rent" placeholder="Opcional">
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="item-housing-expenses">GASTOS ANUALES (€)</label>
+              <input type="number" step="1" min="0" class="form-input tabular" id="item-housing-expenses" placeholder="IBI + Com.">
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="item-housing-year">AÑO DE COMPRA — OPCIONAL</label>
+            <input type="number" step="1" min="1900" max="2100" class="form-input tabular" id="item-housing-year" placeholder="Ej: 2024">
+          </div>
+        </div>
+
         <div class="form-field">
           <label class="form-label" id="item-value-label" for="item-value">VALOR ACTUAL (€)</label>
           <input type="number" step="0.01" min="0" class="form-input tabular" id="item-value" placeholder="Ej: 5400" required>
@@ -608,6 +650,21 @@
           <div class="inv-metric-cell hidden" id="metric-debt-extra-wrap">
             <span class="inv-metric-label" id="metric-debt-extra-label">Interés</span>
             <strong class="inv-metric-val tabular" id="metric-debt-extra">0% TAE</strong>
+          </div>
+        </div>
+
+        <div class="inv-metrics-card hidden" id="item-housing-metrics" aria-live="polite">
+          <div class="inv-metric-cell hidden" id="metric-housing-sqm-wrap">
+            <span class="inv-metric-label">Precio / m²</span>
+            <strong class="inv-metric-val tabular" id="metric-housing-price-sqm">0 €/m²</strong>
+          </div>
+          <div class="inv-metric-cell hidden" id="metric-housing-yield-wrap">
+            <span class="inv-metric-label" id="metric-housing-yield-label">Rentab. bruta</span>
+            <strong class="inv-metric-val tabular" id="metric-housing-yield">0,0%</strong>
+          </div>
+          <div class="inv-metric-cell hidden" id="metric-housing-own-wrap">
+            <span class="inv-metric-label">Participación</span>
+            <strong class="inv-metric-val tabular" id="metric-housing-ownership">100%</strong>
           </div>
         </div>
 
@@ -816,11 +873,11 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=26"></script>
-  <script defer src="./js/logos.js?v=26"></script>
-  <script defer src="./js/storage.js?v=26"></script>
-  <script defer src="./js/auth.js?v=26"></script>
-  <script defer src="./js/charts.js?v=26"></script>
-  <script defer src="./js/app.js?v=26"></script>
+  <script defer src="./js/utils.js?v=27"></script>
+  <script defer src="./js/logos.js?v=27"></script>
+  <script defer src="./js/storage.js?v=27"></script>
+  <script defer src="./js/auth.js?v=27"></script>
+  <script defer src="./js/charts.js?v=27"></script>
+  <script defer src="./js/app.js?v=27"></script>
 </body>
 </html>

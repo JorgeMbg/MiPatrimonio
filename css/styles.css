@@ -1684,15 +1684,58 @@ html.has-modal-open body {
 }
 
 #item-inv-fields,
-#item-debt-fields {
+#item-debt-fields,
+#item-housing-fields {
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
 #item-inv-fields.hidden,
-#item-debt-fields.hidden {
+#item-debt-fields.hidden,
+#item-housing-fields.hidden {
   display: none;
+}
+
+.input-with-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.input-with-action .form-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.form-input.catastro-input {
+  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0.35px;
+}
+
+.form-input.catastro-input::placeholder {
+  text-transform: none;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.btn-inline-copy {
+  flex-shrink: 0;
+  padding: 10px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface-elevated);
+  color: var(--accent-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.btn-inline-copy:hover {
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary);
 }
 
 .ticker-input-wrap {

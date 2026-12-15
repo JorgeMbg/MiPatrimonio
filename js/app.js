@@ -527,7 +527,11 @@
       item.originalDebt > 0 ||
       Boolean(item.dueDate)
     );
-    const useFooter = isWeighted || hasShares || hasDebtExtras;
+    const hasHousingExtras = catKey === 'vivienda' && (
+      Boolean(item.location) ||
+      item.monthlyRent > 0
+    );
+    const useFooter = isWeighted || hasShares || hasDebtExtras || hasHousingExtras;
 
     if (useFooter) {
       row.classList.add('has-footer');
@@ -540,6 +544,14 @@
       if (hasShares) {
         const sharesDisplay = discreet ? '**' : Number(item.shares);
         footerParts.push(utils.escapeHtml(`${sharesDisplay} ud × ${utils.formatUnitPrice(item.unitPrice, discreet)}`));
+      }
+      if (hasHousingExtras) {
+        if (item.location) {
+          footerParts.push(utils.escapeHtml(item.location));
+        }
+        if (item.monthlyRent > 0) {
+          footerParts.push(utils.escapeHtml(`${utils.formatCurrency(item.monthlyRent, discreet)}/mes`));
+        }
       }
       if (hasDebtExtras) {
         if (item.installmentsLeft > 0 && item.installmentAmount > 0) {
@@ -562,7 +574,7 @@
           footerParts.push(utils.escapeHtml(`Fin: ${utils.formatMonthYearShort(item.dueDate)}`));
         }
       }
-      if (item.date && !hasDebtExtras) {
+      if (item.date && !hasDebtExtras && !(item.location && item.monthlyRent > 0)) {
         footerParts.push(utils.escapeHtml(utils.formatDateES(item.date)));
       }
 
@@ -857,11 +869,15 @@
             const normTicker = item.ticker ? utils.normalizeText(`$${item.ticker}`) : '';
             const normTag = utils.normalizeText(utils.getItemTagLabel(item, customTagsForCat));
             const normNotes = item.notes ? utils.normalizeText(item.notes) : '';
+            const normLocation = item.location ? utils.normalizeText(item.location) : '';
+            const normCatastro = item.cadastralRef ? utils.normalizeText(item.cadastralRef) : '';
             return (
               normName.includes(query) ||
               normTicker.includes(query) ||
               normTag.includes(query) ||
-              normNotes.includes(query)
+              normNotes.includes(query) ||
+              normLocation.includes(query) ||
+              normCatastro.includes(query)
             );
           })
         : rawIndexed;
@@ -1247,6 +1263,7 @@
     const isPortfolioCat = storage.isPortfolioCategory(cat);
     $('item-inv-fields').classList.toggle('hidden', cat !== 'inversiones');
     $('item-debt-fields').classList.toggle('hidden', cat !== 'pasivos');
+    $('item-housing-fields').classList.toggle('hidden', cat !== 'vivienda');
     $('item-debt-direction-field').classList.toggle('hidden', cat !== 'pasivos');
     $('item-cost-field').classList.toggle('hidden', cat === 'cuentas' || cat === 'pasivos');
     $('item-portfolio-weight-field').classList.toggle('hidden', !isPortfolioCat);
@@ -1259,6 +1276,7 @@
     renderItemTagSelector();
     updateInvestmentMetricsPreview();
     updateDebtMetricsPreview();
+    updateHousingMetricsPreview();
   }
 
   function updateNotesCounter() {
@@ -1375,6 +1393,85 @@
     card.classList.remove('hidden');
   }
 
+  function updateHousingMetricsPreview() {
+    const card = $('item-housing-metrics');
+    const copyBtn = $('btn-copy-catastro');
+    const catastroVal = ($('item-housing-catastro')?.value || '').trim();
+    if (copyBtn) copyBtn.classList.toggle('hidden', !catastroVal);
+    if (!card) return;
+
+    const cat = $('item-category').value;
+    if (cat !== 'vivienda') {
+      card.classList.add('hidden');
+      return;
+    }
+
+    const val = parseFloat($('item-value').value);
+    const sqm = parseFloat($('item-housing-sqm').value);
+    const rent = parseFloat($('item-housing-rent').value);
+    const expensesRaw = $('item-housing-expenses').value;
+    const expenses = expensesRaw !== '' ? parseFloat(expensesRaw) : NaN;
+    const own = parseFloat($('item-housing-ownership').value);
+
+    const showSqm = Number.isFinite(val) && val > 0 && Number.isFinite(sqm) && sqm > 0;
+    const showYield = Number.isFinite(val) && val > 0 && Number.isFinite(rent) && rent > 0;
+    const showOwn = Number.isFinite(own) && own > 0 && own < 100;
+
+    const visibleCount = (showSqm ? 1 : 0) + (showYield ? 1 : 0) + (showOwn ? 1 : 0);
+    if (visibleCount === 0) {
+      card.classList.add('hidden');
+      return;
+    }
+
+    $('metric-housing-sqm-wrap').classList.toggle('hidden', !showSqm);
+    if (showSqm) {
+      const pricePerSqm = val / sqm;
+      $('metric-housing-price-sqm').textContent = state.settings.discreetMode
+        ? '****/m²'
+        : `${Math.round(pricePerSqm).toLocaleString('es-ES')} €/m²`;
+    }
+
+    $('metric-housing-yield-wrap').classList.toggle('hidden', !showYield);
+    if (showYield) {
+      const hasNet = Number.isFinite(expenses) && expenses > 0;
+      const annualIncome = hasNet ? (rent * 12 - expenses) : (rent * 12);
+      const yieldPct = (annualIncome / val) * 100;
+      $('metric-housing-yield-label').textContent = hasNet ? 'Rentab. neta' : 'Rentab. bruta';
+      $('metric-housing-yield').textContent = utils.formatPercent(yieldPct);
+    }
+
+    $('metric-housing-own-wrap').classList.toggle('hidden', !showOwn);
+    if (showOwn) {
+      const ownStr = Number.isInteger(own) ? `${own}%` : utils.formatPercent(own);
+      $('metric-housing-ownership').textContent = ownStr;
+    }
+
+    card.classList.toggle('is-three-cols', visibleCount >= 3);
+    card.classList.remove('hidden');
+  }
+
+  async function copyCadastralRef() {
+    const raw = ($('item-housing-catastro')?.value || '').trim().replace(/\s+/g, '').toUpperCase();
+    if (!raw) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(raw);
+      } else {
+        const tmp = document.createElement('textarea');
+        tmp.value = raw;
+        tmp.style.position = 'fixed';
+        tmp.style.opacity = '0';
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand('copy');
+        tmp.remove();
+      }
+      showToast('Referencia catastral copiada.', 'success');
+    } catch {
+      showToast('No se pudo copiar al portapapeles.', 'error');
+    }
+  }
+
   function recalcDebtTotal() {
     const inst = parseInt($('item-debt-installments').value, 10);
     const amount = parseFloat($('item-debt-installment-amount').value);
@@ -1424,6 +1521,13 @@
     $('item-debt-tae').value = item?.interestRate ?? '';
     $('item-debt-original').value = item?.originalDebt ?? '';
     $('item-debt-due-date').value = item?.dueDate || '';
+    $('item-housing-location').value = item?.location || '';
+    $('item-housing-catastro').value = item?.cadastralRef || '';
+    $('item-housing-sqm').value = item?.areaSqm ?? '';
+    $('item-housing-ownership').value = item?.ownershipPct ?? '';
+    $('item-housing-rent').value = item?.monthlyRent ?? '';
+    $('item-housing-expenses').value = item?.annualExpenses ?? '';
+    $('item-housing-year').value = item?.purchaseYear ?? '';
     $('item-value').value = item ? item.value : '';
     $('item-original-cost').value = item?.originalCost ?? '';
     $('item-include-portfolio').checked = item ? (item.includeInPortfolio !== false) : true;
@@ -1486,6 +1590,13 @@
       interestRate: category === 'pasivos' && $('item-debt-tae').value !== '' ? parseFloat($('item-debt-tae').value) : undefined,
       originalDebt: category === 'pasivos' && $('item-debt-original').value !== '' ? parseFloat($('item-debt-original').value) : undefined,
       dueDate: category === 'pasivos' ? $('item-debt-due-date').value : undefined,
+      location: category === 'vivienda' ? $('item-housing-location').value : undefined,
+      cadastralRef: category === 'vivienda' ? $('item-housing-catastro').value : undefined,
+      areaSqm: category === 'vivienda' && $('item-housing-sqm').value !== '' ? parseFloat($('item-housing-sqm').value) : undefined,
+      ownershipPct: category === 'vivienda' && $('item-housing-ownership').value !== '' ? parseFloat($('item-housing-ownership').value) : undefined,
+      monthlyRent: category === 'vivienda' && $('item-housing-rent').value !== '' ? parseFloat($('item-housing-rent').value) : undefined,
+      annualExpenses: category === 'vivienda' && $('item-housing-expenses').value !== '' ? parseFloat($('item-housing-expenses').value) : undefined,
+      purchaseYear: category === 'vivienda' && $('item-housing-year').value !== '' ? parseInt($('item-housing-year').value, 10) : undefined,
       notes: $('item-notes').value,
       date
     });
@@ -2208,10 +2319,17 @@
     $('item-debt-original').addEventListener('input', updateDebtMetricsPreview);
     $('item-debt-due-date').addEventListener('change', updateDebtMetricsPreview);
     $('item-debt-due-date').addEventListener('input', updateDebtMetricsPreview);
+    $('item-housing-catastro').addEventListener('input', updateHousingMetricsPreview);
+    $('item-housing-sqm').addEventListener('input', updateHousingMetricsPreview);
+    $('item-housing-ownership').addEventListener('input', updateHousingMetricsPreview);
+    $('item-housing-rent').addEventListener('input', updateHousingMetricsPreview);
+    $('item-housing-expenses').addEventListener('input', updateHousingMetricsPreview);
+    $('btn-copy-catastro').addEventListener('click', copyCadastralRef);
     $('item-value').addEventListener('input', () => {
       autoTouchItemDate();
       updateInvestmentMetricsPreview();
       updateDebtMetricsPreview();
+      updateHousingMetricsPreview();
     });
     $('item-original-cost').addEventListener('input', () => {
       autoTouchItemDate();

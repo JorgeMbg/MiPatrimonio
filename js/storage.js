@@ -176,6 +176,33 @@
       item.includeInPortfolio = raw?.includeInPortfolio !== false;
     }
 
+    if (category === 'vivienda') {
+      const loc = typeof raw?.location === 'string' ? raw.location.trim().slice(0, 120) : '';
+      if (loc) item.location = loc;
+
+      const cad = typeof raw?.cadastralRef === 'string'
+        ? raw.cadastralRef.trim().replace(/\s+/g, '').toUpperCase().slice(0, 24)
+        : '';
+      if (cad) item.cadastralRef = cad;
+
+      const sqm = Number(raw?.areaSqm);
+      if (Number.isFinite(sqm) && sqm > 0) item.areaSqm = sqm;
+
+      const own = Number(raw?.ownershipPct);
+      if (Number.isFinite(own) && own > 0 && own <= 100) item.ownershipPct = own;
+
+      const rent = Number(raw?.monthlyRent);
+      if (Number.isFinite(rent) && rent > 0) item.monthlyRent = rent;
+
+      if (raw?.annualExpenses !== undefined && raw?.annualExpenses !== null && raw?.annualExpenses !== '') {
+        const exp = Number(raw.annualExpenses);
+        if (Number.isFinite(exp) && exp >= 0) item.annualExpenses = exp;
+      }
+
+      const yr = Math.round(Number(raw?.purchaseYear));
+      if (Number.isFinite(yr) && yr >= 1900 && yr <= 2100) item.purchaseYear = yr;
+    }
+
     if (category === 'inversiones') {
       const cleanTicker = MP.utils.normalizeTicker(raw?.ticker);
       if (cleanTicker) {
