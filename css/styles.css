@@ -766,13 +766,13 @@ button, input, select {
 
 .categories-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
 
 @media (min-width: 780px) {
   .categories-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
   }
 }
@@ -781,6 +781,8 @@ button, input, select {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .category-block.is-hidden {
@@ -791,7 +793,9 @@ button, input, select {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 0 4px;
+  min-width: 0;
 }
 
 .category-title {
@@ -800,12 +804,15 @@ button, input, select {
   text-transform: uppercase;
   letter-spacing: 0.6px;
   color: var(--text-secondary);
+  min-width: 0;
 }
 
 .category-total {
   font-size: 14px;
   font-weight: 700;
   color: var(--text-primary);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .category-total.is-liability {
@@ -813,6 +820,9 @@ button, input, select {
 }
 
 .fintech-list {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -822,14 +832,16 @@ button, input, select {
 
 .fintech-row {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border: none;
   background: transparent;
   text-align: left;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px;
+  gap: 10px;
+  padding: 14px 14px;
   border-bottom: 1px solid var(--border-subtle);
   cursor: pointer;
   transition: background-color 0.14s ease;
@@ -847,6 +859,7 @@ button, input, select {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex: 1;
   min-width: 0;
 }
 
@@ -898,22 +911,28 @@ button, input, select {
 .row-info {
   display: flex;
   flex-direction: column;
+  flex: 1;
   min-width: 0;
 }
 
 .row-name {
   font-size: 15px;
   font-weight: 600;
+  line-height: 1.25;
   color: var(--text-primary);
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .row-sub {
   font-size: 12px;
   color: var(--text-secondary);
-  margin-top: 2px;
+  margin-top: 3px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -925,12 +944,14 @@ button, input, select {
   align-items: flex-end;
   gap: 3px;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .row-value {
   font-size: 15px;
   font-weight: 700;
   color: var(--text-primary);
+  white-space: nowrap;
 }
 
 .row-value.is-liability {
@@ -942,6 +963,7 @@ button, input, select {
   font-weight: 600;
   padding: 2px 7px;
   border-radius: var(--radius-pill);
+  white-space: nowrap;
 }
 
 .roi-chip.is-positive {
@@ -1004,13 +1026,13 @@ button, input, select {
 
 .snapshot-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 
 @media (min-width: 720px) {
   .snapshot-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
