@@ -8,14 +8,14 @@
   <meta name="theme-color" content="#0b0d12">
 
   <!-- PWA & iOS -->
-  <link rel="manifest" href="./manifest.json?v=32">
+  <link rel="manifest" href="./manifest.json?v=33">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="./icono.png?v=32">
-  <link rel="icon" type="image/png" href="./icono.png?v=32">
+  <link rel="apple-touch-icon" href="./icono.png?v=33">
+  <link rel="icon" type="image/png" href="./icono.png?v=33">
 
-  <link rel="stylesheet" href="./css/styles.css?v=32">
+  <link rel="stylesheet" href="./css/styles.css?v=33">
   <script>
     (function () {
       try {
@@ -50,7 +50,7 @@
           <div class="brand-text-stack">
             <div class="brand-default">
               <h1 class="brand-title">MiPatrimonio</h1>
-              <span class="brand-subtitle">Hola, Jorge</span>
+              <span class="brand-subtitle hidden" id="brand-greeting"></span>
             </div>
             <div class="brand-scrolled" aria-hidden="true">
               <span class="brand-mini-label">Patrimonio Neto</span>
@@ -373,6 +373,14 @@
                 <input type="checkbox" id="toggle-auto-logos" checked>
                 <span class="switch-slider"></span>
               </label>
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-label-wrap">
+                <label class="settings-label" for="input-user-name">Tu nombre</label>
+                <span class="settings-desc">Opcional · Muestra un saludo en la cabecera</span>
+              </div>
+              <input type="text" class="settings-inline-input" id="input-user-name" maxlength="24" placeholder="Opcional" autocomplete="off">
             </div>
           </div>
         </div>
@@ -829,7 +837,7 @@
     <!-- Sub-vista 1: Face ID Protagonista -->
     <div class="lock-subview hidden" id="lock-view-faceid">
       <div class="lock-brand-avatar">
-        <img src="./icono.png?v=32" alt="MiPatrimonio">
+        <img src="./icono.png?v=33" alt="MiPatrimonio">
       </div>
       <h2 class="lock-heading">MiPatrimonio</h2>
       <p class="lock-caption" id="lock-faceid-status">Protegido con Face ID</p>
@@ -914,11 +922,11 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=32"></script>
-  <script defer src="./js/logos.js?v=32"></script>
-  <script defer src="./js/storage.js?v=32"></script>
-  <script defer src="./js/auth.js?v=32"></script>
-  <script defer src="./js/charts.js?v=32"></script>
-  <script defer src="./js/app.js?v=32"></script>
+  <script defer src="./js/utils.js?v=33"></script>
+  <script defer src="./js/logos.js?v=33"></script>
+  <script defer src="./js/storage.js?v=33"></script>
+  <script defer src="./js/auth.js?v=33"></script>
+  <script defer src="./js/charts.js?v=33"></script>
+  <script defer src="./js/app.js?v=33"></script>
 </body>
 </html>

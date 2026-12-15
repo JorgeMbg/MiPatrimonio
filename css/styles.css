@@ -115,7 +115,7 @@ html, body {
   font-family: var(--font-sans);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
   touch-action: pan-x pan-y;
   -webkit-user-select: none;
   user-select: none;
@@ -167,6 +167,7 @@ button:focus:not(:focus-visible),
 }
 
 .app-header {
+  position: -webkit-sticky;
   position: sticky;
   top: 0;
   z-index: 40;
@@ -1859,6 +1860,30 @@ button:focus:not(:focus-visible),
 .settings-desc {
   font-size: 12.5px;
   color: var(--text-secondary);
+}
+
+.settings-inline-input {
+  width: 132px;
+  max-width: 44%;
+  flex-shrink: 0;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 11px;
+  font-size: 16px;
+  line-height: normal;
+  color: var(--text-primary);
+  text-align: right;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.settings-inline-input::placeholder {
+  color: var(--text-muted);
+}
+
+.settings-inline-input:focus {
+  border-color: var(--accent-primary);
 }
 
 .chevron {

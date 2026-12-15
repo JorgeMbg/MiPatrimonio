@@ -70,6 +70,7 @@
         theme: 'dark',
         discreetMode: false,
         autoLogos: true,
+        userName: '',
         categorySorts: createDefaultCategorySorts()
       }
     };
@@ -382,6 +383,9 @@
           state.settings.theme = parsed.settings.theme === 'light' ? 'light' : 'dark';
           state.settings.discreetMode = Boolean(parsed.settings.discreetMode);
           state.settings.autoLogos = parsed.settings.autoLogos !== false;
+          state.settings.userName = typeof parsed.settings.userName === 'string'
+            ? parsed.settings.userName.trim().slice(0, 24)
+            : '';
           state.settings.categorySorts = normalizeCategorySorts(parsed.settings.categorySorts);
         }
         return { state, migratedFromV1: false };
@@ -472,7 +476,8 @@
       snapshots: state.snapshots,
       customTags: state.customTags || createEmptyCustomTags(),
       groupOverrides: state.groupOverrides || {},
-      goal: state.goal
+      goal: state.goal,
+      userName: state.settings?.userName || ''
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -517,6 +522,9 @@
     }
     if (currentSettings) {
       nextState.settings = { ...nextState.settings, ...currentSettings };
+    }
+    if (!nextState.settings.userName && typeof parsed.userName === 'string') {
+      nextState.settings.userName = parsed.userName.trim().slice(0, 24);
     }
 
     return {

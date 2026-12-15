@@ -74,6 +74,7 @@
   let lockPinDraft = '';
   let faceIdBusy = false;
   let heroOutOfView = false;
+  let headerScrollRaf = 0;
 
   const $ = (id) => document.getElementById(id);
 
@@ -228,26 +229,45 @@
     if (scrolledBox) scrolledBox.setAttribute('aria-hidden', String(!showCompact));
   }
 
-  function initHeaderScrollObserver() {
+  function checkHeaderScroll() {
+    if (activeView !== 'resumen') {
+      heroOutOfView = false;
+      syncHeaderScrolledState();
+      return;
+    }
+    const header = $('app-header');
     const heroEl = $('hero-net-worth');
-    if (!heroEl) return;
+    if (!header || !heroEl) return;
+    const headerBottom = header.getBoundingClientRect().bottom;
+    const heroRect = heroEl.getBoundingClientRect();
+    heroOutOfView = heroRect.bottom <= headerBottom + 4;
+    syncHeaderScrolledState();
+  }
 
-    if ('IntersectionObserver' in window) {
-      const observer = new IntersectionObserver(
-        (entries) => {
-          const entry = entries[0];
-          if (!entry) return;
-          heroOutOfView = !entry.isIntersecting && entry.boundingClientRect.top < 80;
-          syncHeaderScrolledState();
-        },
-        { rootMargin: '-64px 0px 0px 0px', threshold: 0 }
-      );
-      observer.observe(heroEl);
+  function initHeaderScrollObserver() {
+    const scheduleCheck = () => {
+      if (headerScrollRaf) return;
+      headerScrollRaf = window.requestAnimationFrame(() => {
+        headerScrollRaf = 0;
+        checkHeaderScroll();
+      });
+    };
+    window.addEventListener('scroll', scheduleCheck, { passive: true });
+    document.addEventListener('scroll', scheduleCheck, { passive: true });
+    window.addEventListener('resize', scheduleCheck, { passive: true });
+    checkHeaderScroll();
+  }
+
+  function updateBrandGreeting() {
+    const el = $('brand-greeting');
+    if (!el) return;
+    const name = typeof state?.settings?.userName === 'string' ? state.settings.userName.trim() : '';
+    if (name) {
+      el.textContent = `Hola, ${name}`;
+      el.classList.remove('hidden');
     } else {
-      window.addEventListener('scroll', () => {
-        heroOutOfView = window.scrollY > 95;
-        syncHeaderScrolledState();
-      }, { passive: true });
+      el.textContent = '';
+      el.classList.add('hidden');
     }
   }
 
@@ -263,17 +283,10 @@
       btn.classList.toggle('is-active', btn.dataset.nav === viewName);
     });
 
-    if (viewName === 'resumen') {
-      renderSummaryView();
-      const heroEl = $('hero-net-worth');
-      heroOutOfView = heroEl ? heroEl.getBoundingClientRect().bottom <= 68 : false;
-    } else {
-      heroOutOfView = false;
-    }
-    syncHeaderScrolledState();
-
+    if (viewName === 'resumen') renderSummaryView();
     if (viewName === 'historico') renderHistoryView();
     if (viewName === 'ajustes') renderSettingsView();
+    checkHeaderScroll();
   }
 
   // =========================================================================
@@ -281,6 +294,7 @@
   // =========================================================================
   function renderAll() {
     updateHeaderDiscreetButton();
+    updateBrandGreeting();
     renderSummaryView();
     renderHistoryView();
     renderSettingsView();
@@ -1350,6 +1364,10 @@
     $('toggle-discreet-mode').checked = discreet;
     const autoLogosToggle = $('toggle-auto-logos');
     if (autoLogosToggle) autoLogosToggle.checked = state.settings.autoLogos !== false;
+    const userNameInput = $('input-user-name');
+    if (userNameInput && document.activeElement !== userNameInput) {
+      userNameInput.value = state.settings.userName || '';
+    }
 
     const locked = auth.isLockEnabled();
     const bioSupported = auth.isBiometricSupported();
@@ -2520,6 +2538,19 @@
       persistState();
       renderAll();
       showToast(state.settings.autoLogos ? 'Logos automáticos activados.' : 'Logos externos desactivados (modo offline puro).', 'info');
+    });
+    const userNameInput = $('input-user-name');
+    userNameInput.addEventListener('input', (e) => {
+      state.settings.userName = String(e.target.value || '').trim().slice(0, 24);
+      persistState();
+      updateBrandGreeting();
+    });
+    userNameInput.addEventListener('blur', (e) => {
+      const clean = String(e.target.value || '').trim().slice(0, 24);
+      e.target.value = clean;
+      state.settings.userName = clean;
+      persistState();
+      updateBrandGreeting();
     });
 
     // Ajustes -> Seguridad (Estilo Revolut)
