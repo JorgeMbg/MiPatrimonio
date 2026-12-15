@@ -134,6 +134,12 @@ button, input, select, textarea {
   color: inherit;
 }
 
+button:focus:not(:focus-visible),
+.fintech-row:focus:not(:focus-visible),
+.folder-trigger:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
@@ -260,9 +266,11 @@ button, input, select, textarea {
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.icon-btn:hover {
-  background: var(--bg-surface-hover);
-  color: var(--text-primary);
+@media (hover: hover) and (pointer: fine) {
+  .icon-btn:hover {
+    background: var(--bg-surface-hover);
+    color: var(--text-primary);
+  }
 }
 
 .icon-btn.is-active {
@@ -291,8 +299,10 @@ button, input, select, textarea {
   transition: background-color 0.15s ease, transform 0.1s ease;
 }
 
-.btn-primary-pill:hover {
-  background: var(--accent-primary-hover);
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary-pill:hover {
+    background: var(--accent-primary-hover);
+  }
 }
 
 .btn-primary-pill:active {
@@ -608,8 +618,10 @@ button, input, select, textarea {
   transition: border-color 0.15s ease, transform 0.12s ease;
 }
 
-.goal-card:hover {
-  border-color: var(--border-strong);
+@media (hover: hover) and (pointer: fine) {
+  .goal-card:hover {
+    border-color: var(--border-strong);
+  }
 }
 
 .goal-header-row {
@@ -750,9 +762,11 @@ button, input, select, textarea {
   transition: all 0.15s ease;
 }
 
-.filter-chip:hover {
-  color: var(--text-primary);
-  border-color: var(--border-strong);
+@media (hover: hover) and (pointer: fine) {
+  .filter-chip:hover {
+    color: var(--text-primary);
+    border-color: var(--border-strong);
+  }
 }
 
 .filter-chip.is-active {
@@ -841,9 +855,11 @@ button, input, select, textarea {
   transition: border-color 0.15s ease, color 0.15s ease;
 }
 
-.cat-sort-pill:hover {
-  border-color: var(--border-strong);
-  color: var(--text-primary);
+@media (hover: hover) and (pointer: fine) {
+  .cat-sort-pill:hover {
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
 }
 
 .cat-sort-label {
@@ -963,18 +979,22 @@ button, input, select, textarea {
   color: var(--color-otros);
 }
 
-.fintech-row:hover {
-  background: var(--bg-surface-hover);
-  border-color: var(--border-strong);
+@media (hover: hover) and (pointer: fine) {
+  .fintech-row:hover {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-strong);
+  }
 }
 
 .fintech-row.is-readonly {
   cursor: default;
 }
 
-.fintech-row.is-readonly:hover {
-  background: var(--bg-surface);
-  border-color: var(--border-subtle);
+@media (hover: hover) and (pointer: fine) {
+  .fintech-row.is-readonly:hover {
+    background: var(--bg-surface);
+    border-color: var(--border-subtle);
+  }
 }
 
 .snapshot-detail-cat-head {
@@ -1018,8 +1038,10 @@ button, input, select, textarea {
   transition: background-color 0.14s ease;
 }
 
-.folder-trigger:hover {
-  background: var(--bg-surface-hover);
+@media (hover: hover) and (pointer: fine) {
+  .folder-trigger:hover {
+    background: var(--bg-surface-hover);
+  }
 }
 
 .folder-count-row {
@@ -1113,10 +1135,12 @@ button, input, select, textarea {
   transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
 }
 
-.folder-edit-btn:hover {
-  color: var(--text-primary);
-  border-color: var(--border-strong);
-  background: var(--bg-surface);
+@media (hover: hover) and (pointer: fine) {
+  .folder-edit-btn:hover {
+    color: var(--text-primary);
+    border-color: var(--border-strong);
+    background: var(--bg-surface);
+  }
 }
 
 .folder-edit-btn svg {
@@ -1335,8 +1359,10 @@ button, input, select, textarea {
   transition: opacity 0.15s ease;
 }
 
-.btn-emerald-pill:hover {
-  opacity: 0.92;
+@media (hover: hover) and (pointer: fine) {
+  .btn-emerald-pill:hover {
+    opacity: 0.92;
+  }
 }
 
 .history-chart-card {
@@ -1589,9 +1615,11 @@ button, input, select, textarea {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.snapshot-card:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-surface-hover);
+@media (hover: hover) and (pointer: fine) {
+  .snapshot-card:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-surface-hover);
+  }
 }
 
 .snapshot-top {
@@ -1705,8 +1733,10 @@ button, input, select, textarea {
   transition: background-color 0.14s ease;
 }
 
-.settings-row.is-clickable:hover {
-  background: var(--bg-surface-hover);
+@media (hover: hover) and (pointer: fine) {
+  .settings-row.is-clickable:hover {
+    background: var(--bg-surface-hover);
+  }
 }
 
 .settings-label-wrap {
@@ -2002,9 +2032,11 @@ html.has-modal-open body {
   transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
-.btn-inline-copy:hover {
-  background: var(--accent-primary-soft);
-  border-color: var(--accent-primary);
+@media (hover: hover) and (pointer: fine) {
+  .btn-inline-copy:hover {
+    background: var(--accent-primary-soft);
+    border-color: var(--accent-primary);
+  }
 }
 
 .ticker-input-wrap {
@@ -2362,8 +2394,10 @@ html.is-app-locked .lock-gate,
   transition: background-color 0.15s ease, transform 0.1s ease;
 }
 
-.btn-faceid-primary:hover {
-  background: var(--accent-primary-hover);
+@media (hover: hover) and (pointer: fine) {
+  .btn-faceid-primary:hover {
+    background: var(--accent-primary-hover);
+  }
 }
 
 .btn-faceid-primary:active {
@@ -2388,8 +2422,10 @@ html.is-app-locked .lock-gate,
   transition: color 0.14s ease;
 }
 
-.lock-text-link:hover {
-  color: var(--text-primary);
+@media (hover: hover) and (pointer: fine) {
+  .lock-text-link:hover {
+    color: var(--text-primary);
+  }
 }
 
 .lock-dots {
@@ -2449,8 +2485,10 @@ html.is-app-locked .lock-gate,
   transition: background-color 0.12s ease, transform 0.08s ease;
 }
 
-.lock-key:hover {
-  background: var(--bg-surface-hover);
+@media (hover: hover) and (pointer: fine) {
+  .lock-key:hover {
+    background: var(--bg-surface-hover);
+  }
 }
 
 .lock-key:active {
@@ -2545,9 +2583,11 @@ html.is-app-locked .lock-gate,
   transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
-.tag-chip:hover {
-  color: var(--text-primary);
-  border-color: var(--border-strong);
+@media (hover: hover) and (pointer: fine) {
+  .tag-chip:hover {
+    color: var(--text-primary);
+    border-color: var(--border-strong);
+  }
 }
 
 .tag-chip.is-active {
@@ -2576,9 +2616,11 @@ html.is-app-locked .lock-gate,
   transition: background-color 0.12s ease, opacity 0.12s ease;
 }
 
-.tag-chip-remove:hover {
-  opacity: 1;
-  background: rgba(255, 255, 255, 0.22);
+@media (hover: hover) and (pointer: fine) {
+  .tag-chip-remove:hover {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.22);
+  }
 }
 
 .tag-chip.is-add {
@@ -2588,9 +2630,11 @@ html.is-app-locked .lock-gate,
   color: var(--accent-primary);
 }
 
-.tag-chip.is-add:hover {
-  background: var(--accent-primary-soft);
-  border-color: var(--accent-primary);
+@media (hover: hover) and (pointer: fine) {
+  .tag-chip.is-add:hover {
+    background: var(--accent-primary-soft);
+    border-color: var(--accent-primary);
+  }
 }
 
 .custom-tag-row {

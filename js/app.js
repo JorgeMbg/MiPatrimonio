@@ -167,6 +167,9 @@
       el.classList.remove('is-open');
       syncModalBodyLock();
     }
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
   }
 
   function openConfirm({ title, message, confirmText = 'Confirmar', danger = false, onConfirm }) {
@@ -776,6 +779,7 @@
         pressTimer = setTimeout(() => {
           pressTimer = null;
           longPressFired = true;
+          trigger.blur();
           if (navigator.vibrate) navigator.vibrate(15);
           openCustomizeThisFolder();
         }, 1000);
@@ -795,6 +799,7 @@
     }
 
     trigger.addEventListener('click', () => {
+      trigger.blur();
       if (longPressFired) {
         longPressFired = false;
         return;
