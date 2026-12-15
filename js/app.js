@@ -18,6 +18,10 @@
   let activeFolderEdit = null;
   let folderLogoPreviewTimer = null;
 
+  // Selección del comparador de snapshots en Histórico
+  let compareFromId = '';
+  let compareToId = '__TODAY__';
+
   const SORT_SHORT_LABELS = {
     'value-desc': '⇅ Mayor',
     'value-asc': '⇅ Menor',
@@ -961,6 +965,234 @@
     }
   }
 
+  function buildLiveComparableSnapshot() {
+    const totals = storage.computeTotalsFromItems(state.items);
+    return {
+      id: '__TODAY__',
+      date: utils.getTodayISO(),
+      totalNet: totals.totalNet,
+      details: {
+        cuentas: totals.cuentas,
+        inversiones: totals.inversiones,
+        otros: totals.otros,
+        vivienda: totals.vivienda,
+        pasivosPagar: totals.pasivosPagar,
+        pasivosCobrar: totals.pasivosCobrar
+      },
+      items: state.items
+    };
+  }
+
+  function getComparableSnapshotById(id) {
+    if (id === '__TODAY__') return buildLiveComparableSnapshot();
+    return state.snapshots.find((s) => s.id === id) || null;
+  }
+
+  function diffDaysISO(fromIso, toIso) {
+    const a = new Date(`${fromIso}T00:00:00`);
+    const b = new Date(`${toIso}T00:00:00`);
+    if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return 0;
+    return Math.round((b - a) / 86400000);
+  }
+
+  function itemSignedNetValue(it) {
+    const val = Number(it.value) || 0;
+    if (it.category === 'pasivos' && it.direction !== 'cobrar') return -val;
+    return val;
+  }
+
+  function renderSnapshotComparator(discreet) {
+    const card = $('snapshot-comparator-card');
+    if (!card) return;
+
+    if (state.snapshots.length === 0) {
+      card.classList.add('hidden');
+      return;
+    }
+
+    card.classList.remove('hidden');
+    const fromSel = $('compare-from-select');
+    const toSel = $('compare-to-select');
+    const liveSnap = buildLiveComparableSnapshot();
+    const snaps = state.snapshots; // orden descendente (más reciente primero)
+
+    // Rellenar selectores
+    fromSel.innerHTML = snaps
+      .map((s) => `<option value="${utils.escapeHtml(s.id)}">${utils.escapeHtml(utils.formatDateES(s.date))}</option>`)
+      .join('');
+
+    toSel.innerHTML =
+      `<option value="__TODAY__">Actual (Hoy)</option>` +
+      snaps
+        .map((s) => `<option value="${utils.escapeHtml(s.id)}">${utils.escapeHtml(utils.formatDateES(s.date))}</option>`)
+        .join('');
+
+    const validFromIds = new Set(snaps.map((s) => s.id));
+    const validToIds = new Set(['__TODAY__', ...snaps.map((s) => s.id)]);
+
+    if (!validFromIds.has(compareFromId) || !validToIds.has(compareToId)) {
+      const latest = snaps[0];
+      const latestMatchesLive = latest.date === liveSnap.date && Math.abs(latest.totalNet - liveSnap.totalNet) < 0.01;
+      if (latestMatchesLive && snaps.length >= 2) {
+        compareFromId = snaps[1].id;
+        compareToId = snaps[0].id;
+      } else {
+        compareFromId = latest.id;
+        compareToId = '__TODAY__';
+      }
+    }
+
+    fromSel.value = compareFromId;
+    toSel.value = compareToId;
+
+    const fromSnap = getComparableSnapshotById(compareFromId);
+    const toSnap = getComparableSnapshotById(compareToId);
+    if (!fromSnap || !toSnap) return;
+
+    // Días transcurridos
+    const days = diffDaysISO(fromSnap.date, toSnap.date);
+    const daysEl = $('compare-days-caption');
+    if (daysEl) {
+      if (days === 0) daysEl.textContent = 'Mismo día';
+      else if (days > 0) daysEl.textContent = `${days} ${days === 1 ? 'día' : 'días'}`;
+      else daysEl.textContent = `${Math.abs(days)} ${Math.abs(days) === 1 ? 'día' : 'días'} atrás`;
+    }
+
+    // Resumen principal Patrimonio Neto
+    const netDiff = toSnap.totalNet - fromSnap.totalNet;
+    const netPct = fromSnap.totalNet !== 0 ? (netDiff / Math.abs(fromSnap.totalNet)) * 100 : 0;
+    const netCls = netDiff > 0.005 ? 'is-positive' : (netDiff < -0.005 ? 'is-negative' : 'is-neutral');
+    const netPctStr = fromSnap.totalNet !== 0 ? ` (${utils.formatSignedPercent(netPct)})` : '';
+
+    $('compare-hero').innerHTML = `
+      <div class="comparator-hero-values">
+        <span class="comparator-hero-label">Patrimonio Neto</span>
+        <span class="comparator-hero-range tabular">${utils.formatCurrency(fromSnap.totalNet, discreet)} → ${utils.formatCurrency(toSnap.totalNet, discreet)}</span>
+      </div>
+      <div class="comparator-hero-delta tabular ${netCls}">
+        ${utils.formatSignedCurrency(netDiff, discreet)}${netPctStr}
+      </div>
+    `;
+
+    // Desglose por categoría
+    const getDetail = (snap, key) => {
+      if (key === 'pasivosPagar') return Number(snap.details?.pasivosPagar ?? snap.details?.pasivos) || 0;
+      return Number(snap.details?.[key]) || 0;
+    };
+
+    const catDefs = [
+      { key: 'cuentas', label: 'Cuentas Bancarias', dot: 'cuentas', isLiability: false },
+      { key: 'inversiones', label: 'Inversiones y Bolsa', dot: 'inversiones', isLiability: false },
+      { key: 'otros', label: 'Otros Activos', dot: 'otros', isLiability: false },
+      { key: 'vivienda', label: 'Vivienda', dot: 'vivienda', isLiability: false },
+      { key: 'pasivosCobrar', label: 'Deudas a cobrar', dot: 'cobrar', isLiability: false },
+      { key: 'pasivosPagar', label: 'Deudas a pagar', dot: 'pasivos', isLiability: true }
+    ];
+
+    const rowsHtml = catDefs
+      .map((def) => {
+        const vFrom = getDetail(fromSnap, def.key);
+        const vTo = getDetail(toSnap, def.key);
+        if (vFrom === 0 && vTo === 0) return '';
+
+        // En A pagar, bajar deuda es impacto positivo en el patrimonio neto
+        const impact = def.isLiability ? (vFrom - vTo) : (vTo - vFrom);
+        const pctBase = vFrom;
+        const pct = pctBase > 0 ? ((vTo - vFrom) / pctBase) * 100 : null;
+        const cls = impact > 0.005 ? 'is-positive' : (impact < -0.005 ? 'is-negative' : 'is-neutral');
+        const rangeStr = def.isLiability
+          ? `-${utils.formatCurrency(vFrom, discreet)} → -${utils.formatCurrency(vTo, discreet)}`
+          : `${utils.formatCurrency(vFrom, discreet)} → ${utils.formatCurrency(vTo, discreet)}`;
+        const pctLine = pct !== null
+          ? (def.isLiability ? `${utils.formatSignedPercent(pct)} deuda` : utils.formatSignedPercent(pct))
+          : (vTo > 0 ? 'Nuevo' : '');
+
+        return `
+          <div class="comparator-row">
+            <div class="comparator-cat-left">
+              <span class="comparator-cat-title">
+                <span class="legend-dot ${def.dot}"></span>
+                ${utils.escapeHtml(def.label)}
+              </span>
+              <span class="comparator-cat-sub tabular">${rangeStr}</span>
+            </div>
+            <div class="comparator-cat-delta tabular ${cls}">
+              <strong>${utils.formatSignedCurrency(impact, discreet)}</strong>
+              ${pctLine ? `<span>${utils.escapeHtml(pctLine)}</span>` : ''}
+            </div>
+          </div>
+        `;
+      })
+      .filter(Boolean)
+      .join('');
+
+    $('compare-categories').innerHTML = rowsHtml || `<div class="form-helper">Sin diferencias por categoría entre estas dos fechas.</div>`;
+
+    // Mayores cambios por activo (Top 3)
+    const moversWrap = $('compare-movers');
+    const fromItems = Array.isArray(fromSnap.items) ? fromSnap.items : [];
+    const toItems = Array.isArray(toSnap.items) ? toSnap.items : [];
+
+    if (fromItems.length > 0 || toItems.length > 0) {
+      const fromMap = new Map();
+      const fromByName = new Map();
+      fromItems.forEach((it) => {
+        fromMap.set(it.id, it);
+        fromByName.set(`${it.category}::${utils.normalizeText(it.name)}`, it);
+      });
+
+      const matchedFromIds = new Set();
+      const diffs = [];
+
+      toItems.forEach((itTo) => {
+        let itFrom = fromMap.get(itTo.id);
+        if (!itFrom) {
+          const fallback = fromByName.get(`${itTo.category}::${utils.normalizeText(itTo.name)}`);
+          if (fallback && !matchedFromIds.has(fallback.id)) itFrom = fallback;
+        }
+        if (itFrom) matchedFromIds.add(itFrom.id);
+
+        const prevNet = itFrom ? itemSignedNetValue(itFrom) : 0;
+        const currNet = itemSignedNetValue(itTo);
+        const diff = currNet - prevNet;
+        if (Math.abs(diff) >= 0.01) {
+          diffs.push({ name: itTo.name, diff });
+        }
+      });
+
+      fromItems.forEach((itFrom) => {
+        if (matchedFromIds.has(itFrom.id)) return;
+        const diff = 0 - itemSignedNetValue(itFrom);
+        if (Math.abs(diff) >= 0.01) {
+          diffs.push({ name: `${itFrom.name} (cerrado)`, diff });
+        }
+      });
+
+      diffs.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
+      const top = diffs.slice(0, 3);
+
+      if (top.length > 0) {
+        moversWrap.classList.remove('hidden');
+        moversWrap.innerHTML =
+          `<div class="comparator-movers-title">Mayores cambios</div>` +
+          top
+            .map((m) => `
+              <div class="comparator-mover-row">
+                <span class="comparator-mover-name">${utils.escapeHtml(m.name)}</span>
+                <span class="comparator-mover-val tabular ${m.diff >= 0 ? 'is-positive' : 'is-negative'}">${utils.formatSignedCurrency(m.diff, discreet)}</span>
+              </div>
+            `)
+            .join('');
+      } else {
+        moversWrap.classList.add('hidden');
+        moversWrap.innerHTML = '';
+      }
+    } else {
+      moversWrap.classList.add('hidden');
+      moversWrap.innerHTML = '';
+    }
+  }
+
   function renderHistoryView() {
     const discreet = state.settings.discreetMode;
     const summary = storage.computeSummary(state);
@@ -971,6 +1203,8 @@
       isLarge: true,
       onSaveFirstSnapshot: () => openSnapshotModal()
     });
+
+    renderSnapshotComparator(discreet);
 
     const container = $('snapshot-list');
     container.innerHTML = '';
@@ -2185,6 +2419,14 @@
 
     // Histórico
     $('btn-open-snapshot').addEventListener('click', openSnapshotModal);
+    $('compare-from-select').addEventListener('change', (e) => {
+      compareFromId = e.target.value;
+      renderSnapshotComparator(state.settings.discreetMode);
+    });
+    $('compare-to-select').addEventListener('change', (e) => {
+      compareToId = e.target.value;
+      renderSnapshotComparator(state.settings.discreetMode);
+    });
 
     // Ajustes
     $('toggle-dark-mode').addEventListener('change', (e) => toggleTheme(e.target.checked));

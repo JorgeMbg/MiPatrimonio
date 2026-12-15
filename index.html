@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" href="./icono.png">
   <link rel="icon" type="image/png" href="./icono.png">
 
-  <link rel="stylesheet" href="./css/styles.css?v=28">
+  <link rel="stylesheet" href="./css/styles.css?v=29">
   <script>
     (function () {
       try {
@@ -296,6 +296,29 @@
             <span class="card-caption">Toca un punto para ver el importe</span>
           </div>
           <div class="chart-box is-large" id="history-chart"></div>
+        </article>
+
+        <article class="card comparator-card hidden" id="snapshot-comparator-card">
+          <div class="card-head" style="margin-bottom: 0;">
+            <span class="card-title">Comparador de Fechas</span>
+            <span class="card-caption tabular" id="compare-days-caption"></span>
+          </div>
+
+          <div class="comparator-controls">
+            <div class="comparator-select-wrap">
+              <label class="comparator-label" for="compare-from-select">DESDE</label>
+              <select class="form-select comparator-select" id="compare-from-select"></select>
+            </div>
+            <span class="comparator-arrow" aria-hidden="true">→</span>
+            <div class="comparator-select-wrap">
+              <label class="comparator-label" for="compare-to-select">HASTA</label>
+              <select class="form-select comparator-select" id="compare-to-select"></select>
+            </div>
+          </div>
+
+          <div class="comparator-hero" id="compare-hero"></div>
+          <div class="comparator-rows" id="compare-categories"></div>
+          <div class="comparator-movers hidden" id="compare-movers"></div>
         </article>
 
         <div class="snapshot-grid" id="snapshot-list"></div>
@@ -882,11 +905,11 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=28"></script>
-  <script defer src="./js/logos.js?v=28"></script>
-  <script defer src="./js/storage.js?v=28"></script>
-  <script defer src="./js/auth.js?v=28"></script>
-  <script defer src="./js/charts.js?v=28"></script>
-  <script defer src="./js/app.js?v=28"></script>
+  <script defer src="./js/utils.js?v=29"></script>
+  <script defer src="./js/logos.js?v=29"></script>
+  <script defer src="./js/storage.js?v=29"></script>
+  <script defer src="./js/auth.js?v=29"></script>
+  <script defer src="./js/charts.js?v=29"></script>
+  <script defer src="./js/app.js?v=29"></script>
 </body>
 </html>
