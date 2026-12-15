@@ -74,6 +74,11 @@
     return `${sign}${num.toFixed(1).replace('.', ',')}%`;
   }
 
+  function formatPercent(value) {
+    const num = Number(value) || 0;
+    return `${num.toFixed(1).replace('.', ',')}%`;
+  }
+
   const CATEGORIES = {
     cuentas: {
       key: 'cuentas',
@@ -244,6 +249,7 @@
     formatSignedCurrency,
     formatUnitPrice,
     formatSignedPercent,
+    formatPercent,
     CATEGORIES,
     TAG_PRESETS,
     detectItemTag,

@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" href="./icono.png">
   <link rel="icon" type="image/png" href="./icono.png">
 
-  <link rel="stylesheet" href="./css/styles.css?v=18">
+  <link rel="stylesheet" href="./css/styles.css?v=19">
   <script>
     (function () {
       try {
@@ -473,9 +473,32 @@
           <input type="number" step="0.01" min="0" class="form-input tabular" id="item-original-cost" placeholder="Para calcular rentabilidad">
         </div>
 
+        <div class="inv-metrics-card hidden" id="item-inv-metrics" aria-live="polite">
+          <div class="inv-metric-cell">
+            <span class="inv-metric-label">Peso en Inversiones</span>
+            <strong class="inv-metric-val tabular" id="metric-weight-inv">0,0%</strong>
+          </div>
+          <div class="inv-metric-cell">
+            <span class="inv-metric-label">Peso en Activos</span>
+            <strong class="inv-metric-val tabular" id="metric-weight-total">0,0%</strong>
+          </div>
+          <div class="inv-metric-cell hidden" id="metric-avg-cost-wrap">
+            <span class="inv-metric-label">Precio medio</span>
+            <strong class="inv-metric-val tabular" id="metric-avg-cost">0,00 €</strong>
+          </div>
+        </div>
+
         <div class="form-field">
           <label class="form-label" for="item-date">ÚLTIMA ACTUALIZACIÓN</label>
           <input type="date" class="form-input" id="item-date" required>
+        </div>
+
+        <div class="form-field">
+          <div class="tag-label-row">
+            <label class="form-label" for="item-notes">NOTAS — OPCIONAL</label>
+            <span class="notes-counter tabular" id="item-notes-counter">0/300</span>
+          </div>
+          <textarea class="form-input form-textarea" id="item-notes" rows="2" maxlength="300" placeholder="Ej: TAE 3%, guardado en Ledger, me lo devuelve en abril..."></textarea>
         </div>
 
         <div class="hidden" id="item-delete-wrap" style="margin-top: 6px;">
@@ -642,11 +665,11 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=18"></script>
-  <script defer src="./js/logos.js?v=18"></script>
-  <script defer src="./js/storage.js?v=18"></script>
-  <script defer src="./js/auth.js?v=18"></script>
-  <script defer src="./js/charts.js?v=18"></script>
-  <script defer src="./js/app.js?v=18"></script>
+  <script defer src="./js/utils.js?v=19"></script>
+  <script defer src="./js/logos.js?v=19"></script>
+  <script defer src="./js/storage.js?v=19"></script>
+  <script defer src="./js/auth.js?v=19"></script>
+  <script defer src="./js/charts.js?v=19"></script>
+  <script defer src="./js/app.js?v=19"></script>
 </body>
 </html>

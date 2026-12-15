@@ -334,7 +334,8 @@
         query
           ? rawList.filter((i) =>
               i.name.toLowerCase().includes(query) ||
-              (i.ticker && (`$${i.ticker}`).toLowerCase().includes(query))
+              (i.ticker && (`$${i.ticker}`).toLowerCase().includes(query)) ||
+              (i.notes && i.notes.toLowerCase().includes(query))
             )
           : rawList
       );
@@ -401,6 +402,12 @@
         const tickerPill = item.ticker
           ? `<span class="ticker-pill tabular">$${utils.escapeHtml(item.ticker)}</span>`
           : '';
+        const weightPill = (catKey === 'inversiones' && summary.inversiones > 0 && item.value > 0)
+          ? `<span class="weight-pill tabular">${utils.formatPercent((item.value / summary.inversiones) * 100)}</span>`
+          : '';
+        const noteIndicator = item.notes
+          ? `<span class="note-indicator" title="${utils.escapeHtml(item.notes)}" aria-label="Tiene nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></span>`
+          : '';
 
         row.innerHTML = `
           <div class="row-left">
@@ -408,8 +415,9 @@
             <div class="row-info">
               <span class="row-name">${utils.escapeHtml(item.name)}</span>
               <div class="row-sub-wrap">
-                ${tickerPill}
+                ${tickerPill}${weightPill}
                 <span class="row-sub">${utils.escapeHtml(utils.getItemSubtitle(item, discreet, state.customTags?.[catKey] || []))}</span>
+                ${noteIndicator}
               </div>
             </div>
           </div>
@@ -772,6 +780,60 @@
       $('item-value-label').textContent = 'VALOR ACTUAL (€)';
     }
     renderItemTagSelector();
+    updateInvestmentMetricsPreview();
+  }
+
+  function updateNotesCounter() {
+    const notesEl = $('item-notes');
+    const counterEl = $('item-notes-counter');
+    if (notesEl && counterEl) {
+      counterEl.textContent = `${notesEl.value.length}/300`;
+    }
+  }
+
+  function updateInvestmentMetricsPreview() {
+    const card = $('item-inv-metrics');
+    if (!card) return;
+
+    const cat = $('item-category').value;
+    const val = parseFloat($('item-value').value);
+    if (cat !== 'inversiones' || !Number.isFinite(val) || val <= 0) {
+      card.classList.add('hidden');
+      return;
+    }
+
+    const editId = $('item-id').value;
+    const prevItem = editId ? state.items.find((i) => i.id === editId) : null;
+    const summary = storage.computeTotalsFromItems(state.items);
+
+    let projInv = summary.inversiones;
+    let projAssets = summary.totalAssets;
+    if (prevItem) {
+      const prevVal = Number(prevItem.value) || 0;
+      if (prevItem.category === 'inversiones') projInv -= prevVal;
+      if (prevItem.category !== 'pasivos' || prevItem.direction === 'cobrar') projAssets -= prevVal;
+    }
+    projInv = Math.max(0, projInv) + val;
+    projAssets = Math.max(0, projAssets) + val;
+
+    const invPct = projInv > 0 ? (val / projInv) * 100 : 0;
+    const assetsPct = projAssets > 0 ? (val / projAssets) * 100 : 0;
+
+    $('metric-weight-inv').textContent = utils.formatPercent(invPct);
+    $('metric-weight-total').textContent = utils.formatPercent(assetsPct);
+
+    const shares = parseFloat($('item-shares').value);
+    const originalCost = parseFloat($('item-original-cost').value);
+    const avgWrap = $('metric-avg-cost-wrap');
+    const showAvg = Number.isFinite(shares) && shares > 0 && Number.isFinite(originalCost) && originalCost > 0;
+    if (avgWrap) {
+      avgWrap.classList.toggle('hidden', !showAvg);
+      if (showAvg) {
+        $('metric-avg-cost').textContent = utils.formatUnitPrice(originalCost / shares, state.settings.discreetMode);
+      }
+    }
+    card.classList.toggle('is-three-cols', showAvg);
+    card.classList.remove('hidden');
   }
 
   function autoTouchItemDate() {
@@ -793,6 +855,7 @@
       $('item-value').value = (shares * price).toFixed(2);
     }
     autoTouchItemDate();
+    updateInvestmentMetricsPreview();
   }
 
   function openItemModal(editId = null) {
@@ -811,6 +874,8 @@
     $('item-original-cost').value = item?.originalCost ?? '';
     $('item-date').value = item?.date || utils.getTodayISO();
     $('item-date').classList.remove('is-auto-updated');
+    $('item-notes').value = item?.notes || '';
+    updateNotesCounter();
     $('item-delete-wrap').classList.toggle('hidden', !isEdit);
     selectedManualTag = item?.tag || '';
     selectedDebtDirection = item?.direction === 'cobrar' ? 'cobrar' : 'pagar';
@@ -847,6 +912,7 @@
       ticker: category === 'inversiones' ? $('item-ticker').value : undefined,
       shares: $('item-shares').value !== '' ? parseFloat($('item-shares').value) : undefined,
       unitPrice: $('item-unit-price').value !== '' ? parseFloat($('item-unit-price').value) : undefined,
+      notes: $('item-notes').value,
       date
     });
 
@@ -1447,8 +1513,15 @@
     });
     $('item-shares').addEventListener('input', recalcInvestmentTotal);
     $('item-unit-price').addEventListener('input', recalcInvestmentTotal);
-    $('item-value').addEventListener('input', autoTouchItemDate);
-    $('item-original-cost').addEventListener('input', autoTouchItemDate);
+    $('item-value').addEventListener('input', () => {
+      autoTouchItemDate();
+      updateInvestmentMetricsPreview();
+    });
+    $('item-original-cost').addEventListener('input', () => {
+      autoTouchItemDate();
+      updateInvestmentMetricsPreview();
+    });
+    $('item-notes').addEventListener('input', updateNotesCounter);
     $('item-date').addEventListener('change', () => { dateManuallyEdited = true; });
     $('item-date').addEventListener('input', () => { dateManuallyEdited = true; });
     $('btn-save-item').addEventListener('click', submitItemForm);

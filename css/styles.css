@@ -116,7 +116,7 @@ html, body {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-button, input, select {
+button, input, select, textarea {
   font-family: inherit;
   color: inherit;
 }
@@ -951,6 +951,32 @@ button, input, select {
   flex-shrink: 0;
 }
 
+.weight-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--color-inversiones-soft);
+  color: var(--color-inversiones);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+
+.note-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.note-indicator svg {
+  width: 13px;
+  height: 13px;
+}
+
 .row-sub {
   font-size: 12px;
   color: var(--text-secondary);
@@ -1486,6 +1512,59 @@ button, input, select {
 .form-input:focus,
 .form-select:focus {
   border-color: var(--accent-primary);
+}
+
+.form-textarea {
+  min-height: 74px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.notes-counter {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.inv-metrics-card {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+}
+
+.inv-metrics-card.is-three-cols {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.inv-metrics-card.hidden {
+  display: none;
+}
+
+.inv-metric-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.inv-metric-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inv-metric-val {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
 }
 
 input[type="date"].form-input {

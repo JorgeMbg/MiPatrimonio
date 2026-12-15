@@ -85,6 +85,11 @@
       item.tag = manualTag;
     }
 
+    const cleanNotes = typeof raw?.notes === 'string' ? raw.notes.trim().slice(0, 300) : '';
+    if (cleanNotes) {
+      item.notes = cleanNotes;
+    }
+
     if (category === 'pasivos') {
       item.direction = raw?.direction === 'cobrar' ? 'cobrar' : 'pagar';
     }
