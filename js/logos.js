@@ -344,8 +344,16 @@
     };
   }
 
-  function applyFallbackContent(el, catMeta, iconClass, fallbackBadge) {
-    el.className = `cat-icon ${iconClass}`;
+  // Icono temático dedicado para Criptomoneda (₿ grande sin círculo, en el naranja de Otros Activos)
+  const CRYPTO_B_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 5.5h5.8a3.1 3.1 0 0 1 0 6.2H7.5"/><path d="M7.5 11.7h6.6a3.3 3.3 0 0 1 0 6.6H7.5"/><line x1="7.5" y1="5.5" x2="7.5" y2="18.3"/><line x1="10" y1="2.8" x2="10" y2="5.5"/><line x1="13" y1="2.8" x2="13" y2="5.5"/><line x1="10" y1="18.3" x2="10" y2="21.2"/><line x1="13" y1="18.3" x2="13" y2="21.2"/></svg>`;
+
+  function isCryptoTagLabel(label) {
+    const norm = MP.utils.normalizeText(label || '').trim();
+    return norm.includes('cripto') || norm.includes('crypto');
+  }
+
+  function applyFallbackContent(el, catMeta, iconClass, fallbackBadge, customSvg = null, customIconClass = '') {
+    el.className = customIconClass ? `cat-icon ${customIconClass}` : `cat-icon ${iconClass}`;
     el.style.background = '';
     el.style.color = '';
 
@@ -359,6 +367,8 @@
       span.textContent = fallbackBadge.label;
       el.innerHTML = '';
       el.appendChild(span);
+    } else if (customSvg) {
+      el.innerHTML = customSvg;
     } else {
       el.innerHTML = catMeta.iconSvg;
     }
@@ -388,7 +398,7 @@
     }
 
     // Pintar respaldo limpio mientras carga o si no hay imagen
-    applyFallbackContent(el, catMeta, iconClass, spec.fallbackBadge);
+    applyFallbackContent(el, catMeta, iconClass, spec.fallbackBadge, spec.customSvg || null, spec.customIconClass || '');
 
     if (!spec.imgUrl || cached === 'fail') return el;
 
@@ -413,11 +423,64 @@
 
   function renderIconElement(item, catMeta, iconClass, options = {}) {
     const spec = resolveLogoSpec(item, options);
+    if (!spec.imgUrl && !spec.fallbackBadge) {
+      const effectiveTag = (item.tag && String(item.tag).trim())
+        ? String(item.tag).trim()
+        : MP.utils.detectItemTag(item.name || '', item.category || 'otros', options.customTags || [], item.direction || 'pagar', item.ticker || '');
+      if (isCryptoTagLabel(effectiveTag)) {
+        spec.customSvg = CRYPTO_B_SVG;
+        spec.customIconClass = 'is-crypto-tag';
+      }
+    }
     return renderSpecElement(spec, catMeta, iconClass);
   }
 
   function resolveGroupLogoSpec(tagLabel, items, category, options = {}) {
-    const { autoLogos = true } = options;
+    const { autoLogos = true, logoOverride = '' } = options;
+
+    // 0. Si el usuario personalizó un logo explícito para la carpeta
+    const overrideClean = String(logoOverride || '').trim();
+    if (overrideClean) {
+      const overrideBrand = findCatalogBrand(overrideClean) || findBrandByTicker(overrideClean);
+      if (overrideBrand) {
+        let imgUrl = null;
+        if (autoLogos && navigator.onLine) {
+          imgUrl = overrideBrand.cryptoSymbol ? buildCryptoIconUrl(overrideBrand.cryptoSymbol) : buildFaviconUrl(overrideBrand.domain);
+        }
+        return {
+          source: 'group-override',
+          imgUrl,
+          fallbackBadge: {
+            label: overrideBrand.label,
+            bg: overrideBrand.bg,
+            fg: overrideBrand.fg
+          }
+        };
+      }
+      if (isCryptoTagLabel(overrideClean)) {
+        return {
+          source: 'group-override',
+          imgUrl: null,
+          fallbackBadge: null,
+          customSvg: CRYPTO_B_SVG,
+          customIconClass: 'is-crypto-tag'
+        };
+      }
+      if (autoLogos && navigator.onLine) {
+        const guessedUrl = inferSmartUrl(overrideClean, {
+          category,
+          effectiveTag: overrideClean,
+          isFromCustomTag: true
+        });
+        if (guessedUrl) {
+          return {
+            source: 'group-override',
+            imgUrl: guessedUrl,
+            fallbackBadge: null
+          };
+        }
+      }
+    }
 
     // 1. Si el nombre del tag corresponde directamente a una marca (ej. CS2, ETF TradeRepublic)
     const tagBrand = findCatalogBrand(tagLabel || '');
@@ -451,7 +514,18 @@
       }
     }
 
-    // 3. Marcas/bancos distintos -> icono genérico limpio de la categoría
+    // 3. Icono temático dedicado para Criptomoneda (₿ grande sin círculo en naranja)
+    if (isCryptoTagLabel(tagLabel)) {
+      return {
+        source: 'group-crypto',
+        imgUrl: null,
+        fallbackBadge: null,
+        customSvg: CRYPTO_B_SVG,
+        customIconClass: 'is-crypto-tag'
+      };
+    }
+
+    // 4. Marcas/bancos distintos -> icono genérico limpio de la categoría
     return {
       source: 'category',
       imgUrl: null,

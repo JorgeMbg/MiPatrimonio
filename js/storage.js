@@ -37,12 +37,30 @@
     return out;
   }
 
+  function normalizeGroupOverrides(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    Object.keys(raw).forEach((key) => {
+      const entry = raw[key];
+      if (!entry || typeof entry !== 'object') return;
+      const name = typeof entry.name === 'string' ? entry.name.trim().slice(0, 40) : '';
+      const logoQuery = typeof entry.logoQuery === 'string' ? entry.logoQuery.trim().slice(0, 40) : '';
+      if (name || logoQuery) {
+        out[key] = {};
+        if (name) out[key].name = name;
+        if (logoQuery) out[key].logoQuery = logoQuery;
+      }
+    });
+    return out;
+  }
+
   function createDefaultState() {
     return {
       version: '2.0',
       items: [],
       snapshots: [],
       customTags: createEmptyCustomTags(),
+      groupOverrides: {},
       goal: {
         title: 'Objetivo de Patrimonio',
         target: 60000
@@ -296,6 +314,7 @@
           ? sortSnapshotsDesc(parsed.snapshots.map((s, i) => normalizeSnapshot(s, i)))
           : [];
         state.customTags = normalizeCustomTags(parsed.customTags, state.items);
+        state.groupOverrides = normalizeGroupOverrides(parsed.groupOverrides);
         if (parsed.goal && Number(parsed.goal.target) > 0) {
           state.goal = {
             title: String(parsed.goal.title || 'Objetivo de Patrimonio').trim(),
@@ -395,6 +414,7 @@
       items: state.items,
       snapshots: state.snapshots,
       customTags: state.customTags || createEmptyCustomTags(),
+      groupOverrides: state.groupOverrides || {},
       goal: state.goal
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -431,6 +451,7 @@
     nextState.items = rawItems.map((it, idx) => normalizeItem(it, idx));
     nextState.snapshots = sortSnapshotsDesc(rawSnapshots.map((s, idx) => normalizeSnapshot(s, idx)));
     nextState.customTags = normalizeCustomTags(parsed.customTags, nextState.items);
+    nextState.groupOverrides = normalizeGroupOverrides(parsed.groupOverrides);
     if (parsed.goal && Number(parsed.goal.target) > 0) {
       nextState.goal = {
         title: String(parsed.goal.title || 'Objetivo de Patrimonio').trim(),

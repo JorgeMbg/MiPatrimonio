@@ -10,6 +10,14 @@
   // Carpetas desplegadas en la sesión actual (claves: "catKey::groupKey")
   const expandedGroups = new Set();
 
+  // Control independiente del botón "Personalizar carpeta" dentro del desplegable
+  // (poner en false para dejar solo el gesto de mantener pulsado 1s sin romper nada)
+  const SHOW_FOLDER_EDIT_BUTTON = true;
+
+  // Contexto de la carpeta abierta en #modal-folder
+  let activeFolderEdit = null;
+  let folderLogoPreviewTimer = null;
+
   const SORT_SHORT_LABELS = {
     'value-desc': '⇅ Mayor',
     'value-asc': '⇅ Menor',
@@ -438,12 +446,14 @@
       });
 
       const roiPct = totalCost > 0 ? ((totalValWithCost - totalCost) / totalCost) * 100 : null;
+      const groupKey = `${catKey}::${bucket.key}`;
+      const customDisplayName = state.groupOverrides?.[groupKey]?.name || '';
 
       result.push({
         type: 'group',
-        groupKey: `${catKey}::${bucket.key}`,
+        groupKey,
         label: bucket.label,
-        sortName: bucket.label,
+        sortName: customDisplayName || bucket.label,
         direction: bucket.direction,
         indexedItems: bucket.entries,
         totalValue,
@@ -609,6 +619,9 @@
       footerParts.push('Toca para desplegar');
     }
 
+    const override = state.groupOverrides?.[group.groupKey] || {};
+    const displayLabel = override.name || group.label;
+
     const trigger = document.createElement('button');
     trigger.type = 'button';
     trigger.className = 'folder-trigger';
@@ -618,7 +631,7 @@
         <div class="row-left">
           <div class="row-icon-slot"></div>
           <div class="row-info">
-            <span class="row-name">${utils.escapeHtml(group.label)}</span>
+            <span class="row-name">${utils.escapeHtml(displayLabel)}</span>
             <div class="folder-count-row">
               <span>${group.indexedItems.length} ${countNoun}</span>
             </div>
@@ -642,11 +655,66 @@
     const groupItemsRaw = group.indexedItems.map((e) => e.item);
     const groupIconEl = logos.renderGroupIconElement(group.label, groupItemsRaw, catMeta, iconClass, {
       customTags: state.customTags?.[catKey] || [],
-      autoLogos: state.settings.autoLogos !== false
+      autoLogos: state.settings.autoLogos !== false,
+      logoOverride: override.logoQuery || ''
     });
     trigger.querySelector('.row-icon-slot').replaceWith(groupIconEl);
 
+    const openCustomizeThisFolder = () => {
+      openFolderCustomizeModal({
+        groupKey: group.groupKey,
+        defaultLabel: group.label,
+        catKey,
+        catMeta,
+        iconClass,
+        items: groupItemsRaw
+      });
+    };
+
+    // Disparador 1: Mantener pulsado 1 segundo sobre la carpeta (cancela si hay scroll)
+    let pressTimer = null;
+    let longPressFired = false;
+    let startX = 0;
+    let startY = 0;
+
+    const cancelLongPress = () => {
+      if (pressTimer) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      }
+    };
+
+    trigger.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      longPressFired = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      cancelLongPress();
+      pressTimer = setTimeout(() => {
+        pressTimer = null;
+        longPressFired = true;
+        if (navigator.vibrate) navigator.vibrate(15);
+        openCustomizeThisFolder();
+      }, 1000);
+    });
+
+    trigger.addEventListener('pointermove', (e) => {
+      if (!pressTimer) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+        cancelLongPress();
+      }
+    });
+
+    trigger.addEventListener('pointerup', cancelLongPress);
+    trigger.addEventListener('pointercancel', cancelLongPress);
+    trigger.addEventListener('pointerleave', cancelLongPress);
+    trigger.addEventListener('contextmenu', (e) => e.preventDefault());
+
     trigger.addEventListener('click', () => {
+      if (longPressFired) {
+        longPressFired = false;
+        return;
+      }
       const nowOpen = !card.classList.contains('is-open');
       card.classList.toggle('is-open', nowOpen);
       trigger.setAttribute('aria-expanded', String(nowOpen));
@@ -671,6 +739,25 @@
     childEntries.forEach(({ item }) => {
       body.appendChild(createItemCardElement(item, catKey, catMeta, summary, discreet));
     });
+
+    // Disparador 2 (desacoplado): botón discreto al final del desplegable
+    if (SHOW_FOLDER_EDIT_BUTTON) {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'folder-edit-btn';
+      editBtn.innerHTML = `
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 20h9"></path>
+          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+        </svg>
+        <span>Personalizar carpeta</span>
+      `;
+      editBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openCustomizeThisFolder();
+      });
+      body.appendChild(editBtn);
+    }
 
     card.appendChild(trigger);
     card.appendChild(body);
@@ -1320,6 +1407,80 @@
   }
 
   // =========================================================================
+  // Modal: Personalizar Carpeta (Nombre visible + Logo opcional)
+  // =========================================================================
+  function updateFolderModalLogoPreview(immediate = false) {
+    const slot = $('folder-logo-preview');
+    if (!slot || !activeFolderEdit) return;
+
+    const renderNow = () => {
+      if (!activeFolderEdit) return;
+      const logoOverride = $('folder-input-logo').value.trim();
+      const el = logos.renderGroupIconElement(
+        activeFolderEdit.defaultLabel,
+        activeFolderEdit.items,
+        activeFolderEdit.catMeta,
+        activeFolderEdit.iconClass,
+        {
+          customTags: state.customTags?.[activeFolderEdit.catKey] || [],
+          autoLogos: state.settings.autoLogos !== false,
+          logoOverride
+        }
+      );
+      slot.innerHTML = '';
+      slot.appendChild(el);
+    };
+
+    clearTimeout(folderLogoPreviewTimer);
+    if (immediate) renderNow();
+    else folderLogoPreviewTimer = setTimeout(renderNow, 220);
+  }
+
+  function openFolderCustomizeModal(ctx) {
+    activeFolderEdit = ctx;
+    const override = state.groupOverrides?.[ctx.groupKey] || {};
+    $('folder-modal-helper').textContent = `Etiqueta original: "${ctx.defaultLabel}". Puedes cambiar el nombre visible sin perder el logo automático.`;
+    $('folder-input-name').value = override.name || '';
+    $('folder-input-name').placeholder = ctx.defaultLabel;
+    $('folder-input-logo').value = override.logoQuery || '';
+    $('folder-reset-wrap').classList.toggle('hidden', !override.name && !override.logoQuery);
+    updateFolderModalLogoPreview(true);
+    openModal('modal-folder');
+  }
+
+  function submitFolderCustomizeForm() {
+    if (!activeFolderEdit) return;
+    const name = $('folder-input-name').value.trim().slice(0, 40);
+    const logoQuery = $('folder-input-logo').value.trim().slice(0, 40);
+
+    if (!state.groupOverrides) state.groupOverrides = {};
+    if (name || logoQuery) {
+      const next = {};
+      if (name) next.name = name;
+      if (logoQuery) next.logoQuery = logoQuery;
+      state.groupOverrides[activeFolderEdit.groupKey] = next;
+    } else {
+      delete state.groupOverrides[activeFolderEdit.groupKey];
+    }
+
+    persistState();
+    closeModal('modal-folder');
+    refreshCategoryLists();
+    showToast('Carpeta actualizada.', 'success');
+  }
+
+  function resetFolderCustomize() {
+    if (!activeFolderEdit) return;
+    if (state.groupOverrides) {
+      delete state.groupOverrides[activeFolderEdit.groupKey];
+    }
+    persistState();
+    closeModal('modal-folder');
+    refreshCategoryLists();
+    showToast('Carpeta restablecida a valores automáticos.', 'info');
+  }
+
+  // =========================================================================
   // Modal: Objetivo de Patrimonio
   // =========================================================================
   function openGoalModal() {
@@ -1941,6 +2102,15 @@
       submitItemForm();
     });
     $('btn-delete-item').addEventListener('click', requestDeleteCurrentItem);
+
+    // Modal Personalizar Carpeta
+    $('folder-input-logo').addEventListener('input', () => updateFolderModalLogoPreview(false));
+    $('btn-save-folder').addEventListener('click', submitFolderCustomizeForm);
+    $('form-folder').addEventListener('submit', (e) => {
+      e.preventDefault();
+      submitFolderCustomizeForm();
+    });
+    $('btn-reset-folder').addEventListener('click', resetFolderCustomize);
 
     // Modal Objetivo
     $('btn-save-goal').addEventListener('click', submitGoalForm);
