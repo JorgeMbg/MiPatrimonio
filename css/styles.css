@@ -829,28 +829,27 @@ button, input, select, textarea {
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .fintech-row {
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  border: none;
-  background: transparent;
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
   text-align: left;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   padding: 14px 14px;
-  border-bottom: 1px solid var(--border-subtle);
   cursor: pointer;
-  transition: background-color 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .fintech-row.has-footer {
@@ -868,13 +867,6 @@ button, input, select, textarea {
   gap: 10px;
 }
 
-.row-name-wrap {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
 .row-footer {
   width: 100%;
   min-width: 0;
@@ -882,7 +874,7 @@ button, input, select, textarea {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 7px;
+  padding-top: 8px;
   border-top: 1px solid var(--border-subtle);
   font-size: 12px;
   color: var(--text-secondary);
@@ -900,12 +892,9 @@ button, input, select, textarea {
   color: var(--text-primary);
 }
 
-.fintech-row:last-child {
-  border-bottom: none;
-}
-
 .fintech-row:hover {
   background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
 }
 
 .row-left {
@@ -990,17 +979,17 @@ button, input, select, textarea {
   min-width: 0;
 }
 
-.ticker-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: var(--accent-primary-soft);
+.ticker-inline {
   color: var(--accent-primary);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.2px;
-  line-height: 1.4;
+  flex-shrink: 0;
+}
+
+.sub-sep {
+  color: var(--text-muted);
+  font-size: 12px;
   flex-shrink: 0;
 }
 

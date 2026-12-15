@@ -439,8 +439,8 @@
           badgeHtml = `<span class="roi-chip tabular ${cls}">${utils.formatSignedCurrency(diff, discreet)} (${utils.formatSignedPercent(pct)})</span>`;
         }
 
-        const tickerPill = item.ticker
-          ? `<span class="ticker-pill tabular">$${utils.escapeHtml(item.ticker)}</span>`
+        const tickerInline = item.ticker
+          ? `<span class="ticker-inline tabular">$${utils.escapeHtml(item.ticker)}</span><span class="sub-sep" aria-hidden="true">·</span>`
           : '';
         const noteIndicator = item.notes
           ? `<span class="note-indicator" title="${utils.escapeHtml(item.notes)}" aria-label="Tiene nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></span>`
@@ -472,11 +472,9 @@
               <div class="row-left">
                 <div class="row-icon-slot"></div>
                 <div class="row-info">
-                  <div class="row-name-wrap">
-                    <span class="row-name">${utils.escapeHtml(item.name)}</span>
-                    ${tickerPill}
-                  </div>
+                  <span class="row-name">${utils.escapeHtml(item.name)}</span>
                   <div class="row-sub-wrap">
+                    ${tickerInline}
                     <span class="row-sub">${utils.escapeHtml(tagOnly)}</span>
                   </div>
                 </div>
@@ -496,11 +494,9 @@
             <div class="row-left">
               <div class="row-icon-slot"></div>
               <div class="row-info">
-                <div class="row-name-wrap">
-                  <span class="row-name">${utils.escapeHtml(item.name)}</span>
-                  ${tickerPill}
-                </div>
+                <span class="row-name">${utils.escapeHtml(item.name)}</span>
                 <div class="row-sub-wrap">
+                  ${tickerInline}
                   <span class="row-sub">${utils.escapeHtml(utils.getItemSubtitle(item, discreet, state.customTags?.[catKey] || []))}</span>
                   ${noteIndicator}
                 </div>
@@ -1188,8 +1184,8 @@
             dirBadge = '<span class="roi-chip is-negative">A pagar</span>';
           }
         }
-        const tickerPill = it.ticker
-          ? `<span class="ticker-pill tabular">$${utils.escapeHtml(it.ticker)}</span>`
+        const tickerInline = it.ticker
+          ? `<span class="ticker-inline tabular">$${utils.escapeHtml(it.ticker)}</span><span class="sub-sep" aria-hidden="true">·</span>`
           : '';
         const row = document.createElement('div');
         row.className = 'fintech-row';
@@ -1198,11 +1194,11 @@
           <div class="row-left">
             <div class="row-icon-slot"></div>
             <div class="row-info">
-              <div class="row-name-wrap">
-                <span class="row-name">${utils.escapeHtml(it.name)}</span>
-                ${tickerPill}
+              <span class="row-name">${utils.escapeHtml(it.name)}</span>
+              <div class="row-sub-wrap">
+                ${tickerInline}
+                <span class="row-sub">${utils.escapeHtml(utils.getItemSubtitle(it, discreet, state.customTags?.[catKey] || []))}</span>
               </div>
-              <span class="row-sub">${utils.escapeHtml(utils.getItemSubtitle(it, discreet, state.customTags?.[catKey] || []))}</span>
             </div>
           </div>
           <div class="row-right">

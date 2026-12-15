@@ -306,12 +306,21 @@
       };
     }
 
-    // Monograma limpio del ticker como respaldo si no hubo marca en catálogo
+    // Si tiene Ticker pero no está en el catálogo curado, usar directamente el monograma limpio del ticker
+    // (evita que Google Favicons devuelva un globo terráqueo genérico para empresas menos conocidas)
     const tickerFallbackBadge = (!useCustomTag && cleanTicker)
       ? { label: cleanTicker.split('.')[0].slice(0, 5), bg: '#1e293b', fg: '#e2e8f0' }
       : null;
 
-    // Capa 2: Deducción inteligente de dominio / cripto para marcas nuevas
+    if (tickerFallbackBadge) {
+      return {
+        source: 'ticker',
+        imgUrl: null,
+        fallbackBadge: tickerFallbackBadge
+      };
+    }
+
+    // Capa 2: Deducción inteligente de dominio / cripto para marcas nuevas sin ticker
     if (autoLogos && navigator.onLine) {
       const guessedUrl = inferSmartUrl(sourceText, {
         category,
@@ -322,16 +331,16 @@
         return {
           source: useCustomTag ? 'tag' : 'name',
           imgUrl: guessedUrl,
-          fallbackBadge: tickerFallbackBadge
+          fallbackBadge: null
         };
       }
     }
 
-    // Capa 3: Monograma de Ticker (si existe) o icono limpio de categoría
+    // Capa 3: Icono limpio de categoría
     return {
-      source: tickerFallbackBadge ? 'ticker' : 'category',
+      source: 'category',
       imgUrl: null,
-      fallbackBadge: tickerFallbackBadge
+      fallbackBadge: null
     };
   }
 
