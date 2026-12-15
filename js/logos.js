@@ -364,9 +364,8 @@
     }
   }
 
-  function renderIconElement(item, catMeta, iconClass, options = {}) {
+  function renderSpecElement(spec, catMeta, iconClass) {
     const el = document.createElement('div');
-    const spec = resolveLogoSpec(item, options);
 
     const mountImage = () => {
       const img = document.createElement('img');
@@ -412,9 +411,64 @@
     return el;
   }
 
+  function renderIconElement(item, catMeta, iconClass, options = {}) {
+    const spec = resolveLogoSpec(item, options);
+    return renderSpecElement(spec, catMeta, iconClass);
+  }
+
+  function resolveGroupLogoSpec(tagLabel, items, category, options = {}) {
+    const { autoLogos = true } = options;
+
+    // 1. Si el nombre del tag corresponde directamente a una marca (ej. CS2, ETF TradeRepublic)
+    const tagBrand = findCatalogBrand(tagLabel || '');
+    if (tagBrand) {
+      let imgUrl = null;
+      if (autoLogos && navigator.onLine) {
+        imgUrl = tagBrand.cryptoSymbol ? buildCryptoIconUrl(tagBrand.cryptoSymbol) : buildFaviconUrl(tagBrand.domain);
+      }
+      return {
+        source: 'group-tag',
+        imgUrl,
+        fallbackBadge: {
+          label: tagBrand.label,
+          bg: tagBrand.bg,
+          fg: tagBrand.fg
+        }
+      };
+    }
+
+    // 2. Si todos los elementos del grupo resuelven al mismo logo/marca (ej. varias cuentas del mismo banco)
+    if (Array.isArray(items) && items.length > 0) {
+      const specs = items.map((it) => resolveLogoSpec(it, options));
+      const signatures = specs.map((s) => {
+        if (s.imgUrl) return `img:${s.imgUrl}`;
+        if (s.fallbackBadge) return `badge:${s.fallbackBadge.label}:${s.fallbackBadge.bg}`;
+        return 'none';
+      });
+      const firstSig = signatures[0];
+      if (firstSig !== 'none' && signatures.every((sig) => sig === firstSig)) {
+        return specs[0];
+      }
+    }
+
+    // 3. Marcas/bancos distintos -> icono genérico limpio de la categoría
+    return {
+      source: 'category',
+      imgUrl: null,
+      fallbackBadge: null
+    };
+  }
+
+  function renderGroupIconElement(tagLabel, items, catMeta, iconClass, options = {}) {
+    const spec = resolveGroupLogoSpec(tagLabel, items, catMeta?.key || 'otros', options);
+    return renderSpecElement(spec, catMeta, iconClass);
+  }
+
   MP.logos = {
     BRAND_CATALOG,
     resolveLogoSpec,
-    renderIconElement
+    resolveGroupLogoSpec,
+    renderIconElement,
+    renderGroupIconElement
   };
 })();

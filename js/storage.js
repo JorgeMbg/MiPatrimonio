@@ -14,6 +14,29 @@
     };
   }
 
+  const VALID_SORTS = new Set(['value-desc', 'value-asc', 'name-asc', 'date-desc', 'created-asc', 'roi-desc']);
+
+  function createDefaultCategorySorts() {
+    return {
+      cuentas: 'value-desc',
+      inversiones: 'value-desc',
+      otros: 'value-desc',
+      vivienda: 'value-desc',
+      pasivos: 'value-desc'
+    };
+  }
+
+  function normalizeCategorySorts(raw) {
+    const out = createDefaultCategorySorts();
+    if (!raw || typeof raw !== 'object') return out;
+    Object.keys(out).forEach((cat) => {
+      if (VALID_SORTS.has(raw[cat])) {
+        out[cat] = raw[cat];
+      }
+    });
+    return out;
+  }
+
   function createDefaultState() {
     return {
       version: '2.0',
@@ -27,7 +50,8 @@
       settings: {
         theme: 'dark',
         discreetMode: false,
-        autoLogos: true
+        autoLogos: true,
+        categorySorts: createDefaultCategorySorts()
       }
     };
   }
@@ -92,6 +116,13 @@
     const cleanNotes = typeof raw?.notes === 'string' ? raw.notes.trim().slice(0, 300) : '';
     if (cleanNotes) {
       item.notes = cleanNotes;
+    }
+
+    item.groupByTag = raw?.groupByTag !== false;
+
+    const createdAtNum = Number(raw?.createdAt);
+    if (Number.isFinite(createdAtNum) && createdAtNum > 0) {
+      item.createdAt = createdAtNum;
     }
 
     if (category === 'pasivos') {
@@ -275,6 +306,7 @@
           state.settings.theme = parsed.settings.theme === 'light' ? 'light' : 'dark';
           state.settings.discreetMode = Boolean(parsed.settings.discreetMode);
           state.settings.autoLogos = parsed.settings.autoLogos !== false;
+          state.settings.categorySorts = normalizeCategorySorts(parsed.settings.categorySorts);
         }
         return { state, migratedFromV1: false };
       } catch {
@@ -421,6 +453,8 @@
   MP.storage = {
     isPortfolioCategory,
     createDefaultState,
+    createDefaultCategorySorts,
+    normalizeCategorySorts,
     createEmptyCustomTags,
     normalizeCustomTags,
     normalizeItem,

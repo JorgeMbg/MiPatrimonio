@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" href="./icono.png">
   <link rel="icon" type="image/png" href="./icono.png">
 
-  <link rel="stylesheet" href="./css/styles.css?v=23">
+  <link rel="stylesheet" href="./css/styles.css?v=24">
   <script>
     (function () {
       try {
@@ -164,12 +164,6 @@
               <button type="button" class="filter-chip" data-filter="vivienda">Vivienda</button>
               <button type="button" class="filter-chip" data-filter="pasivos">Deudas</button>
             </div>
-            <select class="sort-select" id="sort-select" aria-label="Ordenar elementos">
-              <option value="value-desc">Mayor valor</option>
-              <option value="value-asc">Menor valor</option>
-              <option value="name-asc">Nombre A-Z</option>
-              <option value="date-desc">Más reciente</option>
-            </select>
           </div>
         </div>
 
@@ -184,7 +178,19 @@
         <div class="categories-grid" id="categories-grid">
           <div class="category-block is-hidden" id="block-cuentas">
             <div class="category-header">
-              <h2 class="category-title">Cuentas Bancarias</h2>
+              <div class="category-header-left">
+                <h2 class="category-title">Cuentas Bancarias</h2>
+                <div class="cat-sort-pill">
+                  <span class="cat-sort-label" id="sort-label-cuentas">⇅ Mayor</span>
+                  <select class="cat-sort-select" data-cat-sort="cuentas" aria-label="Ordenar Cuentas Bancarias">
+                    <option value="value-desc">Mayor valor</option>
+                    <option value="value-asc">Menor valor</option>
+                    <option value="name-asc">Nombre A–Z</option>
+                    <option value="date-desc">Más reciente</option>
+                    <option value="created-asc">Orden de creación</option>
+                  </select>
+                </div>
+              </div>
               <span class="category-total tabular" id="total-cuentas">0,00 €</span>
             </div>
             <div class="fintech-list" id="list-cuentas"></div>
@@ -192,7 +198,20 @@
 
           <div class="category-block is-hidden" id="block-inversiones">
             <div class="category-header">
-              <h2 class="category-title">Inversiones y Bolsa</h2>
+              <div class="category-header-left">
+                <h2 class="category-title">Inversiones y Bolsa</h2>
+                <div class="cat-sort-pill">
+                  <span class="cat-sort-label" id="sort-label-inversiones">⇅ Mayor</span>
+                  <select class="cat-sort-select" data-cat-sort="inversiones" aria-label="Ordenar Inversiones y Bolsa">
+                    <option value="value-desc">Mayor valor</option>
+                    <option value="value-asc">Menor valor</option>
+                    <option value="name-asc">Nombre A–Z</option>
+                    <option value="date-desc">Más reciente</option>
+                    <option value="created-asc">Orden de creación</option>
+                    <option value="roi-desc">Mayor rentabilidad %</option>
+                  </select>
+                </div>
+              </div>
               <span class="category-total tabular" id="total-inversiones">0,00 €</span>
             </div>
             <div class="fintech-list" id="list-inversiones"></div>
@@ -200,7 +219,20 @@
 
           <div class="category-block is-hidden" id="block-otros">
             <div class="category-header">
-              <h2 class="category-title">Otros Activos</h2>
+              <div class="category-header-left">
+                <h2 class="category-title">Otros Activos</h2>
+                <div class="cat-sort-pill">
+                  <span class="cat-sort-label" id="sort-label-otros">⇅ Mayor</span>
+                  <select class="cat-sort-select" data-cat-sort="otros" aria-label="Ordenar Otros Activos">
+                    <option value="value-desc">Mayor valor</option>
+                    <option value="value-asc">Menor valor</option>
+                    <option value="name-asc">Nombre A–Z</option>
+                    <option value="date-desc">Más reciente</option>
+                    <option value="created-asc">Orden de creación</option>
+                    <option value="roi-desc">Mayor rentabilidad %</option>
+                  </select>
+                </div>
+              </div>
               <span class="category-total tabular" id="total-otros">0,00 €</span>
             </div>
             <div class="fintech-list" id="list-otros"></div>
@@ -208,7 +240,20 @@
 
           <div class="category-block is-hidden" id="block-vivienda">
             <div class="category-header">
-              <h2 class="category-title">Vivienda</h2>
+              <div class="category-header-left">
+                <h2 class="category-title">Vivienda</h2>
+                <div class="cat-sort-pill">
+                  <span class="cat-sort-label" id="sort-label-vivienda">⇅ Mayor</span>
+                  <select class="cat-sort-select" data-cat-sort="vivienda" aria-label="Ordenar Vivienda">
+                    <option value="value-desc">Mayor valor</option>
+                    <option value="value-asc">Menor valor</option>
+                    <option value="name-asc">Nombre A–Z</option>
+                    <option value="date-desc">Más reciente</option>
+                    <option value="created-asc">Orden de creación</option>
+                    <option value="roi-desc">Mayor rentabilidad %</option>
+                  </select>
+                </div>
+              </div>
               <span class="category-total tabular" id="total-vivienda">0,00 €</span>
             </div>
             <div class="fintech-list" id="list-vivienda"></div>
@@ -216,7 +261,19 @@
 
           <div class="category-block is-hidden" id="block-pasivos">
             <div class="category-header">
-              <h2 class="category-title">Deudas y Préstamos</h2>
+              <div class="category-header-left">
+                <h2 class="category-title">Deudas y Préstamos</h2>
+                <div class="cat-sort-pill">
+                  <span class="cat-sort-label" id="sort-label-pasivos">⇅ Mayor</span>
+                  <select class="cat-sort-select" data-cat-sort="pasivos" aria-label="Ordenar Deudas y Préstamos">
+                    <option value="value-desc">Mayor valor</option>
+                    <option value="value-asc">Menor valor</option>
+                    <option value="name-asc">Nombre A–Z</option>
+                    <option value="date-desc">Más reciente</option>
+                    <option value="created-asc">Orden de creación</option>
+                  </select>
+                </div>
+              </div>
               <span class="category-total tabular" id="total-pasivos">0,00 €</span>
             </div>
             <div class="fintech-list" id="list-pasivos"></div>
@@ -484,6 +541,17 @@
           </label>
         </div>
 
+        <div class="portfolio-toggle-row" id="item-group-tag-field">
+          <div class="portfolio-toggle-text">
+            <span class="portfolio-toggle-title">Agrupar con su etiqueta</span>
+            <span class="portfolio-toggle-desc">Si hay varios con el mismo tag, se juntan en una carpeta</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="item-group-by-tag" checked>
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+
         <div class="inv-metrics-card hidden" id="item-inv-metrics" aria-live="polite">
           <div class="inv-metric-cell">
             <span class="inv-metric-label">Peso en Cartera</span>
@@ -676,11 +744,11 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=23"></script>
-  <script defer src="./js/logos.js?v=23"></script>
-  <script defer src="./js/storage.js?v=23"></script>
-  <script defer src="./js/auth.js?v=23"></script>
-  <script defer src="./js/charts.js?v=23"></script>
-  <script defer src="./js/app.js?v=23"></script>
+  <script defer src="./js/utils.js?v=24"></script>
+  <script defer src="./js/logos.js?v=24"></script>
+  <script defer src="./js/storage.js?v=24"></script>
+  <script defer src="./js/auth.js?v=24"></script>
+  <script defer src="./js/charts.js?v=24"></script>
+  <script defer src="./js/app.js?v=24"></script>
 </body>
 </html>

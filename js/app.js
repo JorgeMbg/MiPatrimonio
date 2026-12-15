@@ -6,7 +6,18 @@
   let activeView = 'resumen';
   let activeFilter = 'all';
   let searchQuery = '';
-  let sortBy = 'value-desc';
+
+  // Carpetas desplegadas en la sesión actual (claves: "catKey::groupKey")
+  const expandedGroups = new Set();
+
+  const SORT_SHORT_LABELS = {
+    'value-desc': '⇅ Mayor',
+    'value-asc': '⇅ Menor',
+    'name-asc': '⇅ A–Z',
+    'date-desc': '⇅ Reciente',
+    'created-asc': '⇅ Creación',
+    'roi-desc': '⇅ Rentab.'
+  };
 
   // Estado del modal de confirmación reutilizable
   let confirmCallback = null;
@@ -317,13 +328,353 @@
     renderCategoryLists(summary, discreet);
   }
 
-  function sortItems(items) {
-    const arr = [...items];
-    if (sortBy === 'value-desc') arr.sort((a, b) => b.value - a.value);
-    else if (sortBy === 'value-asc') arr.sort((a, b) => a.value - b.value);
-    else if (sortBy === 'name-asc') arr.sort((a, b) => a.name.localeCompare(b.name, 'es'));
-    else if (sortBy === 'date-desc') arr.sort((a, b) => String(b.date).localeCompare(String(a.date)));
-    return arr;
+  function getCategorySort(catKey) {
+    if (!state.settings.categorySorts) {
+      state.settings.categorySorts = storage.createDefaultCategorySorts();
+    }
+    return state.settings.categorySorts[catKey] || 'value-desc';
+  }
+
+  function syncCategorySortControls() {
+    document.querySelectorAll('[data-cat-sort]').forEach((sel) => {
+      const catKey = sel.dataset.catSort;
+      const mode = getCategorySort(catKey);
+      sel.value = mode;
+      const labelEl = $(`sort-label-${catKey}`);
+      if (labelEl) {
+        labelEl.textContent = SORT_SHORT_LABELS[mode] || '⇅ Mayor';
+      }
+    });
+  }
+
+  function getItemRoiPct(item) {
+    if (item.category === 'pasivos' || !(item.originalCost > 0)) return null;
+    return ((item.value - item.originalCost) / item.originalCost) * 100;
+  }
+
+  function compareEntries(a, b, mode) {
+    if (mode === 'value-desc') return b.totalValue - a.totalValue;
+    if (mode === 'value-asc') return a.totalValue - b.totalValue;
+    if (mode === 'name-asc') return a.sortName.localeCompare(b.sortName, 'es');
+    if (mode === 'date-desc') return String(b.latestDate || '').localeCompare(String(a.latestDate || ''));
+    if (mode === 'created-asc') return a.createdOrder - b.createdOrder;
+    if (mode === 'roi-desc') {
+      const aHas = a.roiPct !== null;
+      const bHas = b.roiPct !== null;
+      if (aHas && bHas) return b.roiPct - a.roiPct;
+      if (aHas) return -1;
+      if (bHas) return 1;
+      return b.totalValue - a.totalValue;
+    }
+    return b.totalValue - a.totalValue;
+  }
+
+  function buildCategoryEntries(indexedItems, catKey, customTags) {
+    const buckets = new Map();
+    const singles = [];
+
+    indexedItems.forEach(({ item, origIndex }) => {
+      const tagLabel = utils.getItemTagLabel(item, customTags);
+      const canGroup = item.groupByTag !== false && Boolean(tagLabel);
+      if (!canGroup) {
+        singles.push({ item, origIndex, tagLabel });
+        return;
+      }
+
+      const normTag = utils.normalizeText(tagLabel).trim();
+      const dirSuffix = catKey === 'pasivos' ? `::${item.direction === 'cobrar' ? 'cobrar' : 'pagar'}` : '';
+      const key = `${normTag}${dirSuffix}`;
+      if (!buckets.has(key)) {
+        buckets.set(key, { key, label: tagLabel, direction: item.direction === 'cobrar' ? 'cobrar' : 'pagar', entries: [] });
+      }
+      buckets.get(key).entries.push({ item, origIndex, tagLabel });
+    });
+
+    const result = [];
+
+    const makeItemEntry = ({ item, origIndex }) => ({
+      type: 'item',
+      item,
+      sortName: item.name,
+      totalValue: Number(item.value) || 0,
+      latestDate: item.date || '',
+      createdOrder: item.createdAt || (origIndex + 1),
+      roiPct: getItemRoiPct(item)
+    });
+
+    singles.forEach((s) => result.push(makeItemEntry(s)));
+
+    buckets.forEach((bucket) => {
+      if (bucket.entries.length < 2) {
+        result.push(makeItemEntry(bucket.entries[0]));
+        return;
+      }
+
+      const isPortfolioCat = storage.isPortfolioCategory(catKey);
+      let totalValue = 0;
+      let totalWeightedValue = 0;
+      let totalCost = 0;
+      let totalValWithCost = 0;
+      let latestDate = '';
+      let minCreatedOrder = Infinity;
+      let hasAnyNotes = false;
+
+      bucket.entries.forEach(({ item, origIndex }) => {
+        const val = Number(item.value) || 0;
+        totalValue += val;
+        if (isPortfolioCat && item.includeInPortfolio !== false) {
+          totalWeightedValue += val;
+        }
+        if (catKey !== 'pasivos' && item.originalCost > 0) {
+          totalCost += item.originalCost;
+          totalValWithCost += val;
+        }
+        if (item.date && String(item.date) > latestDate) {
+          latestDate = String(item.date);
+        }
+        const ord = item.createdAt || (origIndex + 1);
+        if (ord < minCreatedOrder) minCreatedOrder = ord;
+        if (item.notes) hasAnyNotes = true;
+      });
+
+      const roiPct = totalCost > 0 ? ((totalValWithCost - totalCost) / totalCost) * 100 : null;
+
+      result.push({
+        type: 'group',
+        groupKey: `${catKey}::${bucket.key}`,
+        label: bucket.label,
+        sortName: bucket.label,
+        direction: bucket.direction,
+        indexedItems: bucket.entries,
+        totalValue,
+        totalWeightedValue,
+        totalCost,
+        totalValWithCost,
+        roiPct,
+        latestDate,
+        createdOrder: minCreatedOrder,
+        hasAnyNotes
+      });
+    });
+
+    return result;
+  }
+
+  function createItemCardElement(item, catKey, catMeta, summary, discreet) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'fintech-row';
+    row.addEventListener('click', () => openItemModal(item.id));
+
+    let badgeHtml = '';
+    let valueClass = '';
+    let valueStr = utils.formatCurrency(item.value, discreet);
+    let iconClass = catKey;
+
+    if (catKey === 'pasivos') {
+      const isReceivable = item.direction === 'cobrar';
+      if (isReceivable) {
+        iconClass = 'pasivos-cobrar';
+        valueClass = 'is-positive';
+        valueStr = `+${utils.formatCurrency(item.value, discreet)}`;
+        badgeHtml = `<span class="roi-chip is-positive">A cobrar</span>`;
+      } else {
+        valueClass = 'is-liability';
+        valueStr = `-${utils.formatCurrency(item.value, discreet)}`;
+        badgeHtml = `<span class="roi-chip is-negative">A pagar</span>`;
+      }
+    } else if (item.originalCost > 0) {
+      const diff = item.value - item.originalCost;
+      const pct = (diff / item.originalCost) * 100;
+      const cls = diff >= 0 ? 'is-positive' : 'is-negative';
+      badgeHtml = `<span class="roi-chip tabular ${cls}">${utils.formatSignedCurrency(diff, discreet)} (${utils.formatSignedPercent(pct)})</span>`;
+    }
+
+    const tickerInline = item.ticker
+      ? `<span class="ticker-inline tabular">$${utils.escapeHtml(item.ticker)}</span><span class="sub-sep" aria-hidden="true">·</span>`
+      : '';
+    const noteIndicator = item.notes
+      ? `<span class="note-indicator" title="${utils.escapeHtml(item.notes)}" aria-label="Tiene nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></span>`
+      : '';
+
+    const isPortfolioCat = storage.isPortfolioCategory(catKey);
+    const isWeighted = isPortfolioCat && item.includeInPortfolio !== false && summary.portfolioTotal > 0 && item.value > 0;
+    const hasShares = catKey === 'inversiones' && item.shares > 0 && item.unitPrice > 0;
+    const useFooter = isWeighted || hasShares;
+
+    if (useFooter) {
+      row.classList.add('has-footer');
+      const tagOnly = utils.getItemTagLabel(item, state.customTags?.[catKey] || []);
+      const footerParts = [];
+      if (isWeighted) {
+        const pctStr = utils.formatPercent((item.value / summary.portfolioTotal) * 100);
+        footerParts.push(`<strong class="row-footer-weight">${utils.escapeHtml(pctStr)} cartera</strong>`);
+      }
+      if (hasShares) {
+        const sharesDisplay = discreet ? '**' : Number(item.shares);
+        footerParts.push(utils.escapeHtml(`${sharesDisplay} ud × ${utils.formatUnitPrice(item.unitPrice, discreet)}`));
+      }
+      if (item.date) {
+        footerParts.push(utils.escapeHtml(utils.formatDateES(item.date)));
+      }
+
+      row.innerHTML = `
+        <div class="row-main">
+          <div class="row-left">
+            <div class="row-icon-slot"></div>
+            <div class="row-info">
+              <span class="row-name">${utils.escapeHtml(item.name)}</span>
+              <div class="row-sub-wrap">
+                ${tickerInline}
+                <span class="row-sub">${utils.escapeHtml(tagOnly)}</span>
+              </div>
+            </div>
+          </div>
+          <div class="row-right">
+            <span class="row-value tabular ${valueClass}">${valueStr}</span>
+            ${badgeHtml}
+          </div>
+        </div>
+        <div class="row-footer tabular">
+          <span class="row-footer-text">${footerParts.join(' · ')}</span>
+          ${noteIndicator}
+        </div>
+      `;
+    } else {
+      row.innerHTML = `
+        <div class="row-left">
+          <div class="row-icon-slot"></div>
+          <div class="row-info">
+            <span class="row-name">${utils.escapeHtml(item.name)}</span>
+            <div class="row-sub-wrap">
+              ${tickerInline}
+              <span class="row-sub">${utils.escapeHtml(utils.getItemSubtitle(item, discreet, state.customTags?.[catKey] || []))}</span>
+              ${noteIndicator}
+            </div>
+          </div>
+        </div>
+        <div class="row-right">
+          <span class="row-value tabular ${valueClass}">${valueStr}</span>
+          ${badgeHtml}
+        </div>
+      `;
+    }
+
+    const iconEl = logos.renderIconElement(item, catMeta, iconClass, {
+      customTags: state.customTags?.[catKey] || [],
+      autoLogos: state.settings.autoLogos !== false
+    });
+    row.querySelector('.row-icon-slot').replaceWith(iconEl);
+    return row;
+  }
+
+  function createFolderCardElement(group, catKey, catMeta, summary, discreet, sortMode, forceOpen) {
+    const isOpen = forceOpen || expandedGroups.has(group.groupKey);
+    const card = document.createElement('div');
+    card.className = `folder-card${isOpen ? ' is-open' : ''}`;
+
+    let badgeHtml = '';
+    let valueClass = '';
+    let valueStr = utils.formatCurrency(group.totalValue, discreet);
+    let iconClass = catKey;
+
+    if (catKey === 'pasivos') {
+      if (group.direction === 'cobrar') {
+        iconClass = 'pasivos-cobrar';
+        valueClass = 'is-positive';
+        valueStr = `+${utils.formatCurrency(group.totalValue, discreet)}`;
+        badgeHtml = `<span class="roi-chip is-positive">A cobrar</span>`;
+      } else {
+        valueClass = 'is-liability';
+        valueStr = `-${utils.formatCurrency(group.totalValue, discreet)}`;
+        badgeHtml = `<span class="roi-chip is-negative">A pagar</span>`;
+      }
+    } else if (group.totalCost > 0) {
+      const diff = group.totalValWithCost - group.totalCost;
+      const pct = (diff / group.totalCost) * 100;
+      const cls = diff >= 0 ? 'is-positive' : 'is-negative';
+      badgeHtml = `<span class="roi-chip tabular ${cls}">${utils.formatSignedCurrency(diff, discreet)} (${utils.formatSignedPercent(pct)})</span>`;
+    }
+
+    const countNoun = catKey === 'cuentas' ? 'cuentas' : (catKey === 'pasivos' ? 'operaciones' : 'activos');
+    const footerParts = [];
+    if (group.totalWeightedValue > 0 && summary.portfolioTotal > 0) {
+      const pctStr = utils.formatPercent((group.totalWeightedValue / summary.portfolioTotal) * 100);
+      footerParts.push(`<strong class="row-footer-weight">${utils.escapeHtml(pctStr)} cartera</strong>`);
+    }
+    if (group.latestDate) {
+      footerParts.push(utils.escapeHtml(utils.formatDateES(group.latestDate)));
+    }
+    if (footerParts.length === 0) {
+      footerParts.push('Toca para desplegar');
+    }
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'folder-trigger';
+    trigger.setAttribute('aria-expanded', String(isOpen));
+    trigger.innerHTML = `
+      <div class="row-main">
+        <div class="row-left">
+          <div class="row-icon-slot"></div>
+          <div class="row-info">
+            <span class="row-name">${utils.escapeHtml(group.label)}</span>
+            <div class="folder-count-row">
+              <span>${group.indexedItems.length} ${countNoun}</span>
+            </div>
+          </div>
+        </div>
+        <div class="row-right">
+          <span class="row-value tabular ${valueClass}">${valueStr}</span>
+          ${badgeHtml}
+        </div>
+      </div>
+      <div class="folder-footer tabular">
+        <span class="row-footer-text">${footerParts.join(' · ')}</span>
+        <span class="folder-chevron" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </span>
+      </div>
+    `;
+
+    const groupItemsRaw = group.indexedItems.map((e) => e.item);
+    const groupIconEl = logos.renderGroupIconElement(group.label, groupItemsRaw, catMeta, iconClass, {
+      customTags: state.customTags?.[catKey] || [],
+      autoLogos: state.settings.autoLogos !== false
+    });
+    trigger.querySelector('.row-icon-slot').replaceWith(groupIconEl);
+
+    trigger.addEventListener('click', () => {
+      const nowOpen = !card.classList.contains('is-open');
+      card.classList.toggle('is-open', nowOpen);
+      trigger.setAttribute('aria-expanded', String(nowOpen));
+      if (nowOpen) expandedGroups.add(group.groupKey);
+      else expandedGroups.delete(group.groupKey);
+    });
+
+    const body = document.createElement('div');
+    body.className = 'folder-body';
+
+    const childEntries = group.indexedItems
+      .map(({ item, origIndex }) => ({
+        item,
+        sortName: item.name,
+        totalValue: Number(item.value) || 0,
+        latestDate: item.date || '',
+        createdOrder: item.createdAt || (origIndex + 1),
+        roiPct: getItemRoiPct(item)
+      }))
+      .sort((a, b) => compareEntries(a, b, sortMode));
+
+    childEntries.forEach(({ item }) => {
+      body.appendChild(createItemCardElement(item, catKey, catMeta, summary, discreet));
+    });
+
+    card.appendChild(trigger);
+    card.appendChild(body);
+    return card;
   }
 
   function refreshCategoryLists() {
@@ -335,6 +686,8 @@
     const query = utils.normalizeText(searchQuery).trim();
     const catKeys = ['cuentas', 'inversiones', 'otros', 'vivienda', 'pasivos'];
     const totalItemsCount = state.items.length;
+
+    syncCategorySortControls();
 
     // Mostrar/ocultar barra de búsqueda y chips según si existen elementos
     const toolbar = $('toolbar-section');
@@ -360,25 +713,28 @@
       const listEl = $(`list-${catKey}`);
       const totalEl = $(`total-${catKey}`);
       const catMeta = utils.CATEGORIES[catKey];
+      const sortMode = getCategorySort(catKey);
 
-      const rawList = state.items.filter((i) => i.category === catKey);
+      const rawIndexed = [];
+      state.items.forEach((item, origIndex) => {
+        if (item.category === catKey) rawIndexed.push({ item, origIndex });
+      });
+
       const customTagsForCat = state.customTags?.[catKey] || [];
-      const filtered = sortItems(
-        query
-          ? rawList.filter((i) => {
-              const normName = utils.normalizeText(i.name);
-              const normTicker = i.ticker ? utils.normalizeText(`$${i.ticker}`) : '';
-              const normTag = utils.normalizeText(utils.getItemTagLabel(i, customTagsForCat));
-              const normNotes = i.notes ? utils.normalizeText(i.notes) : '';
-              return (
-                normName.includes(query) ||
-                normTicker.includes(query) ||
-                normTag.includes(query) ||
-                normNotes.includes(query)
-              );
-            })
-          : rawList
-      );
+      const filteredIndexed = query
+        ? rawIndexed.filter(({ item }) => {
+            const normName = utils.normalizeText(item.name);
+            const normTicker = item.ticker ? utils.normalizeText(`$${item.ticker}`) : '';
+            const normTag = utils.normalizeText(utils.getItemTagLabel(item, customTagsForCat));
+            const normNotes = item.notes ? utils.normalizeText(item.notes) : '';
+            return (
+              normName.includes(query) ||
+              normTicker.includes(query) ||
+              normTag.includes(query) ||
+              normNotes.includes(query)
+            );
+          })
+        : rawIndexed;
 
       // Total de la cabecera de sección
       totalEl.classList.remove('is-liability', 'is-positive');
@@ -399,7 +755,7 @@
 
       // Ocultar siempre cualquier apartado vacío (o sin coincidencias al filtrar/buscar)
       const matchesFilter = activeFilter === 'all' || activeFilter === catKey;
-      const shouldShow = rawList.length > 0 && matchesFilter && filtered.length > 0;
+      const shouldShow = rawIndexed.length > 0 && matchesFilter && filteredIndexed.length > 0;
       block.classList.toggle('is-hidden', !shouldShow);
 
       if (!shouldShow) {
@@ -409,111 +765,17 @@
 
       visibleBlocksCount += 1;
       listEl.innerHTML = '';
-      filtered.forEach((item) => {
-        const row = document.createElement('button');
-        row.type = 'button';
-        row.className = 'fintech-row';
-        row.addEventListener('click', () => openItemModal(item.id));
 
-        let badgeHtml = '';
-        let valueClass = '';
-        let valueStr = utils.formatCurrency(item.value, discreet);
-        let iconClass = catKey;
+      const entries = buildCategoryEntries(filteredIndexed, catKey, customTagsForCat)
+        .sort((a, b) => compareEntries(a, b, sortMode));
 
-        if (catKey === 'pasivos') {
-          const isReceivable = item.direction === 'cobrar';
-          if (isReceivable) {
-            iconClass = 'pasivos-cobrar';
-            valueClass = 'is-positive';
-            valueStr = `+${utils.formatCurrency(item.value, discreet)}`;
-            badgeHtml = `<span class="roi-chip is-positive">A cobrar</span>`;
-          } else {
-            valueClass = 'is-liability';
-            valueStr = `-${utils.formatCurrency(item.value, discreet)}`;
-            badgeHtml = `<span class="roi-chip is-negative">A pagar</span>`;
-          }
-        } else if (item.originalCost > 0) {
-          const diff = item.value - item.originalCost;
-          const pct = (diff / item.originalCost) * 100;
-          const cls = diff >= 0 ? 'is-positive' : 'is-negative';
-          badgeHtml = `<span class="roi-chip tabular ${cls}">${utils.formatSignedCurrency(diff, discreet)} (${utils.formatSignedPercent(pct)})</span>`;
-        }
-
-        const tickerInline = item.ticker
-          ? `<span class="ticker-inline tabular">$${utils.escapeHtml(item.ticker)}</span><span class="sub-sep" aria-hidden="true">·</span>`
-          : '';
-        const noteIndicator = item.notes
-          ? `<span class="note-indicator" title="${utils.escapeHtml(item.notes)}" aria-label="Tiene nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></span>`
-          : '';
-
-        const isPortfolioCat = storage.isPortfolioCategory(catKey);
-        const isWeighted = isPortfolioCat && item.includeInPortfolio !== false && summary.portfolioTotal > 0 && item.value > 0;
-        const hasShares = catKey === 'inversiones' && item.shares > 0 && item.unitPrice > 0;
-        const useFooter = isWeighted || hasShares;
-
-        if (useFooter) {
-          row.classList.add('has-footer');
-          const tagOnly = utils.getItemTagLabel(item, state.customTags?.[catKey] || []);
-          const footerParts = [];
-          if (isWeighted) {
-            const pctStr = utils.formatPercent((item.value / summary.portfolioTotal) * 100);
-            footerParts.push(`<strong class="row-footer-weight">${utils.escapeHtml(pctStr)} cartera</strong>`);
-          }
-          if (hasShares) {
-            const sharesDisplay = discreet ? '**' : Number(item.shares);
-            footerParts.push(utils.escapeHtml(`${sharesDisplay} ud × ${utils.formatUnitPrice(item.unitPrice, discreet)}`));
-          }
-          if (item.date) {
-            footerParts.push(utils.escapeHtml(utils.formatDateES(item.date)));
-          }
-
-          row.innerHTML = `
-            <div class="row-main">
-              <div class="row-left">
-                <div class="row-icon-slot"></div>
-                <div class="row-info">
-                  <span class="row-name">${utils.escapeHtml(item.name)}</span>
-                  <div class="row-sub-wrap">
-                    ${tickerInline}
-                    <span class="row-sub">${utils.escapeHtml(tagOnly)}</span>
-                  </div>
-                </div>
-              </div>
-              <div class="row-right">
-                <span class="row-value tabular ${valueClass}">${valueStr}</span>
-                ${badgeHtml}
-              </div>
-            </div>
-            <div class="row-footer tabular">
-              <span class="row-footer-text">${footerParts.join(' · ')}</span>
-              ${noteIndicator}
-            </div>
-          `;
+      const forceOpen = Boolean(query);
+      entries.forEach((entry) => {
+        if (entry.type === 'group') {
+          listEl.appendChild(createFolderCardElement(entry, catKey, catMeta, summary, discreet, sortMode, forceOpen));
         } else {
-          row.innerHTML = `
-            <div class="row-left">
-              <div class="row-icon-slot"></div>
-              <div class="row-info">
-                <span class="row-name">${utils.escapeHtml(item.name)}</span>
-                <div class="row-sub-wrap">
-                  ${tickerInline}
-                  <span class="row-sub">${utils.escapeHtml(utils.getItemSubtitle(item, discreet, state.customTags?.[catKey] || []))}</span>
-                  ${noteIndicator}
-                </div>
-              </div>
-            </div>
-            <div class="row-right">
-              <span class="row-value tabular ${valueClass}">${valueStr}</span>
-              ${badgeHtml}
-            </div>
-          `;
+          listEl.appendChild(createItemCardElement(entry.item, catKey, catMeta, summary, discreet));
         }
-        const iconEl = logos.renderIconElement(item, catMeta, iconClass, {
-          customTags: state.customTags?.[catKey] || [],
-          autoLogos: state.settings.autoLogos !== false
-        });
-        row.querySelector('.row-icon-slot').replaceWith(iconEl);
-        listEl.appendChild(row);
       });
     });
 
@@ -965,6 +1227,7 @@
     $('item-value').value = item ? item.value : '';
     $('item-original-cost').value = item?.originalCost ?? '';
     $('item-include-portfolio').checked = item ? (item.includeInPortfolio !== false) : true;
+    $('item-group-by-tag').checked = item ? (item.groupByTag !== false) : true;
     $('item-date').value = item?.date || utils.getTodayISO();
     $('item-date').classList.remove('is-auto-updated');
     $('item-notes').value = item?.notes || '';
@@ -1003,6 +1266,7 @@
       return;
     }
 
+    const existingItem = id ? state.items.find((i) => i.id === id) : null;
     const next = storage.normalizeItem({
       id: id || `${Date.now()}`,
       name,
@@ -1012,6 +1276,8 @@
       value,
       originalCost: costRaw !== '' ? parseFloat(costRaw) : undefined,
       includeInPortfolio: storage.isPortfolioCategory(category) ? $('item-include-portfolio').checked : undefined,
+      groupByTag: $('item-group-by-tag').checked,
+      createdAt: existingItem?.createdAt || Date.now(),
       ticker: category === 'inversiones' ? $('item-ticker').value : undefined,
       shares: $('item-shares').value !== '' ? parseFloat($('item-shares').value) : undefined,
       unitPrice: $('item-unit-price').value !== '' ? parseFloat($('item-unit-price').value) : undefined,
@@ -1506,9 +1772,16 @@
       });
     });
 
-    $('sort-select').addEventListener('change', (e) => {
-      sortBy = e.target.value;
-      refreshCategoryLists();
+    document.querySelectorAll('[data-cat-sort]').forEach((sel) => {
+      sel.addEventListener('change', (e) => {
+        const catKey = sel.dataset.catSort;
+        if (!state.settings.categorySorts) {
+          state.settings.categorySorts = storage.createDefaultCategorySorts();
+        }
+        state.settings.categorySorts[catKey] = e.target.value;
+        persistState();
+        refreshCategoryLists();
+      });
     });
 
     // Histórico
