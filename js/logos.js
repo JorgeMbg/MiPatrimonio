@@ -4,6 +4,36 @@
   // Caché en memoria durante la sesión: url -> 'ok' | 'fail'
   const urlStatusCache = new Map();
 
+  // Interruptor maestro: por defecto bloqueado hasta que app.js sincronice el ajuste del usuario
+  let externalLogosAllowed = false;
+  let externalEpoch = 0;
+
+  function clearCache() {
+    urlStatusCache.clear();
+  }
+
+  function setExternalEnabled(enabled) {
+    const next = Boolean(enabled);
+    if (!next) {
+      externalEpoch += 1;
+      urlStatusCache.clear();
+    }
+    externalLogosAllowed = next;
+  }
+
+  function isExternalEnabled() {
+    return externalLogosAllowed;
+  }
+
+  function canUseExternalLogos(optionValue = true) {
+    return Boolean(
+      externalLogosAllowed &&
+      optionValue !== false &&
+      navigator.onLine &&
+      !document.documentElement.classList.contains('is-app-locked')
+    );
+  }
+
   // Catálogo curado (~65 marcas habituales en España/Europa, brokers, ETFs, criptos, tech y gaming)
   const BRAND_CATALOG = [
     // Bancos España y Europa
@@ -217,7 +247,7 @@
 
     // Construir dominio limpio (máximo 3 palabras unidas: ej. "bank of america" -> "bankofamerica.com")
     const slug = tokens.slice(0, 3).join('');
-    if (slug.length < 2 || slug.length > 28) return null;
+    if (slug.length < 3 || slug.length > 28) return null;
     return buildFaviconUrl(`${slug}.com`);
   }
 
@@ -258,6 +288,7 @@
 
   function resolveLogoSpec(item, options = {}) {
     const { customTags = [], autoLogos = true } = options;
+    const allowExternal = canUseExternalLogos(autoLogos);
     const category = item.category || 'otros';
     const cleanTicker = MP.utils.normalizeTicker ? MP.utils.normalizeTicker(item.ticker) : '';
     const effectiveTag = (item.tag && String(item.tag).trim())
@@ -273,7 +304,7 @@
       const tickerBrand = findBrandByTicker(cleanTicker);
       if (tickerBrand) {
         let imgUrl = null;
-        if (autoLogos && navigator.onLine) {
+        if (allowExternal) {
           imgUrl = tickerBrand.cryptoSymbol ? buildCryptoIconUrl(tickerBrand.cryptoSymbol) : buildFaviconUrl(tickerBrand.domain);
         }
         return {
@@ -292,7 +323,7 @@
     const brand = findCatalogBrand(sourceText);
     if (brand) {
       let imgUrl = null;
-      if (autoLogos && navigator.onLine) {
+      if (allowExternal) {
         imgUrl = brand.cryptoSymbol ? buildCryptoIconUrl(brand.cryptoSymbol) : buildFaviconUrl(brand.domain);
       }
       return {
@@ -321,7 +352,7 @@
     }
 
     // Capa 2: Deducción inteligente de dominio / cripto para marcas nuevas sin ticker
-    if (autoLogos && navigator.onLine) {
+    if (allowExternal) {
       const guessedUrl = inferSmartUrl(sourceText, {
         category,
         effectiveTag,
@@ -391,7 +422,8 @@
       el.appendChild(img);
     };
 
-    const cached = spec.imgUrl ? urlStatusCache.get(spec.imgUrl) : null;
+    const allowExternal = canUseExternalLogos(true);
+    const cached = (allowExternal && spec.imgUrl) ? urlStatusCache.get(spec.imgUrl) : null;
     if (cached === 'ok') {
       mountImage();
       return el;
@@ -400,12 +432,14 @@
     // Pintar respaldo limpio mientras carga o si no hay imagen
     applyFallbackContent(el, catMeta, iconClass, spec.fallbackBadge, spec.customSvg || null, spec.customIconClass || '');
 
-    if (!spec.imgUrl || cached === 'fail') return el;
+    if (!allowExternal || !spec.imgUrl || cached === 'fail') return el;
 
     // Precargar en memoria para validar tamaño real (> 16px descarta el globo genérico de Google)
+    const myEpoch = externalEpoch;
     const probe = new Image();
     probe.referrerPolicy = 'no-referrer';
     probe.onload = () => {
+      if (myEpoch !== externalEpoch || !canUseExternalLogos(true)) return;
       if (probe.naturalWidth > 16 && probe.naturalHeight > 16) {
         urlStatusCache.set(spec.imgUrl, 'ok');
         mountImage();
@@ -414,6 +448,7 @@
       }
     };
     probe.onerror = () => {
+      if (myEpoch !== externalEpoch || !externalLogosAllowed) return;
       urlStatusCache.set(spec.imgUrl, 'fail');
     };
     probe.src = spec.imgUrl;
@@ -437,6 +472,7 @@
 
   function resolveGroupLogoSpec(tagLabel, items, category, options = {}) {
     const { autoLogos = true, logoOverride = '' } = options;
+    const allowExternal = canUseExternalLogos(autoLogos);
 
     // 0. Si el usuario personalizó un logo explícito para la carpeta
     const overrideClean = String(logoOverride || '').trim();
@@ -444,7 +480,7 @@
       const overrideBrand = findCatalogBrand(overrideClean) || findBrandByTicker(overrideClean);
       if (overrideBrand) {
         let imgUrl = null;
-        if (autoLogos && navigator.onLine) {
+        if (allowExternal) {
           imgUrl = overrideBrand.cryptoSymbol ? buildCryptoIconUrl(overrideBrand.cryptoSymbol) : buildFaviconUrl(overrideBrand.domain);
         }
         return {
@@ -466,7 +502,7 @@
           customIconClass: 'is-crypto-tag'
         };
       }
-      if (autoLogos && navigator.onLine) {
+      if (allowExternal) {
         const guessedUrl = inferSmartUrl(overrideClean, {
           category,
           effectiveTag: overrideClean,
@@ -486,7 +522,7 @@
     const tagBrand = findCatalogBrand(tagLabel || '');
     if (tagBrand) {
       let imgUrl = null;
-      if (autoLogos && navigator.onLine) {
+      if (allowExternal) {
         imgUrl = tagBrand.cryptoSymbol ? buildCryptoIconUrl(tagBrand.cryptoSymbol) : buildFaviconUrl(tagBrand.domain);
       }
       return {
@@ -540,6 +576,9 @@
 
   MP.logos = {
     BRAND_CATALOG,
+    setExternalEnabled,
+    isExternalEnabled,
+    clearCache,
     resolveLogoSpec,
     resolveGroupLogoSpec,
     renderIconElement,

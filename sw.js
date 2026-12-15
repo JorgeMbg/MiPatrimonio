@@ -1,17 +1,29 @@
-const CACHE_NAME = 'mipatrimonio-v2-cache-v36';
+const CACHE_NAME = 'mipatrimonio-v2-cache-v39';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './manifest.json?v=36',
-  './icono.png?v=36',
-  './css/styles.css?v=36',
-  './js/utils.js?v=36',
-  './js/logos.js?v=36',
-  './js/storage.js?v=36',
-  './js/auth.js?v=36',
-  './js/charts.js?v=36',
-  './js/app.js?v=36'
+  './manifest.json?v=39',
+  './icono.png?v=39',
+  './css/styles.css?v=39',
+  './js/boot.js?v=39',
+  './js/utils.js?v=39',
+  './js/logos.js?v=39',
+  './js/storage.js?v=39',
+  './js/auth.js?v=39',
+  './js/charts.js?v=39',
+  './js/app.js?v=39'
 ];
+
+function isValidResponseType(request, response) {
+  if (!response || response.status !== 200 || response.type !== 'basic') return false;
+  const ct = (response.headers.get('content-type') || '').toLowerCase();
+  const pathname = new URL(request.url).pathname.toLowerCase();
+  if (pathname.endsWith('.js')) return ct.includes('javascript') || ct.includes('ecmascript');
+  if (pathname.endsWith('.css')) return ct.includes('text/css');
+  if (pathname.endsWith('.json')) return ct.includes('json');
+  if (pathname.endsWith('.png')) return ct.includes('image/png');
+  return true;
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -42,9 +54,13 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request, { cache: 'no-cache' })
       .then((response) => {
-        if (response && response.status === 200 && response.type === 'basic') {
+        if (isValidResponseType(event.request, response)) {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          event.waitUntil(
+            caches.open(CACHE_NAME)
+              .then((cache) => cache.put(event.request, copy))
+              .catch(() => {})
+          );
         }
         return response;
       })

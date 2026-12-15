@@ -1,8 +1,17 @@
 (() => {
   const MP = (window.MiPatrimonio = window.MiPatrimonio || {});
   const STORAGE_KEY = 'mipatrimonio_v2_state';
+  const CORRUPT_BACKUP_KEY = 'mipatrimonio_v2_corrupt_raw';
   const V1_ASSETS_KEY = 'net_worth_assets_v1';
   const V1_SNAPSHOTS_KEY = 'net_worth_snapshots_v1';
+  const ENCRYPTED_BACKUP_FORMAT = 'mipatrimonio-encrypted-v1';
+  const ENCRYPTED_KDF_ITERATIONS = 310000;
+  const MAX_SAFE_STORAGE_BYTES = Math.round(4.5 * 1024 * 1024);
+  const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+  function isPlainObject(val) {
+    return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+  }
 
   function createEmptyCustomTags() {
     return {
@@ -29,7 +38,7 @@
 
   function normalizeCategorySorts(raw) {
     const out = createDefaultCategorySorts();
-    if (!raw || typeof raw !== 'object') return out;
+    if (!isPlainObject(raw)) return out;
     Object.keys(out).forEach((cat) => {
       if (VALID_SORTS.has(raw[cat])) {
         out[cat] = raw[cat];
@@ -40,16 +49,20 @@
 
   function normalizeGroupOverrides(raw) {
     const out = {};
-    if (!raw || typeof raw !== 'object') return out;
+    if (!isPlainObject(raw)) return out;
     Object.keys(raw).forEach((key) => {
+      if (FORBIDDEN_KEYS.has(key) || typeof key !== 'string') return;
+      const cleanKey = key.slice(0, 80);
+      if (!cleanKey || FORBIDDEN_KEYS.has(cleanKey)) return;
       const entry = raw[key];
-      if (!entry || typeof entry !== 'object') return;
+      if (!isPlainObject(entry)) return;
       const name = typeof entry.name === 'string' ? entry.name.trim().slice(0, 40) : '';
       const logoQuery = typeof entry.logoQuery === 'string' ? entry.logoQuery.trim().slice(0, 40) : '';
       if (name || logoQuery) {
-        out[key] = {};
-        if (name) out[key].name = name;
-        if (logoQuery) out[key].logoQuery = logoQuery;
+        const cleanEntry = {};
+        if (name) cleanEntry.name = name;
+        if (logoQuery) cleanEntry.logoQuery = logoQuery;
+        out[cleanKey] = cleanEntry;
       }
     });
     return out;
@@ -86,7 +99,8 @@
       const seen = new Set();
 
       const addIfValid = (candidate) => {
-        const clean = String(candidate || '').trim().slice(0, 30);
+        if (typeof candidate !== 'string') return;
+        const clean = candidate.trim().slice(0, 30);
         if (!clean) return;
         const key = norm(clean);
         if (builtInNorm.has(key) || seen.has(key)) return;
@@ -112,23 +126,45 @@
     return category === 'inversiones' || category === 'otros' || category === 'vivienda';
   }
 
+  function dedupeEntriesById(entries, prefix) {
+    const seen = new Set();
+    return entries.map((entry, idx) => {
+      let id = typeof entry.id === 'string' ? entry.id.trim().slice(0, 80) : '';
+      if (!id) id = `${prefix}_${Date.now()}_${idx}`;
+      if (seen.has(id)) {
+        let suffix = 1;
+        while (seen.has(`${id}_${suffix}`)) suffix += 1;
+        id = `${id}_${suffix}`;
+      }
+      seen.add(id);
+      return id === entry.id ? entry : { ...entry, id };
+    });
+  }
+
   function normalizeItem(raw, fallbackIdx = 0) {
     const validCategories = ['cuentas', 'inversiones', 'otros', 'vivienda', 'pasivos'];
     const category = validCategories.includes(raw?.category) ? raw.category : 'otros';
-    const value = Math.abs(Number(raw?.value) || 0);
-    const originalCost = raw?.originalCost !== undefined && raw?.originalCost !== null && Number(raw.originalCost) > 0
-      ? Number(raw.originalCost)
+    const value = MP.utils.roundMoney(MP.utils.toFiniteNonNegative(raw?.value, 0));
+
+    const parsedCost = Number(raw?.originalCost);
+    const originalCost = raw?.originalCost !== undefined && raw?.originalCost !== null && raw?.originalCost !== '' &&
+      Number.isFinite(parsedCost) && parsedCost > 0
+      ? MP.utils.roundMoney(Math.min(parsedCost, 1e12))
       : undefined;
 
+    const cleanName = typeof raw?.name === 'string'
+      ? raw.name.trim().slice(0, 100)
+      : '';
+
     const item = {
-      id: String(raw?.id || `${Date.now()}_${fallbackIdx}`),
-      name: String(raw?.name || 'Sin nombre').trim(),
+      id: String(raw?.id || `${Date.now()}_${fallbackIdx}`).trim().slice(0, 80) || `${Date.now()}_${fallbackIdx}`,
+      name: cleanName || 'Sin nombre',
       category,
       value,
-      date: raw?.date || MP.utils.getTodayISO()
+      date: MP.utils.normalizeISODate(typeof raw?.date === 'string' ? raw.date : '', MP.utils.getTodayISO())
     };
 
-    const manualTag = typeof raw?.tag === 'string' ? raw.tag.trim() : '';
+    const manualTag = typeof raw?.tag === 'string' ? raw.tag.trim().slice(0, 30) : '';
     if (manualTag) {
       item.tag = manualTag;
     }
@@ -151,20 +187,20 @@
         item.paymentFrequency = raw.paymentFrequency;
       }
       const instAmount = Number(raw?.installmentAmount);
-      if (Number.isFinite(instAmount) && instAmount > 0) {
-        item.installmentAmount = instAmount;
+      if (Number.isFinite(instAmount) && instAmount > 0 && instAmount <= 1e12) {
+        item.installmentAmount = MP.utils.roundMoney(instAmount);
       }
       if (raw?.interestRate !== undefined && raw?.interestRate !== null && raw?.interestRate !== '') {
         const rate = Number(raw.interestRate);
         if (Number.isFinite(rate) && rate >= 0 && rate <= 100) {
-          item.interestRate = rate;
+          item.interestRate = Math.round(rate * 100) / 100;
         }
       }
       const origDebt = Number(raw?.originalDebt);
-      if (Number.isFinite(origDebt) && origDebt > 0) {
-        item.originalDebt = origDebt;
+      if (Number.isFinite(origDebt) && origDebt > 0 && origDebt <= 1e12) {
+        item.originalDebt = MP.utils.roundMoney(origDebt);
       }
-      if (typeof raw?.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.dueDate.trim())) {
+      if (typeof raw?.dueDate === 'string' && MP.utils.isValidISODate(raw.dueDate)) {
         item.dueDate = raw.dueDate.trim();
       }
     }
@@ -187,17 +223,17 @@
       if (cad) item.cadastralRef = cad;
 
       const sqm = Number(raw?.areaSqm);
-      if (Number.isFinite(sqm) && sqm > 0) item.areaSqm = sqm;
+      if (Number.isFinite(sqm) && sqm > 0 && sqm <= 1e7) item.areaSqm = sqm;
 
       const own = Number(raw?.ownershipPct);
       if (Number.isFinite(own) && own > 0 && own <= 100) item.ownershipPct = own;
 
       const rent = Number(raw?.monthlyRent);
-      if (Number.isFinite(rent) && rent > 0) item.monthlyRent = rent;
+      if (Number.isFinite(rent) && rent > 0 && rent <= 1e9) item.monthlyRent = MP.utils.roundMoney(rent);
 
       if (raw?.annualExpenses !== undefined && raw?.annualExpenses !== null && raw?.annualExpenses !== '') {
         const exp = Number(raw.annualExpenses);
-        if (Number.isFinite(exp) && exp >= 0) item.annualExpenses = exp;
+        if (Number.isFinite(exp) && exp >= 0 && exp <= 1e9) item.annualExpenses = MP.utils.roundMoney(exp);
       }
 
       const yr = Math.round(Number(raw?.purchaseYear));
@@ -211,7 +247,7 @@
       }
       const shares = Number(raw?.shares);
       const unitPrice = Number(raw?.unitPrice);
-      if (Number.isFinite(shares) && shares > 0 && Number.isFinite(unitPrice) && unitPrice > 0) {
+      if (Number.isFinite(shares) && shares > 0 && shares <= 1e12 && Number.isFinite(unitPrice) && unitPrice > 0 && unitPrice <= 1e9) {
         item.shares = shares;
         item.unitPrice = unitPrice;
       }
@@ -221,84 +257,105 @@
   }
 
   function computeTotalsFromItems(items) {
-    let cuentas = 0;
-    let inversiones = 0;
-    let otros = 0;
-    let vivienda = 0;
-    let pasivosPagar = 0;
-    let pasivosCobrar = 0;
-    let portfolioTotal = 0;
+    const { toCents, fromCents } = MP.utils;
+    let cuentasC = 0;
+    let inversionesC = 0;
+    let otrosC = 0;
+    let viviendaC = 0;
+    let pasivosPagarC = 0;
+    let pasivosCobrarC = 0;
+    let portfolioTotalC = 0;
 
-    items.forEach((item) => {
-      const val = Number(item.value) || 0;
-      if (item.category === 'cuentas') cuentas += val;
-      else if (item.category === 'inversiones') inversiones += val;
-      else if (item.category === 'otros') otros += val;
-      else if (item.category === 'vivienda') vivienda += val;
+    (Array.isArray(items) ? items : []).forEach((item) => {
+      if (!item) return;
+      const valC = toCents(MP.utils.toFiniteNonNegative(item.value, 0));
+      if (item.category === 'cuentas') cuentasC += valC;
+      else if (item.category === 'inversiones') inversionesC += valC;
+      else if (item.category === 'otros') otrosC += valC;
+      else if (item.category === 'vivienda') viviendaC += valC;
       else if (item.category === 'pasivos') {
-        if (item.direction === 'cobrar') pasivosCobrar += val;
-        else pasivosPagar += val;
+        if (item.direction === 'cobrar') pasivosCobrarC += valC;
+        else pasivosPagarC += valC;
       }
       if (isPortfolioCategory(item.category) && item.includeInPortfolio !== false) {
-        portfolioTotal += val;
+        portfolioTotalC += valC;
       }
     });
 
-    const coreAssets = cuentas + inversiones + otros + vivienda;
-    const totalAssets = coreAssets + pasivosCobrar;
-    const totalLiabilities = pasivosPagar;
-    const pasivosNeto = pasivosCobrar - pasivosPagar;
-    const totalNet = totalAssets - totalLiabilities;
+    const coreAssetsC = cuentasC + inversionesC + otrosC + viviendaC;
+    const totalAssetsC = coreAssetsC + pasivosCobrarC;
+    const totalLiabilitiesC = pasivosPagarC;
+    const pasivosNetoC = pasivosCobrarC - pasivosPagarC;
+    const totalNetC = totalAssetsC - totalLiabilitiesC;
 
     return {
-      cuentas,
-      inversiones,
-      otros,
-      vivienda,
-      pasivos: pasivosPagar,
-      pasivosPagar,
-      pasivosCobrar,
-      pasivosNeto,
-      portfolioTotal,
-      coreAssets,
-      totalAssets,
-      totalLiabilities,
-      totalNet
+      cuentas: fromCents(cuentasC),
+      inversiones: fromCents(inversionesC),
+      otros: fromCents(otrosC),
+      vivienda: fromCents(viviendaC),
+      pasivos: fromCents(pasivosPagarC),
+      pasivosPagar: fromCents(pasivosPagarC),
+      pasivosCobrar: fromCents(pasivosCobrarC),
+      pasivosNeto: fromCents(pasivosNetoC),
+      portfolioTotal: fromCents(portfolioTotalC),
+      coreAssets: fromCents(coreAssetsC),
+      totalAssets: fromCents(totalAssetsC),
+      totalLiabilities: fromCents(totalLiabilitiesC),
+      totalNet: fromCents(totalNetC)
     };
   }
 
   function normalizeSnapshot(raw, fallbackIdx = 0) {
-    const rawItems = Array.isArray(raw?.items)
+    const { toCents, fromCents, roundMoney, toFiniteNonNegative, toFiniteNumber } = MP.utils;
+    const rawItemsSource = Array.isArray(raw?.items)
       ? raw.items
       : (Array.isArray(raw?.assets) ? raw.assets : []);
-    const items = rawItems.map((it, i) => normalizeItem(it, i));
+    const items = dedupeEntriesById(
+      rawItemsSource.filter(isPlainObject).map((it, i) => normalizeItem(it, i)),
+      'item'
+    );
     const totals = computeTotalsFromItems(items);
 
     const hasItems = items.length > 0;
-    const rawPagar = raw?.details?.pasivosPagar !== undefined
-      ? Number(raw.details.pasivosPagar)
-      : (Number(raw?.details?.pasivos) || 0);
-    const rawCobrar = Number(raw?.details?.pasivosCobrar) || 0;
+    const rawPagarSource = raw?.details?.pasivosPagar !== undefined
+      ? raw.details.pasivosPagar
+      : raw?.details?.pasivos;
+    const rawPagar = roundMoney(toFiniteNonNegative(rawPagarSource, 0));
+    const rawCobrar = roundMoney(toFiniteNonNegative(raw?.details?.pasivosCobrar, 0));
 
     const details = {
-      cuentas: hasItems ? totals.cuentas : (Number(raw?.details?.cuentas) || 0),
-      inversiones: hasItems ? totals.inversiones : (Number(raw?.details?.inversiones) || 0),
-      otros: hasItems ? totals.otros : (Number(raw?.details?.otros) || 0),
-      vivienda: hasItems ? totals.vivienda : (Number(raw?.details?.vivienda) || 0),
+      cuentas: hasItems ? totals.cuentas : roundMoney(toFiniteNonNegative(raw?.details?.cuentas, 0)),
+      inversiones: hasItems ? totals.inversiones : roundMoney(toFiniteNonNegative(raw?.details?.inversiones, 0)),
+      otros: hasItems ? totals.otros : roundMoney(toFiniteNonNegative(raw?.details?.otros, 0)),
+      vivienda: hasItems ? totals.vivienda : roundMoney(toFiniteNonNegative(raw?.details?.vivienda, 0)),
       pasivos: hasItems ? totals.pasivosPagar : rawPagar,
       pasivosPagar: hasItems ? totals.pasivosPagar : rawPagar,
       pasivosCobrar: hasItems ? totals.pasivosCobrar : rawCobrar
     };
 
-    const totalAssets = details.cuentas + details.inversiones + details.otros + details.vivienda + details.pasivosCobrar;
-    const totalLiabilities = details.pasivosPagar;
-    const totalNet = hasItems
-      ? totals.totalNet
-      : (raw?.totalNet !== undefined ? Number(raw.totalNet) : (Number(raw?.total) || (totalAssets - totalLiabilities)));
+    const totalAssetsC =
+      toCents(details.cuentas) +
+      toCents(details.inversiones) +
+      toCents(details.otros) +
+      toCents(details.vivienda) +
+      toCents(details.pasivosCobrar);
+    const totalLiabilitiesC = toCents(details.pasivosPagar);
+    const totalAssets = fromCents(totalAssetsC);
+    const totalLiabilities = fromCents(totalLiabilitiesC);
+    const computedNet = fromCents(totalAssetsC - totalLiabilitiesC);
+
+    let totalNet = computedNet;
+    if (hasItems) {
+      totalNet = totals.totalNet;
+    } else if (raw?.totalNet !== undefined && raw?.totalNet !== null && raw?.totalNet !== '' && Number.isFinite(Number(raw.totalNet))) {
+      totalNet = roundMoney(toFiniteNumber(raw.totalNet, computedNet));
+    } else if (raw?.total !== undefined && raw?.total !== null && raw?.total !== '' && Number.isFinite(Number(raw.total))) {
+      totalNet = roundMoney(toFiniteNumber(raw.total, computedNet));
+    }
 
     const outSnap = {
-      id: String(raw?.id || `snap_${Date.now()}_${fallbackIdx}`),
-      date: raw?.date || MP.utils.getTodayISO(),
+      id: String(raw?.id || `snap_${Date.now()}_${fallbackIdx}`).trim().slice(0, 80) || `snap_${Date.now()}_${fallbackIdx}`,
+      date: MP.utils.normalizeISODate(typeof raw?.date === 'string' ? raw.date : '', MP.utils.getTodayISO()),
       totalNet,
       totalAssets,
       totalLiabilities,
@@ -306,7 +363,7 @@
       items
     };
 
-    if (raw?.groupOverrides && typeof raw.groupOverrides === 'object') {
+    if (isPlainObject(raw?.groupOverrides)) {
       const overrides = normalizeGroupOverrides(raw.groupOverrides);
       if (Object.keys(overrides).length > 0) {
         outSnap.groupOverrides = overrides;
@@ -317,7 +374,11 @@
   }
 
   function sortSnapshotsDesc(snapshots) {
-    return [...snapshots].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    return [...snapshots].sort((a, b) => {
+      const byDate = String(b.date).localeCompare(String(a.date));
+      if (byDate !== 0) return byDate;
+      return String(b.id).localeCompare(String(a.id));
+    });
   }
 
   function tryMigrateFromV1LocalStorage() {
@@ -330,13 +391,21 @@
       if (rawV1Assets) {
         const parsed = JSON.parse(rawV1Assets);
         if (Array.isArray(parsed)) {
-          state.items = parsed.map((it, idx) => normalizeItem(it, idx));
+          state.items = dedupeEntriesById(
+            parsed.filter(isPlainObject).map((it, idx) => normalizeItem(it, idx)),
+            'item'
+          );
         }
       }
       if (rawV1Snapshots) {
         const parsedSnaps = JSON.parse(rawV1Snapshots);
         if (Array.isArray(parsedSnaps)) {
-          state.snapshots = sortSnapshotsDesc(parsedSnaps.map((s, idx) => normalizeSnapshot(s, idx)));
+          state.snapshots = sortSnapshotsDesc(
+            dedupeEntriesById(
+              parsedSnaps.filter(isPlainObject).map((s, idx) => normalizeSnapshot(s, idx)),
+              'snap'
+            )
+          );
         }
       }
       const savedDark = localStorage.getItem('dark_mode_enabled');
@@ -357,29 +426,80 @@
       'biometric_enabled',
       'mipatrimonio_v2_bio_enabled',
       'mipatrimonio_v2_bio_cred_id'
-    ].forEach((k) => localStorage.removeItem(k));
+    ].forEach((k) => {
+      try {
+        localStorage.removeItem(k);
+      } catch {}
+    });
+  }
+
+  function clearLegacyV1Data() {
+    [V1_ASSETS_KEY, V1_SNAPSHOTS_KEY, 'dark_mode_enabled', 'discreet_mode_enabled'].forEach((k) => {
+      try {
+        localStorage.removeItem(k);
+      } catch {}
+    });
+  }
+
+  function quarantineCorruptRaw(raw) {
+    try {
+      localStorage.setItem(CORRUPT_BACKUP_KEY, String(raw || ''));
+    } catch {}
+  }
+
+  function getCorruptBackupRaw() {
+    try {
+      return localStorage.getItem(CORRUPT_BACKUP_KEY);
+    } catch {
+      return null;
+    }
+  }
+
+  function clearCorruptBackup() {
+    try {
+      localStorage.removeItem(CORRUPT_BACKUP_KEY);
+    } catch {}
+  }
+
+  function normalizeGoal(rawGoal) {
+    if (!isPlainObject(rawGoal)) return null;
+    const targetNum = Number(rawGoal.target);
+    if (!Number.isFinite(targetNum) || targetNum <= 0) return null;
+    const title = typeof rawGoal.title === 'string'
+      ? rawGoal.title.trim().slice(0, 60)
+      : '';
+    return {
+      title: title || 'Objetivo de Patrimonio',
+      target: MP.utils.roundMoney(Math.min(targetNum, 1e12))
+    };
   }
 
   function loadState() {
-    cleanupLegacySecurityKeys();
-    const raw = localStorage.getItem(STORAGE_KEY);
+    let raw = null;
+    try {
+      raw = localStorage.getItem(STORAGE_KEY);
+    } catch {
+      return { state: createDefaultState(), migratedFromV1: false, corrupted: false };
+    }
+
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
+        if (!isPlainObject(parsed)) {
+          throw new Error('Root state is not an object');
+        }
         const state = createDefaultState();
-        state.items = Array.isArray(parsed.items) ? parsed.items.map((it, i) => normalizeItem(it, i)) : [];
+        state.items = Array.isArray(parsed.items)
+          ? dedupeEntriesById(parsed.items.filter(isPlainObject).map((it, i) => normalizeItem(it, i)), 'item')
+          : [];
         state.snapshots = Array.isArray(parsed.snapshots)
-          ? sortSnapshotsDesc(parsed.snapshots.map((s, i) => normalizeSnapshot(s, i)))
+          ? sortSnapshotsDesc(dedupeEntriesById(parsed.snapshots.filter(isPlainObject).map((s, i) => normalizeSnapshot(s, i)), 'snap'))
           : [];
         state.customTags = normalizeCustomTags(parsed.customTags, state.items);
         state.groupOverrides = normalizeGroupOverrides(parsed.groupOverrides);
-        if (parsed.goal && Number(parsed.goal.target) > 0) {
-          state.goal = {
-            title: String(parsed.goal.title || 'Objetivo de Patrimonio').trim(),
-            target: Number(parsed.goal.target)
-          };
-        }
-        if (parsed.settings) {
+        const goal = normalizeGoal(parsed.goal);
+        if (goal) state.goal = goal;
+        if (isPlainObject(parsed.settings)) {
           state.settings.theme = parsed.settings.theme === 'light' ? 'light' : 'dark';
           state.settings.discreetMode = Boolean(parsed.settings.discreetMode);
           state.settings.autoLogos = parsed.settings.autoLogos !== false;
@@ -388,19 +508,33 @@
             : '';
           state.settings.categorySorts = normalizeCategorySorts(parsed.settings.categorySorts);
         }
-        return { state, migratedFromV1: false };
+        cleanupLegacySecurityKeys();
+        return { state, migratedFromV1: false, corrupted: false };
       } catch {
-        return { state: createDefaultState(), migratedFromV1: false };
+        quarantineCorruptRaw(raw);
+        return {
+          state: createDefaultState(),
+          migratedFromV1: false,
+          corrupted: true,
+          corruptRaw: raw
+        };
       }
     }
 
     const migrated = tryMigrateFromV1LocalStorage();
     if (migrated) {
-      saveState(migrated);
-      return { state: migrated, migratedFromV1: true };
+      const saved = saveState(migrated);
+      if (saved) cleanupLegacySecurityKeys();
+      return {
+        state: migrated,
+        migratedFromV1: saved,
+        migrationSaveFailed: !saved,
+        corrupted: false
+      };
     }
 
-    return { state: createDefaultState(), migratedFromV1: false };
+    cleanupLegacySecurityKeys();
+    return { state: createDefaultState(), migratedFromV1: false, corrupted: false };
   }
 
   function saveState(state) {
@@ -412,25 +546,59 @@
     }
   }
 
+  function getStorageUsage() {
+    let totalBytes = 0;
+    let appBytes = 0;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key) continue;
+        const val = localStorage.getItem(key) || '';
+        const entryBytes = (key.length + val.length) * 2;
+        totalBytes += entryBytes;
+        if (key === STORAGE_KEY) appBytes = entryBytes;
+      }
+    } catch {
+      return { totalBytes: 0, appBytes: 0, limitBytes: MAX_SAFE_STORAGE_BYTES, pct: 0 };
+    }
+    const pct = Math.min(100, (totalBytes / MAX_SAFE_STORAGE_BYTES) * 100);
+    return {
+      totalBytes,
+      appBytes,
+      limitBytes: MAX_SAFE_STORAGE_BYTES,
+      pct
+    };
+  }
+
   function computeSummary(state) {
+    const { toCents, fromCents, roundPercentagesTo100 } = MP.utils;
     const totals = computeTotalsFromItems(state.items);
     const pctBase = totals.coreAssets;
     const pctCuentas = pctBase > 0 ? (totals.cuentas / pctBase) * 100 : 0;
     const pctInversiones = pctBase > 0 ? (totals.inversiones / pctBase) * 100 : 0;
     const pctOtros = pctBase > 0 ? (totals.otros / pctBase) * 100 : 0;
     const pctVivienda = pctBase > 0 ? (totals.vivienda / pctBase) * 100 : 0;
+    const [rCuentas, rInversiones, rOtros, rVivienda] = roundPercentagesTo100([
+      totals.cuentas,
+      totals.inversiones,
+      totals.otros,
+      totals.vivienda
+    ]);
 
-    // Variación: compara contra el snapshot anterior (si el último es de hoy, usa el previo)
+    // Variación: compara contra el snapshot anterior más reciente (estrictamente anterior a hoy si existe)
     let variation = null;
     if (state.snapshots.length > 0) {
-      const sortedAsc = [...state.snapshots].sort((a, b) => String(a.date).localeCompare(String(b.date)));
-      const latest = sortedAsc[sortedAsc.length - 1];
+      const sortedAsc = [...state.snapshots].sort((a, b) => {
+        const byDate = String(a.date).localeCompare(String(b.date));
+        return byDate !== 0 ? byDate : String(a.id).localeCompare(String(b.id));
+      });
       const todayIso = MP.utils.getTodayISO();
-      const refSnap = (sortedAsc.length >= 2 && latest.date === todayIso)
-        ? sortedAsc[sortedAsc.length - 2]
-        : latest;
-      const diff = totals.totalNet - refSnap.totalNet;
-      const pct = refSnap.totalNet !== 0 ? (diff / Math.abs(refSnap.totalNet)) * 100 : 0;
+      const priorSnaps = sortedAsc.filter((s) => s.date < todayIso);
+      const refSnap = priorSnaps.length > 0
+        ? priorSnaps[priorSnaps.length - 1]
+        : sortedAsc[sortedAsc.length - 1];
+      const diff = fromCents(toCents(totals.totalNet) - toCents(refSnap.totalNet));
+      const pct = refSnap.totalNet !== 0 ? (diff / Math.abs(refSnap.totalNet)) * 100 : null;
       variation = {
         diff,
         pct,
@@ -439,10 +607,11 @@
     } else {
       const tracked = state.items.filter((i) => i.originalCost > 0 && i.category !== 'pasivos');
       if (tracked.length > 0) {
-        const totalCost = tracked.reduce((s, i) => s + i.originalCost, 0);
-        const totalVal = tracked.reduce((s, i) => s + i.value, 0);
-        const diff = totalVal - totalCost;
-        const pct = totalCost > 0 ? (diff / totalCost) * 100 : 0;
+        const totalCostC = tracked.reduce((s, i) => s + toCents(i.originalCost), 0);
+        const totalValC = tracked.reduce((s, i) => s + toCents(i.value), 0);
+        const diff = fromCents(totalValC - totalCostC);
+        const totalCost = fromCents(totalCostC);
+        const pct = totalCost > 0 ? (diff / totalCost) * 100 : null;
         variation = {
           diff,
           pct,
@@ -451,9 +620,9 @@
       }
     }
 
-    const goalTarget = Number(state.goal?.target) || 0;
+    const goalTarget = MP.utils.roundMoney(MP.utils.toFiniteNonNegative(state.goal?.target, 0));
     const goalPct = goalTarget > 0 ? Math.max(0, Math.min(100, (totals.totalNet / goalTarget) * 100)) : 0;
-    const goalRemaining = Math.max(0, goalTarget - totals.totalNet);
+    const goalRemaining = Math.max(0, fromCents(toCents(goalTarget) - toCents(totals.totalNet)));
 
     return {
       ...totals,
@@ -461,6 +630,12 @@
       pctInversiones,
       pctOtros,
       pctVivienda,
+      pctRounded: {
+        cuentas: rCuentas,
+        inversiones: rInversiones,
+        otros: rOtros,
+        vivienda: rVivienda
+      },
       variation,
       goalTarget,
       goalPct,
@@ -468,8 +643,151 @@
     };
   }
 
-  function exportBackupJson(state) {
-    const payload = {
+  function bytesToBase64(bytes) {
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const chunk = bytes.subarray(i, i + chunkSize);
+      binary += String.fromCharCode.apply(null, chunk);
+    }
+    return btoa(binary);
+  }
+
+  function base64ToBytes(base64) {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  }
+
+  function isBackupEncryptionSupported() {
+    return Boolean(window.crypto && window.crypto.subtle && window.TextEncoder && window.TextDecoder);
+  }
+
+  async function deriveBackupAesKey(password, saltBytes, iterations) {
+    const enc = new TextEncoder();
+    const baseKey = await window.crypto.subtle.importKey(
+      'raw',
+      enc.encode(password),
+      { name: 'PBKDF2' },
+      false,
+      ['deriveKey']
+    );
+    return window.crypto.subtle.deriveKey(
+      {
+        name: 'PBKDF2',
+        salt: saltBytes,
+        iterations,
+        hash: 'SHA-256'
+      },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  }
+
+  async function encryptBackupPayload(payloadObj, password) {
+    if (!isBackupEncryptionSupported()) {
+      throw new Error('El cifrado de copias requiere HTTPS o localhost.');
+    }
+    const salt = new Uint8Array(16);
+    const iv = new Uint8Array(12);
+    window.crypto.getRandomValues(salt);
+    window.crypto.getRandomValues(iv);
+
+    const key = await deriveBackupAesKey(password, salt, ENCRYPTED_KDF_ITERATIONS);
+    const plaintext = new TextEncoder().encode(JSON.stringify(payloadObj));
+    const cipherBuf = await window.crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      key,
+      plaintext
+    );
+
+    return {
+      format: ENCRYPTED_BACKUP_FORMAT,
+      version: '2.0',
+      exportedAt: payloadObj.exportedAt || new Date().toISOString(),
+      kdf: 'PBKDF2-SHA256',
+      iterations: ENCRYPTED_KDF_ITERATIONS,
+      cipher: 'AES-GCM',
+      salt: bytesToBase64(salt),
+      iv: bytesToBase64(iv),
+      ciphertext: bytesToBase64(new Uint8Array(cipherBuf))
+    };
+  }
+
+  function isEncryptedBackupJson(text) {
+    try {
+      const parsed = JSON.parse(text);
+      return Boolean(
+        isPlainObject(parsed) &&
+        parsed.format === ENCRYPTED_BACKUP_FORMAT &&
+        typeof parsed.ciphertext === 'string' &&
+        typeof parsed.salt === 'string' &&
+        typeof parsed.iv === 'string'
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  async function decryptBackupPayload(text, password) {
+    if (!isBackupEncryptionSupported()) {
+      return { ok: false, error: 'El descifrado requiere abrir la app por HTTPS o localhost.' };
+    }
+    let envelope;
+    try {
+      envelope = JSON.parse(text);
+    } catch {
+      return { ok: false, error: 'El archivo no es un JSON válido.' };
+    }
+    if (!isPlainObject(envelope) || envelope.format !== ENCRYPTED_BACKUP_FORMAT) {
+      return { ok: false, error: 'Formato cifrado no reconocido.' };
+    }
+
+    const iterations = Number(envelope.iterations);
+    if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 1000000) {
+      return { ok: false, error: 'Parámetros de cifrado inválidos en la copia.' };
+    }
+
+    try {
+      const salt = base64ToBytes(envelope.salt);
+      const iv = base64ToBytes(envelope.iv);
+      const cipherBytes = base64ToBytes(envelope.ciphertext);
+      if (salt.length < 8 || iv.length !== 12 || cipherBytes.length < 16) {
+        return { ok: false, error: 'La copia cifrada está incompleta o dañada.' };
+      }
+
+      const key = await deriveBackupAesKey(String(password || ''), salt, iterations);
+      const plainBuf = await window.crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv },
+        key,
+        cipherBytes
+      );
+      const plaintext = new TextDecoder().decode(plainBuf);
+      return { ok: true, plaintext };
+    } catch {
+      return { ok: false, error: 'Contraseña incorrecta o archivo dañado.' };
+    }
+  }
+
+  function downloadTextFile(filename, content, mimeType = 'application/json') {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  function buildBackupPayload(state) {
+    return {
       version: '2.0',
       exportedAt: new Date().toISOString(),
       items: state.items,
@@ -479,15 +797,27 @@
       goal: state.goal,
       userName: state.settings?.userName || ''
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `mipatrimonio_v2_backup_${MP.utils.getTodayISO()}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+  }
+
+  async function exportBackupJson(state, options = {}) {
+    const payload = buildBackupPayload(state);
+    const password = typeof options.password === 'string' ? options.password : '';
+    const today = MP.utils.getTodayISO();
+
+    if (password) {
+      const encryptedEnvelope = await encryptBackupPayload(payload, password);
+      downloadTextFile(
+        `mipatrimonio_v2_backup_cifrado_${today}.json`,
+        JSON.stringify(encryptedEnvelope, null, 2)
+      );
+      return { encrypted: true };
+    }
+
+    downloadTextFile(
+      `mipatrimonio_v2_backup_${today}.json`,
+      JSON.stringify(payload, null, 2)
+    );
+    return { encrypted: false };
   }
 
   function parseBackupJson(text, currentSettings) {
@@ -498,49 +828,84 @@
       return { ok: false, error: 'El archivo no es un JSON válido.' };
     }
 
+    if (!isPlainObject(parsed)) {
+      return { ok: false, error: 'Formato de copia de seguridad no reconocido.' };
+    }
+
     // Acepta formato V2 (items + snapshots) o V1 (assets + snapshots)
-    const isV2 = Array.isArray(parsed?.items);
-    const isV1 = !isV2 && Array.isArray(parsed?.assets);
+    const isV2 = Array.isArray(parsed.items);
+    const isV1 = !isV2 && Array.isArray(parsed.assets);
 
     if (!isV2 && !isV1) {
       return { ok: false, error: 'Formato de copia de seguridad no reconocido.' };
     }
 
-    const rawItems = isV2 ? parsed.items : parsed.assets;
-    const rawSnapshots = Array.isArray(parsed.snapshots) ? parsed.snapshots : [];
+    const rawItemsAll = isV2 ? parsed.items : parsed.assets;
+    const rawSnapshotsAll = Array.isArray(parsed.snapshots) ? parsed.snapshots : [];
+
+    const validRawItems = rawItemsAll.filter(isPlainObject);
+    const validRawSnapshots = rawSnapshotsAll.filter(isPlainObject);
+    const skippedItems = rawItemsAll.length - validRawItems.length;
+    const skippedSnapshots = rawSnapshotsAll.length - validRawSnapshots.length;
+
+    if (rawItemsAll.length > 0 && validRawItems.length === 0) {
+      return { ok: false, error: 'La copia no contiene elementos válidos.' };
+    }
+
+    let negativeValuesFixed = 0;
+    validRawItems.forEach((it) => {
+      const num = Number(it.value);
+      if (Number.isFinite(num) && num < 0) negativeValuesFixed += 1;
+    });
 
     const nextState = createDefaultState();
-    nextState.items = rawItems.map((it, idx) => normalizeItem(it, idx));
-    nextState.snapshots = sortSnapshotsDesc(rawSnapshots.map((s, idx) => normalizeSnapshot(s, idx)));
+    nextState.items = dedupeEntriesById(
+      validRawItems.map((it, idx) => normalizeItem(it, idx)),
+      'item'
+    );
+    nextState.snapshots = sortSnapshotsDesc(
+      dedupeEntriesById(
+        validRawSnapshots.map((s, idx) => normalizeSnapshot(s, idx)),
+        'snap'
+      )
+    );
     nextState.customTags = normalizeCustomTags(parsed.customTags, nextState.items);
     nextState.groupOverrides = normalizeGroupOverrides(parsed.groupOverrides);
-    if (parsed.goal && Number(parsed.goal.target) > 0) {
-      nextState.goal = {
-        title: String(parsed.goal.title || 'Objetivo de Patrimonio').trim(),
-        target: Number(parsed.goal.target)
-      };
-    }
-    if (currentSettings) {
+
+    const goal = normalizeGoal(parsed.goal);
+    if (goal) nextState.goal = goal;
+
+    if (isPlainObject(currentSettings)) {
       nextState.settings = { ...nextState.settings, ...currentSettings };
     }
     if (!nextState.settings.userName && typeof parsed.userName === 'string') {
       nextState.settings.userName = parsed.userName.trim().slice(0, 24);
     }
 
+    const warnings = [];
+    if (skippedItems > 0) warnings.push(`${skippedItems} elementos corruptos ignorados`);
+    if (skippedSnapshots > 0) warnings.push(`${skippedSnapshots} snapshots corruptos ignorados`);
+    if (negativeValuesFixed > 0) warnings.push(`${negativeValuesFixed} importes negativos ajustados a 0 €`);
+
     return {
       ok: true,
       sourceVersion: isV1 ? 'V1' : 'V2',
       itemsCount: nextState.items.length,
       snapshotsCount: nextState.snapshots.length,
+      warnings,
       state: nextState
     };
   }
 
   MP.storage = {
+    STORAGE_KEY,
+    CORRUPT_BACKUP_KEY,
+    ENCRYPTED_BACKUP_FORMAT,
     isPortfolioCategory,
     createDefaultState,
     createDefaultCategorySorts,
     normalizeCategorySorts,
+    normalizeGroupOverrides,
     createEmptyCustomTags,
     normalizeCustomTags,
     normalizeItem,
@@ -550,6 +915,15 @@
     sortSnapshotsDesc,
     loadState,
     saveState,
+    getStorageUsage,
+    getCorruptBackupRaw,
+    clearCorruptBackup,
+    clearLegacyV1Data,
+    downloadTextFile,
+    isBackupEncryptionSupported,
+    encryptBackupPayload,
+    isEncryptedBackupJson,
+    decryptBackupPayload,
     exportBackupJson,
     parseBackupJson
   };

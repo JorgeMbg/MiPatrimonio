@@ -24,9 +24,14 @@
   function renderEvolutionChart(containerEl, series, options = {}) {
     if (!containerEl) return;
     const { discreet = false, isLarge = false, onSaveFirstSnapshot = null } = options;
+    const safeSeries = Array.isArray(series)
+      ? series
+          .filter((p) => p && Number.isFinite(Number(p.value)))
+          .map((p) => ({ ...p, value: Number(p.value) }))
+      : [];
 
-    if (!series || series.length < 2) {
-      const hasOne = series && series.length === 1;
+    if (safeSeries.length < 2) {
+      const hasOne = safeSeries.length === 1;
       containerEl.innerHTML = `
         <div class="chart-empty">
           <span>${hasOne
@@ -51,15 +56,15 @@
     const innerW = width - padLeft - padRight;
     const innerH = height - padTop - padBottom;
 
-    const values = series.map((p) => p.value);
+    const values = safeSeries.map((p) => p.value);
     const minVal = Math.min(...values);
     const maxVal = Math.max(...values);
     const range = maxVal - minVal || Math.max(Math.abs(maxVal) * 0.1, 100);
     const yMin = minVal - range * 0.14;
     const yMax = maxVal + range * 0.14;
 
-    const coords = series.map((item, i) => {
-      const x = padLeft + (innerW * i) / (series.length - 1);
+    const coords = safeSeries.map((item, i) => {
+      const x = padLeft + (innerW * i) / (safeSeries.length - 1);
       const ratio = (item.value - yMin) / (yMax - yMin || 1);
       const y = padTop + innerH * (1 - ratio);
       return { ...item, x, y };
@@ -68,19 +73,19 @@
     const linePath = buildSmoothPath(coords);
     const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(height - padBottom).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(height - padBottom).toFixed(1)} Z`;
 
-    const isPositiveTrend = series[series.length - 1].value >= series[0].value;
+    const isPositiveTrend = safeSeries[safeSeries.length - 1].value >= safeSeries[0].value;
     const strokeColor = isPositiveTrend ? '#10b981' : '#f43f5e';
     const gradId = `mpGrad_${Math.random().toString(36).slice(2, 8)}`;
 
     // Etiquetas discretas del eje X (primera, media si hay >=3, última)
-    const labelIndices = series.length >= 4
-      ? [0, Math.floor((series.length - 1) / 2), series.length - 1]
-      : [0, series.length - 1];
+    const labelIndices = safeSeries.length >= 4
+      ? [0, Math.floor((safeSeries.length - 1) / 2), safeSeries.length - 1]
+      : [0, safeSeries.length - 1];
 
     const xLabelsSvg = labelIndices
       .map((idx) => {
         const pt = coords[idx];
-        const anchor = idx === 0 ? 'start' : (idx === series.length - 1 ? 'end' : 'middle');
+        const anchor = idx === 0 ? 'start' : (idx === safeSeries.length - 1 ? 'end' : 'middle');
         return `<text x="${pt.x.toFixed(1)}" y="${height - 4}" text-anchor="${anchor}" fill="var(--text-muted)" font-size="11" font-weight="600">${MP.utils.escapeHtml(pt.label)}</text>`;
       })
       .join('');

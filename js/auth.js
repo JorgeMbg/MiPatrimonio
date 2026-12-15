@@ -3,26 +3,28 @@
 
   const LOCK_ENABLED_KEY = 'mp_v2_lock_enabled';
   const PIN_HASH_KEY = 'mp_v2_pin_hash';
+  const PIN_LENGTH_KEY = 'mp_v2_pin_len';
   const BIO_CRED_KEY = 'mp_v2_bio_cred_id';
+  const PIN_ATTEMPTS_KEY = 'mp_v2_pin_attempts';
+  const PIN_LOCK_UNTIL_KEY = 'mp_v2_pin_lock_until';
 
-  // Hash SHA-256 con sal (y fallback determinista si crypto.subtle no existe en file://)
-  async function hashPin(pin) {
-    const salted = `mp_v2_revolut_salt::${pin}`;
-    if (window.crypto && window.crypto.subtle) {
-      const enc = new TextEncoder().encode(salted);
-      const buf = await window.crypto.subtle.digest('SHA-256', enc);
-      return Array.from(new Uint8Array(buf))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
+  const MIN_PIN_LENGTH = 4;
+  const MAX_PIN_LENGTH = 8;
+  const DEFAULT_PIN_LENGTH = 4;
+  const PBKDF2_ITERATIONS = 310000;
+  const MAX_FREE_ATTEMPTS = 5;
+  const LOCKOUT_STEPS_SEC = [30, 60, 120, 300];
+
+  function normalizePinLength(len) {
+    const n = parseInt(len, 10);
+    if (!Number.isInteger(n) || n < MIN_PIN_LENGTH || n > MAX_PIN_LENGTH) {
+      return DEFAULT_PIN_LENGTH;
     }
-    let h1 = 0x811c9dc5;
-    let h2 = 0x9e3779b9;
-    for (let i = 0; i < salted.length; i++) {
-      const c = salted.charCodeAt(i);
-      h1 = Math.imul(h1 ^ c, 0x01000193);
-      h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
-    }
-    return `fb_${(h1 >>> 0).toString(16)}_${(h2 >>> 0).toString(16)}`;
+    return n;
+  }
+
+  function getPinLength() {
+    return normalizePinLength(localStorage.getItem(PIN_LENGTH_KEY));
   }
 
   function bufferToBase64Url(buffer) {
@@ -45,6 +47,68 @@
     return bytes.buffer;
   }
 
+  function constantTimeEqual(a, b) {
+    const strA = String(a || '');
+    const strB = String(b || '');
+    if (strA.length !== strB.length) return false;
+    let diff = 0;
+    for (let i = 0; i < strA.length; i++) {
+      diff |= strA.charCodeAt(i) ^ strB.charCodeAt(i);
+    }
+    return diff === 0;
+  }
+
+  // Hash legacy mantenido únicamente para migrar PINs ya guardados sin molestar al usuario
+  async function hashPinLegacy(pin) {
+    const salted = `mp_v2_revolut_salt::${pin}`;
+    if (window.crypto && window.crypto.subtle) {
+      const enc = new TextEncoder().encode(salted);
+      const buf = await window.crypto.subtle.digest('SHA-256', enc);
+      return Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    for (let i = 0; i < salted.length; i++) {
+      const c = salted.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193);
+      h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
+    }
+    return `fb_${(h1 >>> 0).toString(16)}_${(h2 >>> 0).toString(16)}`;
+  }
+
+  async function hashPinPbkdf2(pin, saltBytes, iterations = PBKDF2_ITERATIONS) {
+    const enc = new TextEncoder().encode(String(pin));
+    const baseKey = await window.crypto.subtle.importKey(
+      'raw',
+      enc,
+      { name: 'PBKDF2' },
+      false,
+      ['deriveBits']
+    );
+    const bits = await window.crypto.subtle.deriveBits(
+      {
+        name: 'PBKDF2',
+        salt: saltBytes,
+        iterations,
+        hash: 'SHA-256'
+      },
+      baseKey,
+      256
+    );
+    return `pbkdf2$${iterations}$${bufferToBase64Url(saltBytes)}$${bufferToBase64Url(bits)}`;
+  }
+
+  async function hashPinForStorage(pin) {
+    if (window.crypto && window.crypto.subtle) {
+      const salt = new Uint8Array(16);
+      window.crypto.getRandomValues(salt);
+      return hashPinPbkdf2(pin, salt, PBKDF2_ITERATIONS);
+    }
+    return hashPinLegacy(pin);
+  }
+
   function isLockEnabled() {
     return localStorage.getItem(LOCK_ENABLED_KEY) === '1' && Boolean(localStorage.getItem(PIN_HASH_KEY));
   }
@@ -57,23 +121,89 @@
     return isLockEnabled() && Boolean(localStorage.getItem(BIO_CRED_KEY));
   }
 
+  function getLockoutRemainingMs() {
+    const rawUntil = Number(localStorage.getItem(PIN_LOCK_UNTIL_KEY));
+    if (!Number.isFinite(rawUntil) || rawUntil <= 0) return 0;
+    const rem = rawUntil - Date.now();
+    if (rem <= 0) {
+      localStorage.removeItem(PIN_LOCK_UNTIL_KEY);
+      return 0;
+    }
+    return rem;
+  }
+
+  function getFailedAttempts() {
+    const n = parseInt(localStorage.getItem(PIN_ATTEMPTS_KEY) || '0', 10);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+
+  function recordFailedAttempt() {
+    const attempts = getFailedAttempts() + 1;
+    localStorage.setItem(PIN_ATTEMPTS_KEY, String(attempts));
+    let lockoutMs = 0;
+    if (attempts >= MAX_FREE_ATTEMPTS) {
+      const stepIdx = Math.min(LOCKOUT_STEPS_SEC.length - 1, attempts - MAX_FREE_ATTEMPTS);
+      lockoutMs = LOCKOUT_STEPS_SEC[stepIdx] * 1000;
+      localStorage.setItem(PIN_LOCK_UNTIL_KEY, String(Date.now() + lockoutMs));
+    }
+    return { attempts, lockoutMs };
+  }
+
+  function resetFailedAttempts() {
+    localStorage.removeItem(PIN_ATTEMPTS_KEY);
+    localStorage.removeItem(PIN_LOCK_UNTIL_KEY);
+  }
+
   async function setupPin(pin) {
-    const hashed = await hashPin(pin);
+    const clean = String(pin || '');
+    if (!/^\d{4,8}$/.test(clean)) {
+      throw new Error('El PIN debe tener entre 4 y 8 dígitos numéricos.');
+    }
+    const hashed = await hashPinForStorage(clean);
     localStorage.setItem(PIN_HASH_KEY, hashed);
+    localStorage.setItem(PIN_LENGTH_KEY, String(clean.length));
     localStorage.setItem(LOCK_ENABLED_KEY, '1');
+    resetFailedAttempts();
   }
 
   async function verifyPin(pin) {
     const stored = localStorage.getItem(PIN_HASH_KEY);
-    if (!stored) return true;
-    const hashed = await hashPin(pin);
-    return hashed === stored;
+    // Fail-closed: si no hay hash almacenado, nunca conceder acceso
+    if (!stored) return false;
+
+    if (stored.startsWith('pbkdf2$')) {
+      if (!window.crypto || !window.crypto.subtle) return false;
+      const parts = stored.split('$');
+      if (parts.length !== 4) return false;
+      const iterations = parseInt(parts[1], 10);
+      if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 1000000) return false;
+      try {
+        const saltBytes = new Uint8Array(base64UrlToBuffer(parts[2]));
+        const derived = await hashPinPbkdf2(pin, saltBytes, iterations);
+        return constantTimeEqual(derived, stored);
+      } catch {
+        return false;
+      }
+    }
+
+    const legacyHash = await hashPinLegacy(pin);
+    const valid = constantTimeEqual(legacyHash, stored);
+    if (valid && window.crypto && window.crypto.subtle) {
+      // Migración silenciosa y automática a PBKDF2 con sal aleatoria
+      try {
+        const upgraded = await hashPinForStorage(pin);
+        localStorage.setItem(PIN_HASH_KEY, upgraded);
+      } catch {}
+    }
+    return valid;
   }
 
   function disableLock() {
     localStorage.removeItem(LOCK_ENABLED_KEY);
     localStorage.removeItem(PIN_HASH_KEY);
+    localStorage.removeItem(PIN_LENGTH_KEY);
     localStorage.removeItem(BIO_CRED_KEY);
+    resetFailedAttempts();
   }
 
   async function registerBiometric() {
@@ -149,16 +279,40 @@
           timeout: 60000
         }
       });
-      return Boolean(assertion);
+
+      if (!assertion || !assertion.rawId) return false;
+      const returnedId = bufferToBase64Url(assertion.rawId);
+      if (!constantTimeEqual(returnedId, credId)) return false;
+
+      const authData = assertion.response?.authenticatorData;
+      if (authData && authData.byteLength >= 33) {
+        const flags = new Uint8Array(authData)[32];
+        const userVerified = (flags & 0x04) !== 0;
+        if (!userVerified) return false;
+      }
+
+      resetFailedAttempts();
+      return true;
     } catch {
       return false;
     }
   }
 
   MP.auth = {
+    LOCK_ENABLED_KEY,
+    PIN_HASH_KEY,
+    PIN_LENGTH_KEY,
+    MIN_PIN_LENGTH,
+    MAX_PIN_LENGTH,
+    normalizePinLength,
+    getPinLength,
     isLockEnabled,
     isBiometricSupported,
     hasBiometric,
+    getLockoutRemainingMs,
+    getFailedAttempts,
+    recordFailedAttempt,
+    resetFailedAttempts,
     setupPin,
     verifyPin,
     disableLock,

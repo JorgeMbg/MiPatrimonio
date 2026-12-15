@@ -32,14 +32,24 @@
   };
 
   const DEBT_FREQ_LABELS = {
-    semanal: { label: 'Semanal', suffix: '/sem.' },
-    quincenal: { label: 'Quincenal', suffix: '/15d' },
-    mensual: { label: 'Mensual', suffix: '/mes' },
-    trimestral: { label: 'Trimestral', suffix: '/trim.' },
-    semestral: { label: 'Semestral', suffix: '/6m' },
-    anual: { label: 'Anual', suffix: '/año' },
-    unico: { label: 'Pago único', suffix: '' }
+    semanal: { label: 'Semanal', suffix: '/sem.', monthlyFactor: 52 / 12 },
+    quincenal: { label: 'Quincenal', suffix: '/15d', monthlyFactor: 26 / 12 },
+    mensual: { label: 'Mensual', suffix: '/mes', monthlyFactor: 1 },
+    trimestral: { label: 'Trimestral', suffix: '/trim.', monthlyFactor: 1 / 3 },
+    semestral: { label: 'Semestral', suffix: '/6m', monthlyFactor: 1 / 6 },
+    anual: { label: 'Anual', suffix: '/año', monthlyFactor: 1 / 12 },
+    unico: { label: 'Pago único', suffix: '', monthlyFactor: 0 }
   };
+
+  const AUTO_LOCK_IDLE_MS = 60 * 1000;
+  const MAX_IMPORT_FILE_BYTES = Math.round(4.5 * 1024 * 1024);
+
+  let appHydrated = false;
+  let backgroundedAt = 0;
+  let lockoutTimer = null;
+  let pendingEncryptedImportText = null;
+  let pendingCorruptRaw = null;
+  let pendingSwReload = false;
 
   function formatDebtQuota(amount, freq, discreet) {
     const meta = freq ? DEBT_FREQ_LABELS[freq] : null;
@@ -69,10 +79,34 @@
   let itemModalFocusTimer = null;
 
   // Estado del sistema de seguridad Estilo Revolut
-  let lockMode = null; // unlock | setup-first | setup-confirm | disable-verify | change-verify | change-new | change-confirm
+  let lockMode = null; // unlock | setup-first | setup-confirm | disable-verify | disable-bio-verify | change-verify | change-new | change-confirm
   let lockPinBuffer = '';
   let lockPinDraft = '';
+  let lockTargetLength = 4;
   let faceIdBusy = false;
+
+  const PIN_LENGTH_HINTS = {
+    4: {
+      tone: 'is-warn',
+      text: '⚡ Más rápido · Aviso: seguridad básica (10.000 combinaciones)'
+    },
+    5: {
+      tone: 'is-neutral',
+      text: 'Equilibrado · 100.000 combinaciones'
+    },
+    6: {
+      tone: 'is-good',
+      text: '✓ Recomendado · Buen equilibrio entre rapidez y seguridad'
+    },
+    7: {
+      tone: 'is-strong',
+      text: '🛡️ Muy seguro · 10 millones de combinaciones'
+    },
+    8: {
+      tone: 'is-max',
+      text: '🛡️ Máxima seguridad (100M comb.) · Aviso: asegúrate de recordarlo bien'
+    }
+  };
   let heroOutOfView = false;
   let headerScrollRaf = 0;
 
@@ -81,25 +115,60 @@
   // =========================================================================
   // Inicialización
   // =========================================================================
-  document.addEventListener('DOMContentLoaded', () => {
+  function hydrateAppFromStorage() {
     const loaded = storage.loadState();
     state = loaded.state;
+    appHydrated = true;
 
+    logos.setExternalEnabled(state.settings.autoLogos !== false);
     applyTheme(state.settings.theme);
-
-    bindEvents();
-    initHeaderScrollObserver();
-    updateNetworkStatus();
     renderAll();
+
+    if (loaded.corrupted) {
+      pendingCorruptRaw = loaded.corruptRaw || storage.getCorruptBackupRaw() || '';
+      openModal('modal-corrupt-recovery');
+      return;
+    }
 
     if (loaded.migratedFromV1) {
       showToast('Datos de MiPatrimonio V1 migrados automáticamente.', 'success');
+    } else if (loaded.migrationSaveFailed) {
+      showToast('Datos V1 cargados, pero el almacenamiento local está lleno.', 'error');
     }
+  }
+
+  function clearSensitiveDomAndMemory() {
+    clearTimeout(logoPreviewTimer);
+    clearTimeout(folderLogoPreviewTimer);
+    logos.setExternalEnabled(false);
+    state = storage.createDefaultState();
+    appHydrated = false;
+    expandedGroups.clear();
+
+    document.querySelectorAll('.modal-overlay.is-open').forEach((m) => m.classList.remove('is-open'));
+    syncModalBodyLock();
+
+    ['hero-net-worth', 'header-mini-balance', 'hero-total-assets', 'hero-total-liabilities'].forEach((id) => {
+      const el = $(id);
+      if (el) el.textContent = '0,00 €';
+    });
+    ['list-cuentas', 'list-inversiones', 'list-otros', 'list-vivienda', 'list-pasivos', 'summary-chart', 'history-chart', 'snapshot-list', 'compare-hero', 'compare-categories', 'compare-movers'].forEach((id) => {
+      const el = $(id);
+      if (el) el.innerHTML = '';
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    bindEvents();
+    initHeaderScrollObserver();
+    updateNetworkStatus();
 
     if (auth.isLockEnabled()) {
+      // No cargar ni renderizar datos financieros hasta completar el desbloqueo
       openLockForUnlock();
     } else {
       document.documentElement.classList.remove('is-app-locked');
+      hydrateAppFromStorage();
     }
 
     registerServiceWorker();
@@ -110,6 +179,12 @@
       let reloading = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (reloading) return;
+        const anyModalOpen = Boolean(document.querySelector('.modal-overlay.is-open'));
+        if (anyModalOpen) {
+          pendingSwReload = true;
+          showToast('Nueva versión lista: se actualizará al cerrar el formulario.', 'info');
+          return;
+        }
         reloading = true;
         window.location.reload();
       });
@@ -144,6 +219,10 @@
     return ok;
   }
 
+  function cloneState(src) {
+    return JSON.parse(JSON.stringify(src));
+  }
+
   function syncModalBodyLock() {
     const anyOpen = Boolean(document.querySelector('.modal-overlay.is-open'));
     document.documentElement.classList.toggle('has-modal-open', anyOpen);
@@ -165,6 +244,17 @@
     if (id === 'modal-confirm') {
       confirmCallback = null;
     }
+    if (id === 'modal-import-password') {
+      pendingEncryptedImportText = null;
+      const pw = $('import-password');
+      if (pw) pw.value = '';
+    }
+    if (id === 'modal-export') {
+      const p1 = $('export-password');
+      const p2 = $('export-password-confirm');
+      if (p1) p1.value = '';
+      if (p2) p2.value = '';
+    }
     const el = $(id);
     if (el) {
       el.classList.remove('is-open');
@@ -172,6 +262,10 @@
     }
     if (document.activeElement && typeof document.activeElement.blur === 'function') {
       document.activeElement.blur();
+    }
+    if (pendingSwReload && !document.querySelector('.modal-overlay.is-open')) {
+      pendingSwReload = false;
+      window.location.reload();
     }
   }
 
@@ -316,7 +410,10 @@
   }
 
   function buildEvolutionSeries(currentNetWorth) {
-    const sortedAsc = [...state.snapshots].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const sortedAsc = [...state.snapshots].sort((a, b) => {
+      const byDate = String(a.date).localeCompare(String(b.date));
+      return byDate !== 0 ? byDate : String(a.id).localeCompare(String(b.id));
+    });
     const series = sortedAsc.map((s) => ({
       label: utils.formatDateShort(s.date),
       fullLabel: utils.formatDateES(s.date),
@@ -326,7 +423,7 @@
     if (series.length >= 1) {
       const lastSnap = sortedAsc[sortedAsc.length - 1];
       const todayIso = utils.getTodayISO();
-      if (lastSnap.date !== todayIso || Math.abs(lastSnap.totalNet - currentNetWorth) > 0.01) {
+      if (lastSnap.date <= todayIso && (lastSnap.date < todayIso || Math.abs(lastSnap.totalNet - currentNetWorth) > 0.005)) {
         series.push({
           label: 'Hoy',
           fullLabel: 'Actual (Hoy)',
@@ -362,8 +459,8 @@
       if (diff < 0) deltaPill.classList.add('is-negative');
       else if (diff === 0) deltaPill.classList.add('is-neutral');
       const moneyStr = utils.formatSignedCurrency(diff, discreet);
-      const pctStr = utils.formatSignedPercent(pct);
-      deltaPill.textContent = `${moneyStr} (${pctStr}) · ${label}`;
+      const pctPart = pct !== null && Number.isFinite(pct) ? ` (${utils.formatSignedPercent(pct)})` : '';
+      deltaPill.textContent = `${moneyStr}${pctPart} · ${label}`;
     } else {
       deltaPill.classList.add('hidden');
     }
@@ -386,10 +483,16 @@
     $('bar-otros').style.width = `${summary.pctOtros.toFixed(2)}%`;
     $('bar-vivienda').style.width = `${summary.pctVivienda.toFixed(2)}%`;
 
-    $('pct-cuentas').textContent = `${Math.round(summary.pctCuentas)}%`;
-    $('pct-inversiones').textContent = `${Math.round(summary.pctInversiones)}%`;
-    $('pct-otros').textContent = `${Math.round(summary.pctOtros)}%`;
-    $('pct-vivienda').textContent = `${Math.round(summary.pctVivienda)}%`;
+    const roundedPcts = summary.pctRounded || {
+      cuentas: Math.round(summary.pctCuentas),
+      inversiones: Math.round(summary.pctInversiones),
+      otros: Math.round(summary.pctOtros),
+      vivienda: Math.round(summary.pctVivienda)
+    };
+    $('pct-cuentas').textContent = `${roundedPcts.cuentas}%`;
+    $('pct-inversiones').textContent = `${roundedPcts.inversiones}%`;
+    $('pct-otros').textContent = `${roundedPcts.otros}%`;
+    $('pct-vivienda').textContent = `${roundedPcts.vivienda}%`;
     $('legend-vivienda').classList.toggle('hidden', summary.vivienda <= 0);
 
     const recPill = $('distribution-receivable-pill');
@@ -506,28 +609,38 @@
       }
 
       const isPortfolioCat = storage.isPortfolioCategory(catKey);
-      let totalValue = 0;
-      let totalWeightedValue = 0;
-      let totalCost = 0;
-      let totalValWithCost = 0;
-      let totalInstallmentAmount = 0;
+      let totalValueC = 0;
+      let totalWeightedValueC = 0;
+      let totalCostC = 0;
+      let totalValWithCostC = 0;
+      let totalInstallmentC = 0;
+      let totalMonthlyInstallment = 0;
+      const installmentFreqs = new Set();
       let furthestDueDate = '';
       let latestDate = '';
       let minCreatedOrder = Infinity;
       let hasAnyNotes = false;
 
       bucket.entries.forEach(({ item, origIndex }) => {
-        const val = Number(item.value) || 0;
-        totalValue += val;
+        const valC = utils.toCents(item.value);
+        totalValueC += valC;
         if (isPortfolioCat && item.includeInPortfolio !== false) {
-          totalWeightedValue += val;
+          totalWeightedValueC += valC;
         }
         if (catKey !== 'pasivos' && item.originalCost > 0) {
-          totalCost += item.originalCost;
-          totalValWithCost += val;
+          totalCostC += utils.toCents(item.originalCost);
+          totalValWithCostC += valC;
         }
         if (catKey === 'pasivos') {
-          if (item.installmentAmount > 0) totalInstallmentAmount += item.installmentAmount;
+          if (item.installmentAmount > 0) {
+            totalInstallmentC += utils.toCents(item.installmentAmount);
+            const freq = item.paymentFrequency || '';
+            installmentFreqs.add(freq);
+            const factor = DEBT_FREQ_LABELS[freq]?.monthlyFactor ?? 0;
+            if (factor > 0) {
+              totalMonthlyInstallment += item.installmentAmount * factor;
+            }
+          }
           if (item.dueDate && String(item.dueDate) > furthestDueDate) {
             furthestDueDate = String(item.dueDate);
           }
@@ -540,6 +653,12 @@
         if (item.notes) hasAnyNotes = true;
       });
 
+      const totalValue = utils.fromCents(totalValueC);
+      const totalWeightedValue = utils.fromCents(totalWeightedValueC);
+      const totalCost = utils.fromCents(totalCostC);
+      const totalValWithCost = utils.fromCents(totalValWithCostC);
+      const totalInstallmentAmount = utils.fromCents(totalInstallmentC);
+      const commonInstallmentFreq = installmentFreqs.size === 1 ? [...installmentFreqs][0] : null;
       const roiPct = totalCost > 0 ? ((totalValWithCost - totalCost) / totalCost) * 100 : null;
       const groupKey = `${catKey}::${bucket.key}`;
       const customDisplayName = groupOverrides?.[groupKey]?.name || '';
@@ -556,8 +675,10 @@
         totalCost,
         totalValWithCost,
         totalInstallmentAmount,
-        furthestDueDate,
+        commonInstallmentFreq,
+        totalMonthlyInstallment: utils.roundMoney(totalMonthlyInstallment),
         roiPct,
+        furthestDueDate,
         latestDate,
         createdOrder: minCreatedOrder,
         hasAnyNotes
@@ -594,7 +715,7 @@
         badgeHtml = `<span class="roi-chip is-negative">A pagar</span>`;
       }
     } else if (item.originalCost > 0) {
-      const diff = item.value - item.originalCost;
+      const diff = utils.fromCents(utils.toCents(item.value) - utils.toCents(item.originalCost));
       const pct = (diff / item.originalCost) * 100;
       const cls = diff >= 0 ? 'is-positive' : 'is-negative';
       badgeHtml = `<span class="roi-chip tabular ${cls}">${utils.formatSignedCurrency(diff, discreet)} (${utils.formatSignedPercent(pct)})</span>`;
@@ -603,8 +724,9 @@
     const tickerInline = item.ticker
       ? `<span class="ticker-inline tabular">$${utils.escapeHtml(item.ticker)}</span><span class="sub-sep" aria-hidden="true">·</span>`
       : '';
+    const noteTooltip = discreet ? 'Nota oculta en modo discreto' : item.notes;
     const noteIndicator = item.notes
-      ? `<span class="note-indicator" title="${utils.escapeHtml(item.notes)}" aria-label="Tiene nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></span>`
+      ? `<span class="note-indicator" title="${utils.escapeHtml(noteTooltip)}" aria-label="Tiene nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></span>`
       : '';
 
     const isPortfolioCat = storage.isPortfolioCategory(catKey);
@@ -738,7 +860,7 @@
         badgeHtml = `<span class="roi-chip is-negative">A pagar</span>`;
       }
     } else if (group.totalCost > 0) {
-      const diff = group.totalValWithCost - group.totalCost;
+      const diff = utils.fromCents(utils.toCents(group.totalValWithCost) - utils.toCents(group.totalCost));
       const pct = (diff / group.totalCost) * 100;
       const cls = diff >= 0 ? 'is-positive' : 'is-negative';
       badgeHtml = `<span class="roi-chip tabular ${cls}">${utils.formatSignedCurrency(diff, discreet)} (${utils.formatSignedPercent(pct)})</span>`;
@@ -751,7 +873,16 @@
       footerParts.push(`<strong class="row-footer-weight">${utils.escapeHtml(pctStr)} cartera</strong>`);
     }
     if (catKey === 'pasivos' && group.totalInstallmentAmount > 0) {
-      footerParts.push(`<strong class="row-footer-weight">${utils.escapeHtml(`Cuotas: ${utils.formatCurrency(group.totalInstallmentAmount, discreet)}`)}</strong>`);
+      let quotaSummary = '';
+      if (group.commonInstallmentFreq !== null) {
+        const suffix = DEBT_FREQ_LABELS[group.commonInstallmentFreq]?.suffix || '';
+        quotaSummary = `Cuotas: ${utils.formatCurrency(group.totalInstallmentAmount, discreet)}${suffix}`;
+      } else if (group.totalMonthlyInstallment > 0) {
+        quotaSummary = `Cuotas: ~${utils.formatCurrency(group.totalMonthlyInstallment, discreet)}/mes`;
+      } else {
+        quotaSummary = `Cuotas: ${utils.formatCurrency(group.totalInstallmentAmount, discreet)}`;
+      }
+      footerParts.push(`<strong class="row-footer-weight">${utils.escapeHtml(quotaSummary)}</strong>`);
     }
     if (catKey === 'pasivos' && group.furthestDueDate) {
       footerParts.push(utils.escapeHtml(`Fin: ${utils.formatMonthYearShort(group.furthestDueDate)}`));
@@ -1070,10 +1201,7 @@
   }
 
   function diffDaysISO(fromIso, toIso) {
-    const a = new Date(`${fromIso}T00:00:00`);
-    const b = new Date(`${toIso}T00:00:00`);
-    if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return 0;
-    return Math.round((b - a) / 86400000);
+    return utils.diffDaysISO(fromIso, toIso);
   }
 
   function itemSignedNetValue(it) {
@@ -1140,9 +1268,9 @@
     }
 
     // Resumen principal Patrimonio Neto
-    const netDiff = toSnap.totalNet - fromSnap.totalNet;
+    const netDiff = utils.fromCents(utils.toCents(toSnap.totalNet) - utils.toCents(fromSnap.totalNet));
     const netPct = fromSnap.totalNet !== 0 ? (netDiff / Math.abs(fromSnap.totalNet)) * 100 : 0;
-    const netCls = netDiff > 0.005 ? 'is-positive' : (netDiff < -0.005 ? 'is-negative' : 'is-neutral');
+    const netCls = netDiff > 0 ? 'is-positive' : (netDiff < 0 ? 'is-negative' : 'is-neutral');
     const netPctStr = fromSnap.totalNet !== 0 ? ` (${utils.formatSignedPercent(netPct)})` : '';
 
     $('compare-hero').innerHTML = `
@@ -1177,10 +1305,12 @@
         if (vFrom === 0 && vTo === 0) return '';
 
         // En A pagar, bajar deuda es impacto positivo en el patrimonio neto
-        const impact = def.isLiability ? (vFrom - vTo) : (vTo - vFrom);
+        const impact = def.isLiability
+          ? utils.fromCents(utils.toCents(vFrom) - utils.toCents(vTo))
+          : utils.fromCents(utils.toCents(vTo) - utils.toCents(vFrom));
         const pctBase = vFrom;
         const pct = pctBase > 0 ? ((vTo - vFrom) / pctBase) * 100 : null;
-        const cls = impact > 0.005 ? 'is-positive' : (impact < -0.005 ? 'is-negative' : 'is-neutral');
+        const cls = impact > 0 ? 'is-positive' : (impact < 0 ? 'is-negative' : 'is-neutral');
         const rangeStr = def.isLiability
           ? `-${utils.formatCurrency(vFrom, discreet)} → -${utils.formatCurrency(vTo, discreet)}`
           : `${utils.formatCurrency(vFrom, discreet)} → ${utils.formatCurrency(vTo, discreet)}`;
@@ -1219,7 +1349,9 @@
       const fromByName = new Map();
       fromItems.forEach((it) => {
         fromMap.set(it.id, it);
-        fromByName.set(`${it.category}::${utils.normalizeText(it.name)}`, it);
+        const nameKey = `${it.category}::${utils.normalizeText(it.name)}`;
+        if (!fromByName.has(nameKey)) fromByName.set(nameKey, []);
+        fromByName.get(nameKey).push(it);
       });
 
       const matchedFromIds = new Set();
@@ -1228,14 +1360,15 @@
       toItems.forEach((itTo) => {
         let itFrom = fromMap.get(itTo.id);
         if (!itFrom) {
-          const fallback = fromByName.get(`${itTo.category}::${utils.normalizeText(itTo.name)}`);
-          if (fallback && !matchedFromIds.has(fallback.id)) itFrom = fallback;
+          const candidates = fromByName.get(`${itTo.category}::${utils.normalizeText(itTo.name)}`) || [];
+          const fallback = candidates.find((cand) => !matchedFromIds.has(cand.id));
+          if (fallback) itFrom = fallback;
         }
         if (itFrom) matchedFromIds.add(itFrom.id);
 
         const prevNet = itFrom ? itemSignedNetValue(itFrom) : 0;
         const currNet = itemSignedNetValue(itTo);
-        const diff = currNet - prevNet;
+        const diff = utils.fromCents(utils.toCents(currNet) - utils.toCents(prevNet));
         if (Math.abs(diff) >= 0.01) {
           diffs.push({ name: itTo.name, diff });
         }
@@ -1243,7 +1376,7 @@
 
       fromItems.forEach((itFrom) => {
         if (matchedFromIds.has(itFrom.id)) return;
-        const diff = 0 - itemSignedNetValue(itFrom);
+        const diff = utils.fromCents(0 - utils.toCents(itemSignedNetValue(itFrom)));
         if (Math.abs(diff) >= 0.01) {
           diffs.push({ name: `${itFrom.name} (cerrado)`, diff });
         }
@@ -1346,8 +1479,12 @@
           confirmText: 'Eliminar',
           danger: true,
           onConfirm: () => {
+            const prevSnaps = state.snapshots;
             state.snapshots = state.snapshots.filter((s) => s.id !== snap.id);
-            persistState();
+            if (!persistState()) {
+              state.snapshots = prevSnaps;
+              return;
+            }
             renderAll();
             showToast('Snapshot eliminado.', 'success');
           }
@@ -1372,10 +1509,11 @@
     const locked = auth.isLockEnabled();
     const bioSupported = auth.isBiometricSupported();
     const bioActive = auth.hasBiometric();
+    const pinLen = auth.getPinLength();
 
     $('toggle-app-lock').checked = locked;
     $('lock-status-desc').textContent = locked
-      ? (bioActive ? 'Activado (Face ID + PIN de respaldo)' : 'Activado (solo PIN)')
+      ? (bioActive ? `Activado (Face ID + PIN de ${pinLen} dígitos)` : `Activado (PIN de ${pinLen} dígitos)`)
       : 'Desactivado';
 
     const faceToggle = $('toggle-faceid');
@@ -1391,8 +1529,29 @@
     }
 
     $('btn-change-pin').classList.toggle('hidden', !locked);
+    const changePinDesc = $('change-pin-desc');
+    if (changePinDesc) {
+      changePinDesc.textContent = `PIN actual de ${pinLen} dígitos · Puedes elegir entre 4 y 8`;
+    }
 
     $('goal-settings-desc').textContent = `${state.goal.title} · ${utils.formatCurrency(state.goal.target, discreet)}`;
+
+    const usage = storage.getStorageUsage();
+    const usageDesc = $('storage-usage-desc');
+    const usagePct = $('storage-usage-pct');
+    if (usageDesc && usagePct) {
+      const kb = (usage.totalBytes / 1024).toFixed(1).replace('.', ',');
+      const limitMb = (usage.limitBytes / (1024 * 1024)).toFixed(1).replace('.', ',');
+      const pctRound = Math.round(usage.pct);
+      usagePct.textContent = `${pctRound}%`;
+      if (usage.pct >= 75) {
+        usageDesc.textContent = `${kb} KB de ${limitMb} MB · Espacio alto, exporta copia o borra snapshots antiguos`;
+        usagePct.style.color = 'var(--danger, #f43f5e)';
+      } else {
+        usageDesc.textContent = `${kb} KB de ${limitMb} MB (${state.snapshots.length} snapshots)`;
+        usagePct.style.color = '';
+      }
+    }
   }
 
   // =========================================================================
@@ -1454,7 +1613,10 @@
     }
 
     customs.push(raw);
-    persistState();
+    if (!persistState()) {
+      customs.pop();
+      return;
+    }
     selectedManualTag = raw;
     closeCustomTagCreator();
     renderItemTagSelector();
@@ -1463,11 +1625,15 @@
 
   function removeCustomTag(cat, tagName) {
     const customs = getCategoryCustomTags(cat);
+    const prevCustoms = [...customs];
     state.customTags[cat] = customs.filter((t) => t !== tagName);
+    if (!persistState()) {
+      state.customTags[cat] = prevCustoms;
+      return;
+    }
     if (selectedManualTag === tagName) {
       selectedManualTag = '';
     }
-    persistState();
     renderItemTagSelector();
     showToast(`Etiqueta "${tagName}" eliminada de sugerencias.`, 'info');
   }
@@ -1577,7 +1743,7 @@
     if (immediate) {
       renderNow();
     } else {
-      logoPreviewTimer = setTimeout(renderNow, 220);
+      logoPreviewTimer = setTimeout(renderNow, 600);
     }
   }
 
@@ -1763,7 +1929,10 @@
 
     $('metric-housing-sqm-wrap').classList.toggle('hidden', !showSqm);
     if (showSqm) {
-      const pricePerSqm = val / sqm;
+      const effectiveTotalVal = (Number.isFinite(own) && own > 0 && own < 100)
+        ? (val / (own / 100))
+        : val;
+      const pricePerSqm = effectiveTotalVal / sqm;
       $('metric-housing-price-sqm').textContent = state.settings.discreetMode
         ? '****/m²'
         : `${Math.round(pricePerSqm).toLocaleString('es-ES')} €/m²`;
@@ -1929,18 +2098,23 @@
       date
     });
 
+    const prevItems = [...state.items];
+    let toastMsg = 'Elemento añadido.';
     if (id) {
       const idx = state.items.findIndex((i) => i.id === id);
       if (idx !== -1) state.items[idx] = next;
-      showToast('Elemento actualizado.', 'success');
+      toastMsg = 'Elemento actualizado.';
     } else {
       state.items.push(next);
-      showToast('Elemento añadido.', 'success');
     }
 
-    persistState();
+    if (!persistState()) {
+      state.items = prevItems;
+      return;
+    }
     closeModal('modal-item');
     renderAll();
+    showToast(toastMsg, 'success');
   }
 
   function requestDeleteCurrentItem() {
@@ -1954,8 +2128,12 @@
       confirmText: 'Eliminar',
       danger: true,
       onConfirm: () => {
+        const prevItems = state.items;
         state.items = state.items.filter((i) => i.id !== id);
-        persistState();
+        if (!persistState()) {
+          state.items = prevItems;
+          return;
+        }
         closeModal('modal-item');
         renderAll();
         showToast('Elemento eliminado.', 'success');
@@ -1990,7 +2168,7 @@
 
     clearTimeout(folderLogoPreviewTimer);
     if (immediate) renderNow();
-    else folderLogoPreviewTimer = setTimeout(renderNow, 220);
+    else folderLogoPreviewTimer = setTimeout(renderNow, 600);
   }
 
   function openFolderCustomizeModal(ctx) {
@@ -2010,6 +2188,7 @@
     const name = $('folder-input-name').value.trim().slice(0, 40);
     const logoQuery = $('folder-input-logo').value.trim().slice(0, 40);
 
+    const prevOverrides = JSON.parse(JSON.stringify(state.groupOverrides || {}));
     if (!state.groupOverrides) state.groupOverrides = {};
     if (name || logoQuery) {
       const next = {};
@@ -2020,7 +2199,10 @@
       delete state.groupOverrides[activeFolderEdit.groupKey];
     }
 
-    persistState();
+    if (!persistState()) {
+      state.groupOverrides = prevOverrides;
+      return;
+    }
     closeModal('modal-folder');
     refreshCategoryLists();
     showToast('Carpeta actualizada.', 'success');
@@ -2028,10 +2210,14 @@
 
   function resetFolderCustomize() {
     if (!activeFolderEdit) return;
+    const prevOverrides = JSON.parse(JSON.stringify(state.groupOverrides || {}));
     if (state.groupOverrides) {
       delete state.groupOverrides[activeFolderEdit.groupKey];
     }
-    persistState();
+    if (!persistState()) {
+      state.groupOverrides = prevOverrides;
+      return;
+    }
     closeModal('modal-folder');
     refreshCategoryLists();
     showToast('Carpeta restablecida a valores automáticos.', 'info');
@@ -2047,14 +2233,18 @@
   }
 
   function submitGoalForm() {
-    const title = $('goal-input-title').value.trim() || 'Objetivo de Patrimonio';
+    const title = $('goal-input-title').value.trim().slice(0, 60) || 'Objetivo de Patrimonio';
     const target = parseFloat($('goal-input-target').value);
-    if (!Number.isFinite(target) || target <= 0) {
-      showToast('Introduce un objetivo mayor que 0 €.', 'error');
+    if (!Number.isFinite(target) || target <= 0 || target > 1e12) {
+      showToast('Introduce un objetivo válido mayor que 0 €.', 'error');
       return;
     }
-    state.goal = { title, target };
-    persistState();
+    const prevGoal = { ...state.goal };
+    state.goal = { title, target: utils.roundMoney(target) };
+    if (!persistState()) {
+      state.goal = prevGoal;
+      return;
+    }
     closeModal('modal-goal');
     renderAll();
     showToast('Objetivo actualizado.', 'success');
@@ -2064,16 +2254,23 @@
   // Modales: Guardar Snapshot & Detalle Snapshot
   // =========================================================================
   function openSnapshotModal() {
-    $('snapshot-input-date').value = utils.getTodayISO();
+    const today = utils.getTodayISO();
+    const input = $('snapshot-input-date');
+    input.max = today;
+    input.value = today;
     openModal('modal-snapshot');
   }
 
   function commitSnapshot(snap, replaceExistingDate = false) {
+    const prevSnaps = state.snapshots;
     const filtered = replaceExistingDate
       ? state.snapshots.filter((s) => s.date !== snap.date)
       : state.snapshots;
     state.snapshots = storage.sortSnapshotsDesc([snap, ...filtered]);
-    persistState();
+    if (!persistState()) {
+      state.snapshots = prevSnaps;
+      return;
+    }
     closeModal('modal-snapshot');
     renderAll();
     showToast(
@@ -2219,10 +2416,54 @@
     });
   }
 
+  function renderLockDots(length) {
+    const wrap = $('lock-pin-dots');
+    if (!wrap) return;
+    const count = auth.normalizePinLength(length);
+    wrap.classList.toggle('is-compact', count >= 7);
+    wrap.innerHTML = '';
+    for (let i = 0; i < count; i++) {
+      const dot = document.createElement('span');
+      dot.className = 'lock-dot';
+      wrap.appendChild(dot);
+    }
+    updateLockDots();
+  }
+
   function updateLockDots() {
     document.querySelectorAll('#lock-pin-dots .lock-dot').forEach((dot, idx) => {
       dot.classList.toggle('is-filled', idx < lockPinBuffer.length);
     });
+  }
+
+  function syncPinLengthUI(length) {
+    const cleanLen = auth.normalizePinLength(length);
+    document.querySelectorAll('[data-pin-len]').forEach((btn) => {
+      const active = Number(btn.dataset.pinLen) === cleanLen;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+    const hintEl = $('lock-pin-length-hint');
+    const meta = PIN_LENGTH_HINTS[cleanLen] || PIN_LENGTH_HINTS[6];
+    if (hintEl) {
+      hintEl.textContent = meta.text;
+      hintEl.className = `lock-len-hint ${meta.tone}`;
+    }
+  }
+
+  function setDraftPinLength(length) {
+    if (lockMode !== 'setup-first' && lockMode !== 'change-new') return;
+    lockTargetLength = auth.normalizePinLength(length);
+    lockPinBuffer = '';
+    syncPinLengthUI(lockTargetLength);
+    renderLockDots(lockTargetLength);
+    const sub = $('lock-pin-subtitle');
+    if (sub) {
+      sub.classList.remove('is-error');
+      sub.textContent = lockMode === 'setup-first'
+        ? `Paso 1 de 2 · Elige ${lockTargetLength} dígitos`
+        : `Elige tu nuevo código de ${lockTargetLength} dígitos`;
+    }
   }
 
   function shakeLockDots(errorMsg) {
@@ -2240,7 +2481,41 @@
     }, 340);
   }
 
-  function closeLockGate() {
+  function stopLockoutCountdown() {
+    if (lockoutTimer) {
+      clearInterval(lockoutTimer);
+      lockoutTimer = null;
+    }
+  }
+
+  function updateLockoutSubtitle() {
+    const remMs = auth.getLockoutRemainingMs();
+    const sub = $('lock-pin-subtitle');
+    if (!sub) return false;
+    if (remMs > 0) {
+      const secs = Math.ceil(remMs / 1000);
+      sub.textContent = `Demasiados intentos. Espera ${secs} s.`;
+      sub.classList.add('is-error');
+      return true;
+    }
+    stopLockoutCountdown();
+    sub.classList.remove('is-error');
+    if (lockMode === 'unlock') sub.textContent = `PIN de respaldo de ${auth.getPinLength()} dígitos`;
+    return false;
+  }
+
+  function ensureLockoutCountdown() {
+    if (!updateLockoutSubtitle()) return;
+    stopLockoutCountdown();
+    lockoutTimer = setInterval(() => {
+      if (!updateLockoutSubtitle()) {
+        stopLockoutCountdown();
+      }
+    }, 500);
+  }
+
+  function closeLockGate(unlockedNow = false) {
+    stopLockoutCountdown();
     lockMode = null;
     lockPinBuffer = '';
     lockPinDraft = '';
@@ -2249,10 +2524,14 @@
     document.documentElement.classList.remove('is-app-locked');
     $('lock-gate').classList.remove('is-open');
     showLockSubview('');
-    renderSettingsView();
+    if (unlockedNow === true && !appHydrated) {
+      hydrateAppFromStorage();
+    } else if (appHydrated) {
+      renderSettingsView();
+    }
   }
 
-  function openLockPinMode(mode) {
+  function openLockPinMode(mode, preferredLen = null) {
     lockMode = mode;
     lockPinBuffer = '';
     if (mode !== 'setup-confirm' && mode !== 'change-confirm') {
@@ -2263,49 +2542,72 @@
     const sub = $('lock-pin-subtitle');
     const backBio = $('btn-switch-to-faceid');
     const cancelBtn = $('btn-lock-cancel');
+    const lenWrap = $('lock-pin-length-wrap');
     sub.classList.remove('is-error');
 
+    const savedLen = auth.getPinLength();
+    const showLenPicker = mode === 'setup-first' || mode === 'change-new';
+    if (lenWrap) lenWrap.classList.toggle('hidden', !showLenPicker);
+
     if (mode === 'unlock') {
+      lockTargetLength = savedLen;
       title.textContent = 'Introduce tu PIN';
-      sub.textContent = 'PIN de respaldo de 4 dígitos';
+      sub.textContent = `PIN de respaldo de ${lockTargetLength} dígitos`;
       backBio.classList.toggle('hidden', !auth.hasBiometric());
       cancelBtn.classList.add('hidden');
     } else if (mode === 'setup-first') {
+      lockTargetLength = preferredLen !== null ? auth.normalizePinLength(preferredLen) : 6;
       title.textContent = 'Crea tu PIN de respaldo';
-      sub.textContent = 'Paso 1 de 2 · Elige 4 dígitos';
+      sub.textContent = `Paso 1 de 2 · Elige ${lockTargetLength} dígitos`;
       backBio.classList.add('hidden');
       cancelBtn.classList.remove('hidden');
+      syncPinLengthUI(lockTargetLength);
     } else if (mode === 'setup-confirm') {
+      lockTargetLength = auth.normalizePinLength(lockPinDraft.length);
       title.textContent = 'Confirma tu PIN';
-      sub.textContent = 'Vuelve a introducir los 4 dígitos';
+      sub.textContent = `Vuelve a introducir los ${lockTargetLength} dígitos`;
       backBio.classList.add('hidden');
       cancelBtn.classList.remove('hidden');
     } else if (mode === 'disable-verify') {
+      lockTargetLength = savedLen;
       title.textContent = 'Desactivar bloqueo';
-      sub.textContent = 'Introduce tu PIN para confirmar';
+      sub.textContent = `Introduce tu PIN de ${lockTargetLength} dígitos para confirmar`;
+      backBio.classList.add('hidden');
+      cancelBtn.classList.remove('hidden');
+    } else if (mode === 'disable-bio-verify') {
+      lockTargetLength = savedLen;
+      title.textContent = 'Desactivar Face ID';
+      sub.textContent = `Introduce tu PIN de ${lockTargetLength} dígitos para confirmar`;
       backBio.classList.add('hidden');
       cancelBtn.classList.remove('hidden');
     } else if (mode === 'change-verify') {
+      lockTargetLength = savedLen;
       title.textContent = 'PIN actual';
-      sub.textContent = 'Introduce tu PIN actual para cambiarlo';
+      sub.textContent = `Introduce tu PIN actual de ${lockTargetLength} dígitos`;
       backBio.classList.add('hidden');
       cancelBtn.classList.remove('hidden');
     } else if (mode === 'change-new') {
+      lockTargetLength = preferredLen !== null ? auth.normalizePinLength(preferredLen) : savedLen;
       title.textContent = 'Nuevo PIN';
-      sub.textContent = 'Elige tu nuevo código de 4 dígitos';
+      sub.textContent = `Elige tu nuevo código de ${lockTargetLength} dígitos`;
       backBio.classList.add('hidden');
       cancelBtn.classList.remove('hidden');
+      syncPinLengthUI(lockTargetLength);
     } else if (mode === 'change-confirm') {
+      lockTargetLength = auth.normalizePinLength(lockPinDraft.length);
       title.textContent = 'Confirma el nuevo PIN';
-      sub.textContent = 'Vuelve a introducir los 4 dígitos';
+      sub.textContent = `Vuelve a introducir los ${lockTargetLength} dígitos`;
       backBio.classList.add('hidden');
       cancelBtn.classList.remove('hidden');
     }
 
-    updateLockDots();
+    renderLockDots(lockTargetLength);
     showLockSubview('lock-view-pin');
     document.documentElement.classList.add('is-app-locked');
     $('lock-gate').classList.add('is-open');
+    if (mode === 'unlock' || mode === 'disable-verify' || mode === 'disable-bio-verify' || mode === 'change-verify') {
+      ensureLockoutCountdown();
+    }
   }
 
   function openLockForUnlock() {
@@ -2339,25 +2641,45 @@
     faceIdBusy = false;
 
     if (ok) {
-      closeLockGate();
+      closeLockGate(true);
     } else if (!silent) {
       statusEl.textContent = 'No reconocido. Inténtalo de nuevo o entra con PIN.';
       statusEl.classList.add('is-error');
     }
   }
 
+  function handleFailedPinAttempt(defaultMsg) {
+    const res = auth.recordFailedAttempt();
+    if (res.lockoutMs > 0) {
+      shakeLockDots(`Demasiados intentos. Espera ${Math.ceil(res.lockoutMs / 1000)} s.`);
+      ensureLockoutCountdown();
+    } else {
+      shakeLockDots(defaultMsg);
+    }
+  }
+
   async function handleLockDigit(digit) {
-    if (!lockMode || lockPinBuffer.length >= 4) return;
+    if (!lockMode || lockPinBuffer.length >= lockTargetLength) return;
+    const isVerifyMode = lockMode === 'unlock' || lockMode === 'disable-verify' || lockMode === 'disable-bio-verify' || lockMode === 'change-verify';
+    if (isVerifyMode && auth.getLockoutRemainingMs() > 0) {
+      ensureLockoutCountdown();
+      return;
+    }
+
     lockPinBuffer += String(digit);
     updateLockDots();
-    if (lockPinBuffer.length < 4) return;
+    if (lockPinBuffer.length < lockTargetLength) return;
 
     const code = lockPinBuffer;
 
     if (lockMode === 'unlock') {
       const ok = await auth.verifyPin(code);
-      if (ok) closeLockGate();
-      else shakeLockDots('PIN incorrecto. Inténtalo de nuevo.');
+      if (ok) {
+        auth.resetFailedAttempts();
+        closeLockGate(true);
+      } else {
+        handleFailedPinAttempt('PIN incorrecto. Inténtalo de nuevo.');
+      }
     } else if (lockMode === 'setup-first') {
       lockPinDraft = code;
       setTimeout(() => openLockPinMode('setup-confirm'), 130);
@@ -2368,28 +2690,40 @@
           lockMode = 'bio-offer';
           showLockSubview('lock-view-bio-offer');
         } else {
-          closeLockGate();
+          closeLockGate(false);
           showToast('Bloqueo con PIN activado.', 'success');
         }
       } else {
+        const prevLen = lockTargetLength;
         shakeLockDots('Los códigos no coinciden. Empieza de nuevo.');
-        setTimeout(() => openLockPinMode('setup-first'), 480);
+        setTimeout(() => openLockPinMode('setup-first', prevLen), 480);
       }
     } else if (lockMode === 'disable-verify') {
       const ok = await auth.verifyPin(code);
       if (ok) {
         auth.disableLock();
-        closeLockGate();
+        closeLockGate(false);
         showToast('Bloqueo de la app desactivado.', 'info');
       } else {
-        shakeLockDots('PIN incorrecto.');
+        handleFailedPinAttempt('PIN incorrecto.');
+      }
+    } else if (lockMode === 'disable-bio-verify') {
+      const ok = await auth.verifyPin(code);
+      if (ok) {
+        auth.resetFailedAttempts();
+        auth.removeBiometric();
+        closeLockGate(false);
+        showToast('Face ID desactivado. Se usará tu PIN.', 'info');
+      } else {
+        handleFailedPinAttempt('PIN incorrecto.');
       }
     } else if (lockMode === 'change-verify') {
       const ok = await auth.verifyPin(code);
       if (ok) {
+        auth.resetFailedAttempts();
         setTimeout(() => openLockPinMode('change-new'), 130);
       } else {
-        shakeLockDots('PIN actual incorrecto.');
+        handleFailedPinAttempt('PIN actual incorrecto.');
       }
     } else if (lockMode === 'change-new') {
       lockPinDraft = code;
@@ -2397,11 +2731,12 @@
     } else if (lockMode === 'change-confirm') {
       if (code === lockPinDraft) {
         await auth.setupPin(code);
-        closeLockGate();
+        closeLockGate(false);
         showToast('PIN de respaldo actualizado.', 'success');
       } else {
+        const prevLen = lockTargetLength;
         shakeLockDots('Los códigos no coinciden.');
-        setTimeout(() => openLockPinMode('change-new'), 480);
+        setTimeout(() => openLockPinMode('change-new', prevLen), 480);
       }
     }
   }
@@ -2413,33 +2748,143 @@
   }
 
   // =========================================================================
-  // Copias de Seguridad (Exportar / Importar V1 y V2)
+  // Copias de Seguridad (Exportar / Importar V1, V2 y Cifradas)
   // =========================================================================
+  function openExportModal() {
+    const canEncrypt = storage.isBackupEncryptionSupported();
+    const toggle = $('toggle-export-encrypt');
+    const desc = $('export-encrypt-desc');
+    const fields = $('export-password-fields');
+    if (toggle) {
+      toggle.checked = false;
+      toggle.disabled = !canEncrypt;
+    }
+    if (desc) {
+      desc.textContent = canEncrypt
+        ? 'Cifra el archivo (AES-256) por si lo subes a la nube'
+        : 'El cifrado requiere abrir la app por HTTPS o localhost';
+    }
+    if (fields) fields.classList.add('hidden');
+    if ($('export-password')) $('export-password').value = '';
+    if ($('export-password-confirm')) $('export-password-confirm').value = '';
+    openModal('modal-export');
+  }
+
+  async function submitExportForm() {
+    const encrypt = Boolean($('toggle-export-encrypt')?.checked);
+    let password = '';
+    if (encrypt) {
+      const p1 = $('export-password')?.value || '';
+      const p2 = $('export-password-confirm')?.value || '';
+      if (p1.length < 4) {
+        showToast('Usa una contraseña de al menos 4 caracteres.', 'error');
+        return;
+      }
+      if (p1 !== p2) {
+        showToast('Las contraseñas no coinciden.', 'error');
+        return;
+      }
+      password = p1;
+    }
+
+    const btn = $('btn-confirm-export');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await storage.exportBackupJson(state, { password });
+      closeModal('modal-export');
+      showToast(
+        res.encrypted
+          ? 'Copia protegida con contraseña descargada (.json).'
+          : 'Copia de seguridad descargada (.json).',
+        'success'
+      );
+    } catch (err) {
+      showToast(err?.message || 'No se pudo generar la copia de seguridad.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function proceedWithPlaintextImport(rawText) {
+    const result = storage.parseBackupJson(rawText, state.settings);
+    if (!result.ok) {
+      showToast(result.error, 'error');
+      return;
+    }
+
+    const warningsNote = result.warnings && result.warnings.length > 0
+      ? ` Avisos: ${result.warnings.join('; ')}.`
+      : '';
+
+    openConfirm({
+      title: `Importar copia (${result.sourceVersion})`,
+      message: `Se han detectado ${result.itemsCount} elementos y ${result.snapshotsCount} snapshots.${warningsNote} Esto sustituirá tus datos actuales. ¿Continuar?`,
+      confirmText: 'Importar datos',
+      danger: false,
+      onConfirm: () => {
+        const prevState = state;
+        state = result.state;
+        if (!persistState()) {
+          state = prevState;
+          return;
+        }
+        renderAll();
+        showToast(`Copia ${result.sourceVersion} importada con éxito.`, 'success');
+      }
+    });
+  }
+
+  async function submitImportPasswordForm() {
+    const rawEncrypted = pendingEncryptedImportText;
+    const password = $('import-password')?.value || '';
+    if (!rawEncrypted) {
+      closeModal('modal-import-password');
+      return;
+    }
+    if (!password) {
+      showToast('Introduce la contraseña de la copia.', 'error');
+      return;
+    }
+
+    const btn = $('btn-confirm-import-password');
+    if (btn) btn.disabled = true;
+    try {
+      const dec = await storage.decryptBackupPayload(rawEncrypted, password);
+      if (!dec.ok) {
+        showToast(dec.error, 'error');
+        return;
+      }
+      closeModal('modal-import-password');
+      proceedWithPlaintextImport(dec.plaintext);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function handleImportFile(event) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
 
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      showToast('El archivo es demasiado grande para el almacenamiento local (máx. 4,5 MB).', 'error');
+      return;
+    }
+
     const reader = new FileReader();
+    reader.onerror = () => {
+      showToast('No se pudo leer el archivo seleccionado.', 'error');
+    };
     reader.onload = (e) => {
-      const result = storage.parseBackupJson(e.target.result, state.settings);
-      if (!result.ok) {
-        showToast(result.error, 'error');
+      const rawText = String(e.target?.result || '');
+      if (storage.isEncryptedBackupJson(rawText)) {
+        pendingEncryptedImportText = rawText;
+        if ($('import-password')) $('import-password').value = '';
+        openModal('modal-import-password');
+        setTimeout(() => $('import-password')?.focus(), 120);
         return;
       }
-
-      openConfirm({
-        title: `Importar copia (${result.sourceVersion})`,
-        message: `Se han detectado ${result.itemsCount} elementos y ${result.snapshotsCount} snapshots. Esto sustituirá tus datos actuales. ¿Continuar?`,
-        confirmText: 'Importar datos',
-        danger: false,
-        onConfirm: () => {
-          state = result.state;
-          persistState();
-          renderAll();
-          showToast(`Copia ${result.sourceVersion} importada con éxito.`, 'success');
-        }
-      });
+      proceedWithPlaintextImport(rawText);
     };
     reader.readAsText(file);
   }
@@ -2450,6 +2895,42 @@
   function bindEvents() {
     window.addEventListener('online', updateNetworkStatus);
     window.addEventListener('offline', updateNetworkStatus);
+
+    // Auto-bloqueo tras pasar un tiempo en segundo plano
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        backgroundedAt = Date.now();
+      } else if (document.visibilityState === 'visible') {
+        if (auth.isLockEnabled() && appHydrated && backgroundedAt > 0 && (Date.now() - backgroundedAt) >= AUTO_LOCK_IDLE_MS) {
+          clearSensitiveDomAndMemory();
+          openLockForUnlock();
+        }
+        backgroundedAt = 0;
+      }
+    });
+
+    // Sincronización multi-pestaña (evita sobrescritura por pestañas antiguas)
+    window.addEventListener('storage', (e) => {
+      if (e.key === auth.LOCK_ENABLED_KEY || e.key === auth.PIN_HASH_KEY || e.key === auth.PIN_LENGTH_KEY) {
+        if (auth.isLockEnabled() && appHydrated) {
+          clearSensitiveDomAndMemory();
+          openLockForUnlock();
+        } else if (appHydrated) {
+          renderSettingsView();
+        }
+        return;
+      }
+      if (e.key === storage.STORAGE_KEY && appHydrated) {
+        const reloaded = storage.loadState();
+        if (!reloaded.corrupted) {
+          state = reloaded.state;
+          logos.setExternalEnabled(state.settings.autoLogos !== false);
+          applyTheme(state.settings.theme);
+          renderAll();
+          showToast('Datos sincronizados desde otra pestaña.', 'info');
+        }
+      }
+    });
 
     // Bloquear pinch-zoom y gestos de zoom en iOS Safari (sensación app nativa)
     document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
@@ -2534,10 +3015,19 @@
     $('toggle-dark-mode').addEventListener('change', (e) => toggleTheme(e.target.checked));
     $('toggle-discreet-mode').addEventListener('change', (e) => setDiscreetMode(e.target.checked));
     $('toggle-auto-logos').addEventListener('change', (e) => {
-      state.settings.autoLogos = Boolean(e.target.checked);
-      persistState();
+      const prev = state.settings.autoLogos;
+      const next = Boolean(e.target.checked);
+      state.settings.autoLogos = next;
+      if (!persistState()) {
+        state.settings.autoLogos = prev;
+        e.target.checked = prev !== false;
+        return;
+      }
+      clearTimeout(logoPreviewTimer);
+      clearTimeout(folderLogoPreviewTimer);
+      logos.setExternalEnabled(next);
       renderAll();
-      showToast(state.settings.autoLogos ? 'Logos automáticos activados.' : 'Logos externos desactivados (modo offline puro).', 'info');
+      showToast(next ? 'Logos automáticos activados.' : 'Logos externos desactivados (modo 100% local).', 'info');
     });
     const userNameInput = $('input-user-name');
     userNameInput.addEventListener('input', (e) => {
@@ -2584,11 +3074,21 @@
           e.target.checked = false;
           showToast(res.reason, 'error');
         }
+        renderSettingsView();
       } else {
-        auth.removeBiometric();
-        showToast('Face ID desactivado. Se usará tu PIN.', 'info');
+        // Exigir verificación antes de desactivar Face ID
+        e.target.checked = true;
+        if (auth.hasBiometric() && auth.isBiometricSupported()) {
+          const ok = await auth.authenticateBiometric();
+          if (ok) {
+            auth.removeBiometric();
+            renderSettingsView();
+            showToast('Face ID desactivado. Se usará tu PIN.', 'info');
+            return;
+          }
+        }
+        openLockPinMode('disable-bio-verify');
       }
-      renderSettingsView();
     });
 
     $('btn-change-pin').addEventListener('click', () => {
@@ -2604,7 +3104,10 @@
         triggerFaceIdUnlock(false);
       }
     });
-    $('btn-lock-cancel').addEventListener('click', closeLockGate);
+    $('btn-lock-cancel').addEventListener('click', () => closeLockGate(false));
+    document.querySelectorAll('[data-pin-len]').forEach((btn) => {
+      btn.addEventListener('click', () => setDraftPinLength(Number(btn.dataset.pinLen)));
+    });
     document.querySelectorAll('[data-lock-digit]').forEach((btn) => {
       btn.addEventListener('click', () => handleLockDigit(btn.dataset.lockDigit));
     });
@@ -2624,13 +3127,41 @@
       showToast('Bloqueo con PIN activado.', 'success');
     });
 
-    $('btn-export-backup').addEventListener('click', () => {
-      storage.exportBackupJson(state);
-      showToast('Copia de seguridad descargada (.json).', 'success');
+    $('btn-export-backup').addEventListener('click', openExportModal);
+    $('toggle-export-encrypt')?.addEventListener('change', (e) => {
+      const show = Boolean(e.target.checked);
+      $('export-password-fields')?.classList.toggle('hidden', !show);
+      if (show) setTimeout(() => $('export-password')?.focus(), 60);
+    });
+    $('btn-confirm-export')?.addEventListener('click', submitExportForm);
+    $('form-export')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      submitExportForm();
     });
 
     $('btn-import-backup').addEventListener('click', () => $('input-import-file').click());
     $('input-import-file').addEventListener('change', handleImportFile);
+    $('btn-confirm-import-password')?.addEventListener('click', submitImportPasswordForm);
+    $('form-import-password')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      submitImportPasswordForm();
+    });
+
+    $('btn-download-corrupt')?.addEventListener('click', () => {
+      const raw = pendingCorruptRaw || storage.getCorruptBackupRaw() || '';
+      storage.downloadTextFile(`mipatrimonio_v2_recuperacion_${utils.getTodayISO()}.txt`, raw, 'text/plain');
+      showToast('Archivo de recuperación descargado.', 'success');
+    });
+    $('btn-reset-corrupt')?.addEventListener('click', () => {
+      state = storage.createDefaultState();
+      if (persistState()) {
+        storage.clearCorruptBackup();
+        pendingCorruptRaw = null;
+        closeModal('modal-corrupt-recovery');
+        renderAll();
+        showToast('Almacenamiento reiniciado.', 'info');
+      }
+    });
 
     $('btn-reset-data').addEventListener('click', () => {
       openConfirm({
@@ -2639,10 +3170,16 @@
         confirmText: 'Borrar todo',
         danger: true,
         onConfirm: () => {
+          const prevState = state;
           const prevSettings = { ...state.settings };
           state = storage.createDefaultState();
           state.settings = prevSettings;
-          persistState();
+          if (!persistState()) {
+            state = prevState;
+            return;
+          }
+          storage.clearLegacyV1Data();
+          expandedGroups.clear();
           renderAll();
           showToast('Datos restablecidos.', 'info');
         }
@@ -2692,6 +3229,13 @@
     $('item-housing-expenses').addEventListener('input', updateHousingMetricsPreview);
     $('btn-copy-catastro').addEventListener('click', copyCadastralRef);
     $('item-value').addEventListener('input', () => {
+      if ($('item-category').value === 'inversiones') {
+        const shares = parseFloat($('item-shares').value);
+        const val = parseFloat($('item-value').value);
+        if (Number.isFinite(shares) && shares > 0 && Number.isFinite(val) && val > 0) {
+          $('item-unit-price').value = String(Number((val / shares).toFixed(4)));
+        }
+      }
       autoTouchItemDate();
       updateInvestmentMetricsPreview();
       updateDebtMetricsPreview();
@@ -2753,7 +3297,7 @@
     });
     document.querySelectorAll('.modal-overlay').forEach((overlay) => {
       overlay.addEventListener('click', (e) => {
-        if (e.target === overlay) closeModal(overlay.id);
+        if (e.target === overlay && overlay.id !== 'modal-corrupt-recovery') closeModal(overlay.id);
       });
     });
 
@@ -2762,11 +3306,13 @@
       if (lockOpen && !$('lock-view-pin').classList.contains('hidden')) {
         if (/^\d$/.test(e.key)) handleLockDigit(e.key);
         else if (e.key === 'Backspace') handleLockBackspace();
-        else if (e.key === 'Escape' && lockMode !== 'unlock') closeLockGate();
+        else if (e.key === 'Escape' && lockMode !== 'unlock') closeLockGate(false);
         return;
       }
       if (e.key === 'Escape') {
-        document.querySelectorAll('.modal-overlay.is-open').forEach((m) => closeModal(m.id));
+        document.querySelectorAll('.modal-overlay.is-open').forEach((m) => {
+          if (m.id !== 'modal-corrupt-recovery') closeModal(m.id);
+        });
       }
     });
   }

@@ -25,6 +25,55 @@
       .replace(/'/g, '&#39;');
   }
 
+  function toCents(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return 0;
+    const cents = Math.round(num * 100 + (num >= 0 ? 1e-9 : -1e-9));
+    return cents === 0 ? 0 : cents;
+  }
+
+  function fromCents(cents) {
+    const num = Number(cents);
+    if (!Number.isFinite(num) || num === 0) return 0;
+    return num / 100;
+  }
+
+  function roundMoney(value) {
+    return fromCents(toCents(value));
+  }
+
+  function toFiniteNonNegative(value, fallback = 0, max = 1e12) {
+    const num = Number(value);
+    if (!Number.isFinite(num) || num < 0) return fallback;
+    return Math.min(num, max);
+  }
+
+  function toFiniteNumber(value, fallback = 0, maxAbs = 1e12) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return fallback;
+    return Math.max(-maxAbs, Math.min(maxAbs, num));
+  }
+
+  function roundPercentagesTo100(rawValues) {
+    const safe = rawValues.map((v) => (Number.isFinite(v) && v > 0 ? v : 0));
+    const total = safe.reduce((acc, v) => acc + v, 0);
+    if (total <= 0) return safe.map(() => 0);
+
+    const exact = safe.map((v) => (v / total) * 100);
+    const floors = exact.map((v) => Math.floor(v));
+    let remainder = 100 - floors.reduce((acc, v) => acc + v, 0);
+
+    const order = exact
+      .map((v, idx) => ({ idx, frac: v - floors[idx] }))
+      .sort((a, b) => b.frac - a.frac);
+
+    for (let i = 0; i < order.length && remainder > 0; i++) {
+      floors[order[i].idx] += 1;
+      remainder -= 1;
+    }
+    return floors;
+  }
+
   function getTodayISO() {
     const d = new Date();
     const y = d.getFullYear();
@@ -33,28 +82,61 @@
     return `${y}-${m}-${day}`;
   }
 
+  function isValidISODate(str) {
+    if (typeof str !== 'string') return false;
+    const trimmed = str.trim();
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (!match) return false;
+    const y = Number(match[1]);
+    const m = Number(match[2]);
+    const d = Number(match[3]);
+    if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return (
+      dt.getUTCFullYear() === y &&
+      dt.getUTCMonth() === m - 1 &&
+      dt.getUTCDate() === d
+    );
+  }
+
+  function normalizeISODate(str, fallback = getTodayISO()) {
+    return isValidISODate(str) ? str.trim() : fallback;
+  }
+
+  function diffDaysISO(fromIso, toIso) {
+    if (!isValidISODate(fromIso) || !isValidISODate(toIso)) return 0;
+    const [fy, fm, fd] = fromIso.trim().split('-').map(Number);
+    const [ty, tm, td] = toIso.trim().split('-').map(Number);
+    const utcFrom = Date.UTC(fy, fm - 1, fd);
+    const utcTo = Date.UTC(ty, tm - 1, td);
+    return Math.round((utcTo - utcFrom) / 86400000);
+  }
+
   function formatDateES(isoStr) {
     if (!isoStr) return '';
-    const parts = String(isoStr).split('-');
-    if (parts.length !== 3) return isoStr;
+    const str = String(isoStr).trim();
+    if (!isValidISODate(str)) return str;
+    const parts = str.split('-');
     return `${parts[2]}/${parts[1]}/${parts[0]}`;
   }
 
   function formatDateShort(isoStr) {
     if (!isoStr) return '';
-    const parts = String(isoStr).split('-');
-    if (parts.length !== 3) return isoStr;
+    const str = String(isoStr).trim();
+    if (!isValidISODate(str)) return str;
+    const parts = str.split('-');
     const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-    const mIdx = Math.max(0, Math.min(11, parseInt(parts[1], 10) - 1));
+    const mIdx = parseInt(parts[1], 10) - 1;
     return `${parts[2]} ${months[mIdx]}`;
   }
 
   function formatMonthYearShort(isoStr) {
     if (!isoStr) return '';
-    const parts = String(isoStr).split('-');
-    if (parts.length !== 3) return isoStr;
+    const str = String(isoStr).trim();
+    if (!isValidISODate(str)) return str;
+    const parts = str.split('-');
     const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-    const mIdx = Math.max(0, Math.min(11, parseInt(parts[1], 10) - 1));
+    const mIdx = parseInt(parts[1], 10) - 1;
     return `${months[mIdx]} ${parts[0]}`;
   }
 
@@ -68,31 +150,34 @@
 
   function formatCurrency(value, discreet = false) {
     if (discreet) return '******';
-    const num = Number(value) || 0;
+    const num = roundMoney(value);
     return currencyFmt.format(num);
   }
 
   function formatSignedCurrency(value, discreet = false) {
     if (discreet) return '******';
-    const num = Number(value) || 0;
+    const num = roundMoney(value);
     const sign = num > 0 ? '+' : '';
     return `${sign}${currencyFmt.format(num)}`;
   }
 
   function formatUnitPrice(value, discreet = false) {
     if (discreet) return '****';
-    const num = Number(value) || 0;
+    const raw = Number(value);
+    const num = Number.isFinite(raw) ? raw : 0;
     return `${unitFmt.format(num)} €`;
   }
 
   function formatSignedPercent(value) {
-    const num = Number(value) || 0;
+    const raw = Number(value);
+    const num = Number.isFinite(raw) ? (Math.abs(raw) < 0.05 ? 0 : raw) : 0;
     const sign = num > 0 ? '+' : '';
     return `${sign}${num.toFixed(1).replace('.', ',')}%`;
   }
 
   function formatPercent(value) {
-    const num = Number(value) || 0;
+    const raw = Number(value);
+    const num = Number.isFinite(raw) ? (Math.abs(raw) < 0.05 ? 0 : raw) : 0;
     return `${num.toFixed(1).replace('.', ',')}%`;
   }
 
@@ -263,7 +348,16 @@
     escapeHtml,
     normalizeText,
     normalizeTicker,
+    toCents,
+    fromCents,
+    roundMoney,
+    toFiniteNonNegative,
+    toFiniteNumber,
+    roundPercentagesTo100,
     getTodayISO,
+    isValidISODate,
+    normalizeISODate,
+    diffDaysISO,
     formatDateES,
     formatDateShort,
     formatMonthYearShort,

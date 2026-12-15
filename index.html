@@ -7,31 +7,17 @@
   <meta name="description" content="Controla tu patrimonio neto, inversiones, pasivos y objetivos 100% offline">
   <meta name="theme-color" content="#0b0d12">
 
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com https://assets.coincap.io; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- PWA & iOS -->
-  <link rel="manifest" href="./manifest.json?v=36">
+  <link rel="manifest" href="./manifest.json?v=39">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="./icono.png?v=36">
-  <link rel="icon" type="image/png" href="./icono.png?v=36">
+  <link rel="apple-touch-icon" href="./icono.png?v=39">
+  <link rel="icon" type="image/png" href="./icono.png?v=39">
 
-  <link rel="stylesheet" href="./css/styles.css?v=36">
-  <script>
-    (function () {
-      try {
-        var raw = localStorage.getItem('mipatrimonio_v2_state');
-        if (raw) {
-          var s = JSON.parse(raw);
-          if (s && s.settings && s.settings.theme === 'light') {
-            document.documentElement.setAttribute('data-theme', 'light');
-          }
-        }
-        if (localStorage.getItem('mp_v2_lock_enabled') === '1' && localStorage.getItem('mp_v2_pin_hash')) {
-          document.documentElement.classList.add('is-app-locked');
-        }
-      } catch (e) {}
-    })();
-  </script>
+  <link rel="stylesheet" href="./css/styles.css?v=39">
+  <script src="./js/boot.js?v=39"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -413,7 +399,7 @@
             <button type="button" class="settings-row is-clickable hidden" id="btn-change-pin">
               <div class="settings-label-wrap">
                 <span class="settings-label">Cambiar PIN de respaldo</span>
-                <span class="settings-desc">Actualiza tu código numérico de 4 dígitos</span>
+                <span class="settings-desc" id="change-pin-desc">Actualiza tu código numérico (4 a 8 dígitos)</span>
               </div>
               <span class="chevron">›</span>
             </button>
@@ -431,10 +417,18 @@
               <span class="chevron">›</span>
             </button>
 
+            <div class="settings-row" id="storage-usage-row">
+              <div class="settings-label-wrap">
+                <span class="settings-label">Espacio local usado</span>
+                <span class="settings-desc" id="storage-usage-desc">Calculando almacenamiento...</span>
+              </div>
+              <span class="card-caption tabular" id="storage-usage-pct">0%</span>
+            </div>
+
             <button type="button" class="settings-row is-clickable" id="btn-export-backup">
               <div class="settings-label-wrap">
                 <span class="settings-label">Exportar Copia de Seguridad (.json)</span>
-                <span class="settings-desc">Descarga tus activos, pasivos, objetivo y snapshots</span>
+                <span class="settings-desc">Normal o protegida con contraseña</span>
               </div>
               <span class="chevron">›</span>
             </button>
@@ -496,14 +490,14 @@
         <span class="modal-title" id="item-modal-title">Nuevo Elemento</span>
         <button type="button" class="modal-action-btn" id="btn-save-item">Añadir</button>
       </div>
-      <form class="modal-body" id="form-item">
+      <form class="modal-body" id="form-item" autocomplete="off">
         <input type="hidden" id="item-id">
 
         <div class="form-field">
           <label class="form-label" for="item-name">NOMBRE</label>
           <div class="name-input-with-preview">
             <div class="logo-preview-slot" id="item-logo-preview" aria-hidden="true"></div>
-            <input type="text" class="form-input" id="item-name" placeholder="Ej: BBVA, MSCI World ETF, Hipoteca..." required>
+            <input type="text" class="form-input" id="item-name" maxlength="100" placeholder="Ej: BBVA, MSCI World ETF, Hipoteca..." required>
           </div>
         </div>
 
@@ -745,7 +739,7 @@
         <span class="modal-title" id="folder-modal-title">Personalizar Carpeta</span>
         <button type="button" class="modal-action-btn" id="btn-save-folder">Guardar</button>
       </div>
-      <form class="modal-body" id="form-folder">
+      <form class="modal-body" id="form-folder" autocomplete="off">
         <p class="form-helper" id="folder-modal-helper">Cambia el nombre visible sin modificar la etiqueta ni perder el logo automático.</p>
         <div class="form-field">
           <label class="form-label" for="folder-input-name">NOMBRE VISIBLE DE LA CARPETA</label>
@@ -773,10 +767,10 @@
         <span class="modal-title" id="goal-modal-title">Editar Objetivo</span>
         <button type="button" class="modal-action-btn" id="btn-save-goal">Guardar</button>
       </div>
-      <form class="modal-body" id="form-goal">
+      <form class="modal-body" id="form-goal" autocomplete="off">
         <div class="form-field">
           <label class="form-label" for="goal-input-title">NOMBRE DE LA META</label>
-          <input type="text" class="form-input" id="goal-input-title" placeholder="Ej: Objetivo de Patrimonio, Entrada piso...">
+          <input type="text" class="form-input" id="goal-input-title" maxlength="60" placeholder="Ej: Objetivo de Patrimonio, Entrada piso...">
         </div>
         <div class="form-field">
           <label class="form-label" for="goal-input-target">IMPORTE OBJETIVO (€)</label>
@@ -794,7 +788,7 @@
         <span class="modal-title" id="snap-modal-title">Guardar Snapshot</span>
         <button type="button" class="modal-action-btn" id="btn-save-snapshot">Guardar</button>
       </div>
-      <form class="modal-body" id="form-snapshot">
+      <form class="modal-body" id="form-snapshot" autocomplete="off">
         <p class="form-helper">Se guardará una foto exacta de todos tus activos, pasivos y patrimonio neto para la fecha seleccionada.</p>
         <div class="form-field">
           <label class="form-label" for="snapshot-input-date">FECHA DEL SNAPSHOT</label>
@@ -832,12 +826,81 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: EXPORTAR COPIA DE SEGURIDAD ==================== -->
+  <div class="modal-overlay" id="modal-export" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <button type="button" class="modal-action-btn is-muted" data-close-modal="modal-export">Cancelar</button>
+        <span class="modal-title" id="export-modal-title">Exportar Copia</span>
+        <button type="button" class="modal-action-btn" id="btn-confirm-export">Descargar</button>
+      </div>
+      <form class="modal-body" id="form-export" autocomplete="off">
+        <p class="form-helper">Descarga todos tus activos, pasivos, objetivo y snapshots en un archivo <strong>.json</strong>.</p>
+        <div class="portfolio-toggle-row" id="export-encrypt-row">
+          <div class="portfolio-toggle-text">
+            <span class="portfolio-toggle-title">Proteger con contraseña</span>
+            <span class="portfolio-toggle-desc" id="export-encrypt-desc">Cifra el archivo (AES-256) por si lo subes a la nube</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="toggle-export-encrypt">
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+        <div class="hidden" id="export-password-fields">
+          <div class="form-field">
+            <label class="form-label" for="export-password">CONTRASEÑA DE LA COPIA</label>
+            <input type="password" class="form-input" id="export-password" minlength="4" maxlength="128" autocomplete="new-password" placeholder="Mínimo 4 caracteres">
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="export-password-confirm">CONFIRMAR CONTRASEÑA</label>
+            <input type="password" class="form-input" id="export-password-confirm" minlength="4" maxlength="128" autocomplete="new-password" placeholder="Repite la contraseña">
+          </div>
+          <p class="form-helper">Recuerda bien esta contraseña: sin ella nadie podrá abrir esta copia.</p>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CONTRASEÑA PARA IMPORTAR COPIA CIFRADA ==================== -->
+  <div class="modal-overlay" id="modal-import-password" role="dialog" aria-modal="true" aria-labelledby="import-pass-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <button type="button" class="modal-action-btn is-muted" data-close-modal="modal-import-password">Cancelar</button>
+        <span class="modal-title" id="import-pass-modal-title">Copia Protegida</span>
+        <button type="button" class="modal-action-btn" id="btn-confirm-import-password">Abrir</button>
+      </div>
+      <form class="modal-body" id="form-import-password" autocomplete="off">
+        <p class="form-helper">Esta copia de seguridad está cifrada. Introduce su contraseña para descifrarla e importarla.</p>
+        <div class="form-field">
+          <label class="form-label" for="import-password">CONTRASEÑA</label>
+          <input type="password" class="form-input" id="import-password" maxlength="128" autocomplete="current-password" placeholder="Introduce la contraseña" required>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: RECUPERACIÓN DE DATOS DAÑADOS ==================== -->
+  <div class="modal-overlay" id="modal-corrupt-recovery" role="dialog" aria-modal="true" aria-labelledby="corrupt-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <span class="modal-title" id="corrupt-modal-title">Datos dañados detectados</span>
+      </div>
+      <div class="modal-body">
+        <p class="form-helper">No se ha podido leer el almacenamiento local de este dispositivo. Hemos guardado el contenido original en cuarentena para no borrarlo. Descárgalo antes de continuar.</p>
+        <div class="modal-btn-row">
+          <button type="button" class="btn-full-primary" id="btn-download-corrupt">Descargar archivo</button>
+          <button type="button" class="btn-full-danger" id="btn-reset-corrupt">Empezar de cero</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== PANTALLA DE BLOQUEO ESTILO REVOLUT ==================== -->
   <div class="lock-gate" id="lock-gate" role="dialog" aria-modal="true" aria-label="Bloqueo de seguridad">
     <!-- Sub-vista 1: Face ID Protagonista -->
     <div class="lock-subview hidden" id="lock-view-faceid">
       <div class="lock-brand-avatar">
-        <img src="./icono.png?v=36" alt="MiPatrimonio">
+        <img src="./icono.png?v=39" alt="MiPatrimonio">
       </div>
       <h2 class="lock-heading">MiPatrimonio</h2>
       <p class="lock-caption" id="lock-faceid-status">Protegido con Face ID</p>
@@ -869,6 +932,17 @@
       </div>
       <h2 class="lock-heading" id="lock-pin-title">Introduce tu PIN</h2>
       <p class="lock-caption" id="lock-pin-subtitle">PIN de respaldo de 4 dígitos</p>
+
+      <div class="lock-len-wrap hidden" id="lock-pin-length-wrap">
+        <div class="lock-len-picker" id="lock-pin-length-picker" role="radiogroup" aria-label="Longitud del PIN">
+          <button type="button" class="lock-len-btn" data-pin-len="4" role="radio" aria-checked="false">4</button>
+          <button type="button" class="lock-len-btn" data-pin-len="5" role="radio" aria-checked="false">5</button>
+          <button type="button" class="lock-len-btn is-active" data-pin-len="6" role="radio" aria-checked="true">6</button>
+          <button type="button" class="lock-len-btn" data-pin-len="7" role="radio" aria-checked="false">7</button>
+          <button type="button" class="lock-len-btn" data-pin-len="8" role="radio" aria-checked="false">8</button>
+        </div>
+        <p class="lock-len-hint" id="lock-pin-length-hint"></p>
+      </div>
 
       <div class="lock-dots" id="lock-pin-dots">
         <span class="lock-dot"></span>
@@ -922,11 +996,11 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=36"></script>
-  <script defer src="./js/logos.js?v=36"></script>
-  <script defer src="./js/storage.js?v=36"></script>
-  <script defer src="./js/auth.js?v=36"></script>
-  <script defer src="./js/charts.js?v=36"></script>
-  <script defer src="./js/app.js?v=36"></script>
+  <script defer src="./js/utils.js?v=39"></script>
+  <script defer src="./js/logos.js?v=39"></script>
+  <script defer src="./js/storage.js?v=39"></script>
+  <script defer src="./js/auth.js?v=39"></script>
+  <script defer src="./js/charts.js?v=39"></script>
+  <script defer src="./js/app.js?v=39"></script>
 </body>
 </html>
