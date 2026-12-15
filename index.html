@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" href="./icono.png">
   <link rel="icon" type="image/png" href="./icono.png">
 
-  <link rel="stylesheet" href="./css/styles.css?v=19">
+  <link rel="stylesheet" href="./css/styles.css?v=20">
   <script>
     (function () {
       try {
@@ -473,9 +473,20 @@
           <input type="number" step="0.01" min="0" class="form-input tabular" id="item-original-cost" placeholder="Para calcular rentabilidad">
         </div>
 
+        <div class="portfolio-toggle-row hidden" id="item-portfolio-weight-field">
+          <div class="portfolio-toggle-text">
+            <span class="portfolio-toggle-title">Ponderar en % de cartera</span>
+            <span class="portfolio-toggle-desc">Incluye este activo en el peso % de tu cartera invertida</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="item-include-portfolio" checked>
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+
         <div class="inv-metrics-card hidden" id="item-inv-metrics" aria-live="polite">
           <div class="inv-metric-cell">
-            <span class="inv-metric-label">Peso en Inversiones</span>
+            <span class="inv-metric-label">Peso en Cartera</span>
             <strong class="inv-metric-val tabular" id="metric-weight-inv">0,0%</strong>
           </div>
           <div class="inv-metric-cell">
@@ -665,11 +676,11 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=19"></script>
-  <script defer src="./js/logos.js?v=19"></script>
-  <script defer src="./js/storage.js?v=19"></script>
-  <script defer src="./js/auth.js?v=19"></script>
-  <script defer src="./js/charts.js?v=19"></script>
-  <script defer src="./js/app.js?v=19"></script>
+  <script defer src="./js/utils.js?v=20"></script>
+  <script defer src="./js/logos.js?v=20"></script>
+  <script defer src="./js/storage.js?v=20"></script>
+  <script defer src="./js/auth.js?v=20"></script>
+  <script defer src="./js/charts.js?v=20"></script>
+  <script defer src="./js/app.js?v=20"></script>
 </body>
 </html>

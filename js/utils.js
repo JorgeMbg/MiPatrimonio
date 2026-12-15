@@ -224,10 +224,14 @@
     return 'Activo';
   }
 
-  function getItemSubtitle(item, discreet = false, customTags = []) {
-    let label = (item.tag && String(item.tag).trim())
+  function getItemTagLabel(item, customTags = []) {
+    return (item.tag && String(item.tag).trim())
       ? String(item.tag).trim()
       : detectItemTag(item.name, item.category, customTags, item.direction || 'pagar', item.ticker || '');
+  }
+
+  function getItemSubtitle(item, discreet = false, customTags = []) {
+    let label = getItemTagLabel(item, customTags);
 
     if (item.category === 'inversiones' && item.shares > 0 && item.unitPrice > 0) {
       const sharesDisplay = discreet ? '**' : Number(item.shares);
@@ -253,6 +257,7 @@
     CATEGORIES,
     TAG_PRESETS,
     detectItemTag,
+    getItemTagLabel,
     getItemSubtitle
   };
 })();

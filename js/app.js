@@ -402,30 +402,76 @@
         const tickerPill = item.ticker
           ? `<span class="ticker-pill tabular">$${utils.escapeHtml(item.ticker)}</span>`
           : '';
-        const weightPill = (catKey === 'inversiones' && summary.inversiones > 0 && item.value > 0)
-          ? `<span class="weight-pill tabular">${utils.formatPercent((item.value / summary.inversiones) * 100)}</span>`
-          : '';
         const noteIndicator = item.notes
           ? `<span class="note-indicator" title="${utils.escapeHtml(item.notes)}" aria-label="Tiene nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></span>`
           : '';
 
-        row.innerHTML = `
-          <div class="row-left">
-            <div class="row-icon-slot"></div>
-            <div class="row-info">
-              <span class="row-name">${utils.escapeHtml(item.name)}</span>
-              <div class="row-sub-wrap">
-                ${tickerPill}${weightPill}
-                <span class="row-sub">${utils.escapeHtml(utils.getItemSubtitle(item, discreet, state.customTags?.[catKey] || []))}</span>
-                ${noteIndicator}
+        const isPortfolioCat = storage.isPortfolioCategory(catKey);
+        const isWeighted = isPortfolioCat && item.includeInPortfolio !== false && summary.portfolioTotal > 0 && item.value > 0;
+        const hasShares = catKey === 'inversiones' && item.shares > 0 && item.unitPrice > 0;
+        const useFooter = isWeighted || hasShares;
+
+        if (useFooter) {
+          row.classList.add('has-footer');
+          const tagOnly = utils.getItemTagLabel(item, state.customTags?.[catKey] || []);
+          const footerParts = [];
+          if (isWeighted) {
+            const pctStr = utils.formatPercent((item.value / summary.portfolioTotal) * 100);
+            footerParts.push(`<strong class="row-footer-weight">${utils.escapeHtml(pctStr)} cartera</strong>`);
+          }
+          if (hasShares) {
+            const sharesDisplay = discreet ? '**' : Number(item.shares);
+            footerParts.push(utils.escapeHtml(`${sharesDisplay} ud × ${utils.formatUnitPrice(item.unitPrice, discreet)}`));
+          }
+          if (item.date) {
+            footerParts.push(utils.escapeHtml(utils.formatDateES(item.date)));
+          }
+
+          row.innerHTML = `
+            <div class="row-main">
+              <div class="row-left">
+                <div class="row-icon-slot"></div>
+                <div class="row-info">
+                  <div class="row-name-wrap">
+                    <span class="row-name">${utils.escapeHtml(item.name)}</span>
+                    ${tickerPill}
+                  </div>
+                  <div class="row-sub-wrap">
+                    <span class="row-sub">${utils.escapeHtml(tagOnly)}</span>
+                  </div>
+                </div>
+              </div>
+              <div class="row-right">
+                <span class="row-value tabular ${valueClass}">${valueStr}</span>
+                ${badgeHtml}
               </div>
             </div>
-          </div>
-          <div class="row-right">
-            <span class="row-value tabular ${valueClass}">${valueStr}</span>
-            ${badgeHtml}
-          </div>
-        `;
+            <div class="row-footer tabular">
+              <span class="row-footer-text">${footerParts.join(' · ')}</span>
+              ${noteIndicator}
+            </div>
+          `;
+        } else {
+          row.innerHTML = `
+            <div class="row-left">
+              <div class="row-icon-slot"></div>
+              <div class="row-info">
+                <div class="row-name-wrap">
+                  <span class="row-name">${utils.escapeHtml(item.name)}</span>
+                  ${tickerPill}
+                </div>
+                <div class="row-sub-wrap">
+                  <span class="row-sub">${utils.escapeHtml(utils.getItemSubtitle(item, discreet, state.customTags?.[catKey] || []))}</span>
+                  ${noteIndicator}
+                </div>
+              </div>
+            </div>
+            <div class="row-right">
+              <span class="row-value tabular ${valueClass}">${valueStr}</span>
+              ${badgeHtml}
+            </div>
+          `;
+        }
         const iconEl = logos.renderIconElement(item, catMeta, iconClass, {
           customTags: state.customTags?.[catKey] || [],
           autoLogos: state.settings.autoLogos !== false
@@ -770,9 +816,11 @@
 
   function syncItemFormFields() {
     const cat = $('item-category').value;
+    const isPortfolioCat = storage.isPortfolioCategory(cat);
     $('item-inv-fields').classList.toggle('hidden', cat !== 'inversiones');
     $('item-debt-direction-field').classList.toggle('hidden', cat !== 'pasivos');
     $('item-cost-field').classList.toggle('hidden', cat === 'cuentas' || cat === 'pasivos');
+    $('item-portfolio-weight-field').classList.toggle('hidden', !isPortfolioCat);
 
     if (cat === 'pasivos') {
       syncDebtDirectionUI();
@@ -797,35 +845,43 @@
 
     const cat = $('item-category').value;
     const val = parseFloat($('item-value').value);
-    if (cat !== 'inversiones' || !Number.isFinite(val) || val <= 0) {
+    if (!storage.isPortfolioCategory(cat) || !Number.isFinite(val) || val <= 0) {
       card.classList.add('hidden');
       return;
     }
 
+    const includeInPortfolio = $('item-include-portfolio').checked;
     const editId = $('item-id').value;
     const prevItem = editId ? state.items.find((i) => i.id === editId) : null;
     const summary = storage.computeTotalsFromItems(state.items);
 
-    let projInv = summary.inversiones;
-    let projAssets = summary.totalAssets;
+    let projPortfolio = summary.portfolioTotal || 0;
+    let projAssets = summary.totalAssets || 0;
     if (prevItem) {
       const prevVal = Number(prevItem.value) || 0;
-      if (prevItem.category === 'inversiones') projInv -= prevVal;
-      if (prevItem.category !== 'pasivos' || prevItem.direction === 'cobrar') projAssets -= prevVal;
+      if (storage.isPortfolioCategory(prevItem.category) && prevItem.includeInPortfolio !== false) {
+        projPortfolio -= prevVal;
+      }
+      if (prevItem.category !== 'pasivos' || prevItem.direction === 'cobrar') {
+        projAssets -= prevVal;
+      }
     }
-    projInv = Math.max(0, projInv) + val;
+    projPortfolio = Math.max(0, projPortfolio) + (includeInPortfolio ? val : 0);
     projAssets = Math.max(0, projAssets) + val;
 
-    const invPct = projInv > 0 ? (val / projInv) * 100 : 0;
-    const assetsPct = projAssets > 0 ? (val / projAssets) * 100 : 0;
+    if (includeInPortfolio && projPortfolio > 0) {
+      $('metric-weight-inv').textContent = utils.formatPercent((val / projPortfolio) * 100);
+    } else {
+      $('metric-weight-inv').textContent = 'Excluido';
+    }
 
-    $('metric-weight-inv').textContent = utils.formatPercent(invPct);
+    const assetsPct = projAssets > 0 ? (val / projAssets) * 100 : 0;
     $('metric-weight-total').textContent = utils.formatPercent(assetsPct);
 
     const shares = parseFloat($('item-shares').value);
     const originalCost = parseFloat($('item-original-cost').value);
     const avgWrap = $('metric-avg-cost-wrap');
-    const showAvg = Number.isFinite(shares) && shares > 0 && Number.isFinite(originalCost) && originalCost > 0;
+    const showAvg = cat === 'inversiones' && Number.isFinite(shares) && shares > 0 && Number.isFinite(originalCost) && originalCost > 0;
     if (avgWrap) {
       avgWrap.classList.toggle('hidden', !showAvg);
       if (showAvg) {
@@ -872,6 +928,7 @@
     $('item-unit-price').value = item?.unitPrice ?? '';
     $('item-value').value = item ? item.value : '';
     $('item-original-cost').value = item?.originalCost ?? '';
+    $('item-include-portfolio').checked = item ? (item.includeInPortfolio !== false) : true;
     $('item-date').value = item?.date || utils.getTodayISO();
     $('item-date').classList.remove('is-auto-updated');
     $('item-notes').value = item?.notes || '';
@@ -909,6 +966,7 @@
       direction: category === 'pasivos' ? selectedDebtDirection : undefined,
       value,
       originalCost: costRaw !== '' ? parseFloat(costRaw) : undefined,
+      includeInPortfolio: storage.isPortfolioCategory(category) ? $('item-include-portfolio').checked : undefined,
       ticker: category === 'inversiones' ? $('item-ticker').value : undefined,
       shares: $('item-shares').value !== '' ? parseFloat($('item-shares').value) : undefined,
       unitPrice: $('item-unit-price').value !== '' ? parseFloat($('item-unit-price').value) : undefined,
@@ -1521,6 +1579,7 @@
       autoTouchItemDate();
       updateInvestmentMetricsPreview();
     });
+    $('item-include-portfolio').addEventListener('change', updateInvestmentMetricsPreview);
     $('item-notes').addEventListener('input', updateNotesCounter);
     $('item-date').addEventListener('change', () => { dateManuallyEdited = true; });
     $('item-date').addEventListener('input', () => { dateManuallyEdited = true; });

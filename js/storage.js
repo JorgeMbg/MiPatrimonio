@@ -64,6 +64,10 @@
     return out;
   }
 
+  function isPortfolioCategory(category) {
+    return category === 'inversiones' || category === 'otros' || category === 'vivienda';
+  }
+
   function normalizeItem(raw, fallbackIdx = 0) {
     const validCategories = ['cuentas', 'inversiones', 'otros', 'vivienda', 'pasivos'];
     const category = validCategories.includes(raw?.category) ? raw.category : 'otros';
@@ -98,6 +102,10 @@
       item.originalCost = originalCost;
     }
 
+    if (isPortfolioCategory(category)) {
+      item.includeInPortfolio = raw?.includeInPortfolio !== false;
+    }
+
     if (category === 'inversiones') {
       const cleanTicker = MP.utils.normalizeTicker(raw?.ticker);
       if (cleanTicker) {
@@ -121,6 +129,7 @@
     let vivienda = 0;
     let pasivosPagar = 0;
     let pasivosCobrar = 0;
+    let portfolioTotal = 0;
 
     items.forEach((item) => {
       const val = Number(item.value) || 0;
@@ -131,6 +140,9 @@
       else if (item.category === 'pasivos') {
         if (item.direction === 'cobrar') pasivosCobrar += val;
         else pasivosPagar += val;
+      }
+      if (isPortfolioCategory(item.category) && item.includeInPortfolio !== false) {
+        portfolioTotal += val;
       }
     });
 
@@ -149,6 +161,7 @@
       pasivosPagar,
       pasivosCobrar,
       pasivosNeto,
+      portfolioTotal,
       coreAssets,
       totalAssets,
       totalLiabilities,
@@ -401,6 +414,7 @@
   }
 
   MP.storage = {
+    isPortfolioCategory,
     createDefaultState,
     createEmptyCustomTags,
     normalizeCustomTags,
