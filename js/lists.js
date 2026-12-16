@@ -265,7 +265,7 @@
       Boolean(item.paymentFrequency) ||
       item.installmentAmount > 0 ||
       item.interestRate !== undefined ||
-      item.originalDebt > 0 ||
+      (item.originalDebt > 0 && item.originalDebt >= item.value) ||
       Boolean(item.dueDate)
     );
     const hasHousingExtras = catKey === 'vivienda' && (

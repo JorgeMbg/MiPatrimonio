@@ -63,7 +63,10 @@ function loadAppModules({ locked = false, withCryptoSubtle = true, credentials =
       this.children.push(child);
       return child;
     }
-    querySelector() {
+    querySelector(sel) {
+      if (sel === '.row-icon-slot') {
+        return { replaceWith: (node) => { this._iconNode = node; } };
+      }
       return null;
     }
     querySelectorAll() {
@@ -666,4 +669,119 @@ test('auth.js y utils.js v41: mensajes de error WebAuthn y formato de meses', as
 
   assert.equal(MP.utils.formatDateShort('2026-01-05'), '05 Ene');
   assert.equal(MP.utils.formatMonthYearShort('2026-12-16'), 'Dic 2026');
+});
+
+test('auth.js v43: resiliente ante SecurityError y QuotaExceededError con rollback en setupPin', async () => {
+  const { MP, localStorage } = loadAppModules();
+  const origGet = localStorage.getItem;
+  const origSet = localStorage.setItem;
+
+  // SecurityError al leer no debe lanzar excepción en arranque ni abrir acceso (fail-closed)
+  localStorage.getItem = () => {
+    const err = new Error('Blocked');
+    err.name = 'SecurityError';
+    throw err;
+  };
+  assert.equal(MP.auth.isLockEnabled(), false);
+  assert.equal(MP.auth.getPinLength(), 4);
+  assert.equal(await MP.auth.verifyPin('1234'), false);
+  localStorage.getItem = origGet;
+
+  // QuotaExceededError en recordFailedAttempt no rompe la pantalla de desbloqueo
+  await MP.auth.setupPin('2580');
+  const prevHash = localStorage.getItem(MP.auth.PIN_HASH_KEY);
+  localStorage.setItem = () => {
+    const err = new Error('Quota exceeded');
+    err.name = 'QuotaExceededError';
+    throw err;
+  };
+  const attemptRes = MP.auth.recordFailedAttempt();
+  assert.equal(attemptRes.attempts, 1);
+
+  // Rollback en setupPin si falla una escritura intermedia (ej. al guardar PIN_LENGTH_KEY)
+  let writes = 0;
+  localStorage.setItem = (k, v) => {
+    writes += 1;
+    if (writes === 2) {
+      const err = new Error('Quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    origSet.call(localStorage, k, v);
+  };
+  await assert.rejects(() => MP.auth.setupPin('123456'), /almacenamiento/);
+  localStorage.setItem = origSet;
+  assert.equal(localStorage.getItem(MP.auth.PIN_HASH_KEY), prevHash);
+  assert.equal(localStorage.getItem(MP.auth.PIN_LENGTH_KEY), '4');
+});
+
+test('storage.js y comparator.js v43: redondeo sub-céntimo a >0 y snapshots legacy sin desglose', () => {
+  const { MP } = loadAppModules();
+
+  // Objetivo < 0,005 € no debe persistirse con target 0
+  const parsedSubCentGoal = MP.storage.parseBackupJson(JSON.stringify({
+    version: '2.0',
+    items: [
+      {
+        id: 'i1',
+        name: 'ETF',
+        category: 'inversiones',
+        value: 100,
+        originalCost: 0.004
+      },
+      {
+        id: 'd1',
+        name: 'Préstamo',
+        category: 'pasivos',
+        value: 500,
+        installmentAmount: 0.001,
+        originalDebt: 0.004
+      },
+      {
+        id: 'v1',
+        name: 'Piso',
+        category: 'vivienda',
+        value: 100000,
+        monthlyRent: 0.002
+      }
+    ],
+    snapshots: [],
+    goal: { title: 'Meta rota', target: 0.004 }
+  }), null);
+
+  assert.equal(parsedSubCentGoal.ok, true);
+  assert.equal(parsedSubCentGoal.state.goal.target, 60000);
+  assert.equal(parsedSubCentGoal.state.items[0].originalCost, undefined);
+  assert.equal(parsedSubCentGoal.state.items[1].installmentAmount, undefined);
+  assert.equal(parsedSubCentGoal.state.items[1].originalDebt, undefined);
+  assert.equal(parsedSubCentGoal.state.items[2].monthlyRent, undefined);
+
+  // Detección de snapshots sin desglose de activos en comparator.js
+  assert.equal(MP.comparator.isUnitemizedSnapshot({ totalNet: 900, details: { cuentas: 1100, pasivosPagar: 200 }, items: [] }), true);
+  assert.equal(MP.comparator.isUnitemizedSnapshot({ totalNet: 0, details: { cuentas: 500, pasivosPagar: 500 }, items: [] }), true);
+  assert.equal(MP.comparator.isUnitemizedSnapshot({ totalNet: 0, details: { cuentas: 0 }, items: [] }), false);
+  assert.equal(MP.comparator.isUnitemizedSnapshot({ totalNet: 900, details: { cuentas: 900 }, items: [{ id: 'a1' }] }), false);
+});
+
+test('lists.js v43: deuda con originalDebt < value sin otros extras no renderiza pie vacío', () => {
+  const { MP } = loadAppModules();
+  const debtItem = MP.storage.normalizeItem({
+    id: 'd_grow',
+    name: 'Tarjeta',
+    category: 'pasivos',
+    direction: 'pagar',
+    value: 1200,
+    originalDebt: 1000,
+    date: '2026-12-16'
+  });
+  const card = MP.lists.createItemCardElement(
+    debtItem,
+    'pasivos',
+    MP.utils.CATEGORIES.pasivos,
+    MP.storage.computeTotalsFromItems([debtItem]),
+    false,
+    { readOnly: true, autoLogos: false }
+  );
+  assert.equal(card.classList.contains('has-footer'), false);
+  assert.equal(card.innerHTML.includes('16/12/2026'), true);
 });

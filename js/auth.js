@@ -16,6 +16,33 @@
   const LOCKOUT_STEPS_SEC = [30, 60, 120, 300];
   const MAX_LOCKOUT_MS = LOCKOUT_STEPS_SEC[LOCKOUT_STEPS_SEC.length - 1] * 1000;
 
+  // Accesos seguros a localStorage (evita fallos en modo privado estricto o con cuota llena)
+  function safeGet(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  function safeSet(key, value) {
+    try {
+      localStorage.setItem(key, String(value));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function safeRemove(key) {
+    try {
+      localStorage.removeItem(key);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function normalizePinLength(len) {
     const n = parseInt(len, 10);
     if (!Number.isInteger(n) || n < MIN_PIN_LENGTH || n > MAX_PIN_LENGTH) {
@@ -25,7 +52,7 @@
   }
 
   function getPinLength() {
-    return normalizePinLength(localStorage.getItem(PIN_LENGTH_KEY));
+    return normalizePinLength(safeGet(PIN_LENGTH_KEY));
   }
 
   function bufferToBase64Url(buffer) {
@@ -111,7 +138,7 @@
   }
 
   function isLockEnabled() {
-    return localStorage.getItem(LOCK_ENABLED_KEY) === '1' && Boolean(localStorage.getItem(PIN_HASH_KEY));
+    return safeGet(LOCK_ENABLED_KEY) === '1' && Boolean(safeGet(PIN_HASH_KEY));
   }
 
   function isBiometricSupported() {
@@ -119,44 +146,44 @@
   }
 
   function hasBiometric() {
-    return isLockEnabled() && Boolean(localStorage.getItem(BIO_CRED_KEY));
+    return isLockEnabled() && Boolean(safeGet(BIO_CRED_KEY));
   }
 
   function getLockoutRemainingMs() {
-    const rawUntil = Number(localStorage.getItem(PIN_LOCK_UNTIL_KEY));
+    const rawUntil = Number(safeGet(PIN_LOCK_UNTIL_KEY));
     if (!Number.isFinite(rawUntil) || rawUntil <= 0) return 0;
     const rem = rawUntil - Date.now();
     if (rem <= 0) {
-      localStorage.removeItem(PIN_LOCK_UNTIL_KEY);
+      safeRemove(PIN_LOCK_UNTIL_KEY);
       return 0;
     }
     if (rem > MAX_LOCKOUT_MS) {
-      localStorage.setItem(PIN_LOCK_UNTIL_KEY, String(Date.now() + MAX_LOCKOUT_MS));
+      safeSet(PIN_LOCK_UNTIL_KEY, Date.now() + MAX_LOCKOUT_MS);
       return MAX_LOCKOUT_MS;
     }
     return rem;
   }
 
   function getFailedAttempts() {
-    const n = parseInt(localStorage.getItem(PIN_ATTEMPTS_KEY) || '0', 10);
+    const n = parseInt(safeGet(PIN_ATTEMPTS_KEY) || '0', 10);
     return Number.isFinite(n) && n > 0 ? n : 0;
   }
 
   function recordFailedAttempt() {
     const attempts = getFailedAttempts() + 1;
-    localStorage.setItem(PIN_ATTEMPTS_KEY, String(attempts));
+    safeSet(PIN_ATTEMPTS_KEY, attempts);
     let lockoutMs = 0;
     if (attempts >= MAX_FREE_ATTEMPTS) {
       const stepIdx = Math.min(LOCKOUT_STEPS_SEC.length - 1, attempts - MAX_FREE_ATTEMPTS);
       lockoutMs = LOCKOUT_STEPS_SEC[stepIdx] * 1000;
-      localStorage.setItem(PIN_LOCK_UNTIL_KEY, String(Date.now() + lockoutMs));
+      safeSet(PIN_LOCK_UNTIL_KEY, Date.now() + lockoutMs);
     }
     return { attempts, lockoutMs };
   }
 
   function resetFailedAttempts() {
-    localStorage.removeItem(PIN_ATTEMPTS_KEY);
-    localStorage.removeItem(PIN_LOCK_UNTIL_KEY);
+    safeRemove(PIN_ATTEMPTS_KEY);
+    safeRemove(PIN_LOCK_UNTIL_KEY);
   }
 
   async function setupPin(pin) {
@@ -165,14 +192,29 @@
       throw new Error('El PIN debe tener entre 4 y 8 dígitos numéricos.');
     }
     const hashed = await hashPinForStorage(clean);
-    localStorage.setItem(PIN_HASH_KEY, hashed);
-    localStorage.setItem(PIN_LENGTH_KEY, String(clean.length));
-    localStorage.setItem(LOCK_ENABLED_KEY, '1');
+    const prevHash = safeGet(PIN_HASH_KEY);
+    const prevLen = safeGet(PIN_LENGTH_KEY);
+    const prevEnabled = safeGet(LOCK_ENABLED_KEY);
+
+    const savedAll =
+      safeSet(PIN_HASH_KEY, hashed) &&
+      safeSet(PIN_LENGTH_KEY, clean.length) &&
+      safeSet(LOCK_ENABLED_KEY, '1');
+
+    if (!savedAll) {
+      if (prevHash !== null) safeSet(PIN_HASH_KEY, prevHash);
+      else safeRemove(PIN_HASH_KEY);
+      if (prevLen !== null) safeSet(PIN_LENGTH_KEY, prevLen);
+      else safeRemove(PIN_LENGTH_KEY);
+      if (prevEnabled !== null) safeSet(LOCK_ENABLED_KEY, prevEnabled);
+      else safeRemove(LOCK_ENABLED_KEY);
+      throw new Error('No se pudo guardar el PIN: almacenamiento local lleno o restringido.');
+    }
     resetFailedAttempts();
   }
 
   async function verifyPin(pin) {
-    const stored = localStorage.getItem(PIN_HASH_KEY);
+    const stored = safeGet(PIN_HASH_KEY);
     // Fail-closed: si no hay hash almacenado, nunca conceder acceso
     if (!stored) return false;
 
@@ -204,10 +246,10 @@
   }
 
   function disableLock() {
-    localStorage.removeItem(LOCK_ENABLED_KEY);
-    localStorage.removeItem(PIN_HASH_KEY);
-    localStorage.removeItem(PIN_LENGTH_KEY);
-    localStorage.removeItem(BIO_CRED_KEY);
+    safeRemove(LOCK_ENABLED_KEY);
+    safeRemove(PIN_HASH_KEY);
+    safeRemove(PIN_LENGTH_KEY);
+    safeRemove(BIO_CRED_KEY);
     resetFailedAttempts();
   }
 
@@ -251,7 +293,9 @@
         return { ok: false, reason: 'No se pudo registrar Face ID en este dispositivo.' };
       }
 
-      localStorage.setItem(BIO_CRED_KEY, bufferToBase64Url(credential.rawId));
+      if (!safeSet(BIO_CRED_KEY, bufferToBase64Url(credential.rawId))) {
+        return { ok: false, reason: 'No se pudo guardar Face ID: almacenamiento local lleno o restringido.' };
+      }
       return { ok: true };
     } catch (err) {
       const name = err?.name || '';
@@ -266,12 +310,12 @@
   }
 
   function removeBiometric() {
-    localStorage.removeItem(BIO_CRED_KEY);
+    safeRemove(BIO_CRED_KEY);
   }
 
   async function authenticateBiometric() {
     if (!isBiometricSupported() || !hasBiometric()) return false;
-    const credId = localStorage.getItem(BIO_CRED_KEY);
+    const credId = safeGet(BIO_CRED_KEY);
     if (!credId) return false;
 
     try {

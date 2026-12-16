@@ -139,6 +139,15 @@
     return diffs.slice(0, limit);
   }
 
+  // Detecta snapshots antiguos sin desglose de activos para no inventar variaciones del 100%
+  function isUnitemizedSnapshot(snap) {
+    if (!snap || (Array.isArray(snap.items) && snap.items.length > 0)) return false;
+    if (Number(snap.totalNet) !== 0) return true;
+    const d = snap.details;
+    if (!d) return false;
+    return CATEGORY_DEFS.some((def) => (Number(d[def.key]) || 0) > 0);
+  }
+
   function renderSnapshotComparator(state, discreet) {
     const card = $('snapshot-comparator-card');
     if (!card) return;
@@ -242,7 +251,8 @@
 
     // Mayores cambios por activo (Top 3)
     const moversWrap = $('compare-movers');
-    const top = computeTopMovers(fromSnap.items, toSnap.items, 3);
+    const canCompareItems = !isUnitemizedSnapshot(fromSnap) && !isUnitemizedSnapshot(toSnap);
+    const top = canCompareItems ? computeTopMovers(fromSnap.items, toSnap.items, 3) : [];
     if (top.length > 0) {
       moversWrap.classList.remove('hidden');
       moversWrap.innerHTML =
@@ -266,6 +276,7 @@
     setFromId,
     setToId,
     itemSignedNetValue,
+    isUnitemizedSnapshot,
     buildLiveComparableSnapshot,
     computeCategoryDiffs,
     computeTopMovers,

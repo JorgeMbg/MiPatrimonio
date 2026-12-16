@@ -373,12 +373,14 @@
           try {
             setBusySubtitle('Guardando PIN...');
             await yieldPaintFrame();
+            if (lockMode !== 'setup-confirm') return;
             await auth.setupPin(code);
           } catch (err) {
-            closeLockGate(false);
+            if (lockMode === 'setup-confirm') closeLockGate(false);
             host.showToast(err?.message || 'No se pudo configurar el PIN.', 'error');
             return;
           }
+          if (lockMode !== 'setup-confirm') return;
           if (auth.isBiometricSupported()) {
             lockMode = 'bio-offer';
             showLockSubview('lock-view-bio-offer');
@@ -444,12 +446,14 @@
           try {
             setBusySubtitle('Guardando PIN...');
             await yieldPaintFrame();
+            if (lockMode !== 'change-confirm') return;
             await auth.setupPin(code);
           } catch (err) {
-            closeLockGate(false);
+            if (lockMode === 'change-confirm') closeLockGate(false);
             host.showToast(err?.message || 'No se pudo actualizar el PIN.', 'error');
             return;
           }
+          if (lockMode !== 'change-confirm') return;
           closeLockGate(false);
           host.showToast('PIN de respaldo actualizado.', 'success');
         } else {
@@ -481,7 +485,7 @@
     if (!$('lock-view-pin').classList.contains('hidden')) {
       if (/^\d$/.test(e.key)) handleLockDigit(e.key);
       else if (e.key === 'Backspace') handleLockBackspace();
-      else if (e.key === 'Escape' && lockMode !== 'unlock') closeLockGate(false);
+      else if (e.key === 'Escape' && lockMode !== 'unlock' && !pinBusy) closeLockGate(false);
     }
     return true;
   }
@@ -495,7 +499,10 @@
         triggerFaceIdUnlock(false);
       }
     });
-    $('btn-lock-cancel').addEventListener('click', () => closeLockGate(false));
+    $('btn-lock-cancel').addEventListener('click', () => {
+      if (pinBusy) return;
+      closeLockGate(false);
+    });
     document.querySelectorAll('[data-pin-len]').forEach((btn) => {
       btn.addEventListener('click', () => setDraftPinLength(Number(btn.dataset.pinLen)));
     });

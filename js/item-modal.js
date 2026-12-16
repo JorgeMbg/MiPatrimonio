@@ -888,12 +888,14 @@
       if ($('item-category').value === 'inversiones') {
         const shares = parseFloat($('item-shares').value);
         const val = parseFloat($('item-value').value);
-        if (Number.isFinite(shares) && shares > 0 && Number.isFinite(val) && val > 0) {
-          const rawUnit = val / shares;
-          const decimals = rawUnit >= 1 ? 4 : 8;
-          const roundedUnit = Number(rawUnit.toFixed(decimals));
-          if (roundedUnit > 0) {
-            $('item-unit-price').value = String(roundedUnit);
+        if (Number.isFinite(shares) && shares > 0 && Number.isFinite(val)) {
+          if (val > 0) {
+            const rawUnit = val / shares;
+            const decimals = rawUnit >= 1 ? 4 : 8;
+            const roundedUnit = Number(rawUnit.toFixed(decimals));
+            $('item-unit-price').value = roundedUnit > 0 ? String(roundedUnit) : '';
+          } else if (val === 0) {
+            $('item-unit-price').value = '';
           }
         }
       }

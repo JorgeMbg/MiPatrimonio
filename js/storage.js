@@ -155,10 +155,11 @@
     const value = MP.utils.roundMoney(MP.utils.toFiniteNonNegative(raw?.value, 0));
 
     const parsedCost = Number(raw?.originalCost);
-    const originalCost = raw?.originalCost !== undefined && raw?.originalCost !== null && raw?.originalCost !== '' &&
+    const roundedCost = raw?.originalCost !== undefined && raw?.originalCost !== null && raw?.originalCost !== '' &&
       Number.isFinite(parsedCost) && parsedCost > 0
       ? MP.utils.roundMoney(Math.min(parsedCost, 1e12))
-      : undefined;
+      : 0;
+    const originalCost = roundedCost > 0 ? roundedCost : undefined;
 
     const cleanName = typeof raw?.name === 'string'
       ? raw.name.trim().slice(0, 100)
@@ -196,7 +197,8 @@
       }
       const instAmount = Number(raw?.installmentAmount);
       if (Number.isFinite(instAmount) && instAmount > 0 && instAmount <= 1e12) {
-        item.installmentAmount = MP.utils.roundMoney(instAmount);
+        const roundedInst = MP.utils.roundMoney(instAmount);
+        if (roundedInst > 0) item.installmentAmount = roundedInst;
       }
       if (raw?.interestRate !== undefined && raw?.interestRate !== null && raw?.interestRate !== '') {
         const rate = Number(raw.interestRate);
@@ -206,7 +208,8 @@
       }
       const origDebt = Number(raw?.originalDebt);
       if (Number.isFinite(origDebt) && origDebt > 0 && origDebt <= 1e12) {
-        item.originalDebt = MP.utils.roundMoney(origDebt);
+        const roundedOrigDebt = MP.utils.roundMoney(origDebt);
+        if (roundedOrigDebt > 0) item.originalDebt = roundedOrigDebt;
       }
       if (typeof raw?.dueDate === 'string' && MP.utils.isValidISODate(raw.dueDate)) {
         item.dueDate = raw.dueDate.trim();
@@ -237,7 +240,10 @@
       if (Number.isFinite(own) && own > 0 && own <= 100) item.ownershipPct = own;
 
       const rent = Number(raw?.monthlyRent);
-      if (Number.isFinite(rent) && rent > 0 && rent <= 1e9) item.monthlyRent = MP.utils.roundMoney(rent);
+      if (Number.isFinite(rent) && rent > 0 && rent <= 1e9) {
+        const roundedRent = MP.utils.roundMoney(rent);
+        if (roundedRent > 0) item.monthlyRent = roundedRent;
+      }
 
       if (raw?.annualExpenses !== undefined && raw?.annualExpenses !== null && raw?.annualExpenses !== '') {
         const exp = Number(raw.annualExpenses);
@@ -481,12 +487,14 @@
     if (!isPlainObject(rawGoal)) return null;
     const targetNum = Number(rawGoal.target);
     if (!Number.isFinite(targetNum) || targetNum <= 0) return null;
+    const target = MP.utils.roundMoney(Math.min(targetNum, 1e12));
+    if (target <= 0) return null;
     const title = typeof rawGoal.title === 'string'
       ? rawGoal.title.trim().slice(0, 60)
       : '';
     return {
       title: title || 'Objetivo de Patrimonio',
-      target: MP.utils.roundMoney(Math.min(targetNum, 1e12))
+      target
     };
   }
 
@@ -853,11 +861,14 @@
 
     if (password) {
       const encryptedEnvelope = await encryptBackupPayload(payload, password);
+      if (typeof options.shouldAbort === 'function' && options.shouldAbort()) {
+        return { encrypted: true, aborted: true };
+      }
       downloadTextFile(
         `mipatrimonio_v2_backup_cifrado_${today}.json`,
         JSON.stringify(encryptedEnvelope)
       );
-      return { encrypted: true };
+      return { encrypted: true, aborted: false };
     }
 
     const compactJson = JSON.stringify(payload);

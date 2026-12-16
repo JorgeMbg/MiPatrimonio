@@ -27,6 +27,10 @@
   let pendingCorruptRaw = null;
   let pendingSwReload = false;
   let confirmCallback = null;
+  let exportInFlight = false;
+  let exportOpSeq = 0;
+  let importDecryptInFlight = false;
+  let importDecryptSeq = 0;
 
   let searchDebounceTimer = null;
   let userNameSaveTimer = null;
@@ -117,6 +121,8 @@
     searchQuery = '';
     pendingEncryptedImportText = null;
     pendingCorruptRaw = null;
+    exportOpSeq += 1;
+    importDecryptSeq += 1;
 
     document.querySelectorAll('.modal-overlay.is-open').forEach((m) => closeModal(m.id));
     ['form-item', 'form-folder', 'form-goal', 'form-snapshot', 'form-export', 'form-import-password'].forEach((id) => {
@@ -301,11 +307,13 @@
       confirmCallback = null;
     }
     if (id === 'modal-import-password') {
+      importDecryptSeq += 1;
       pendingEncryptedImportText = null;
       const pw = $('import-password');
       if (pw) pw.value = '';
     }
     if (id === 'modal-export') {
+      exportOpSeq += 1;
       const p1 = $('export-password');
       const p2 = $('export-password-confirm');
       if (p1) p1.value = '';
@@ -881,13 +889,14 @@
 
   function submitGoalForm() {
     const title = $('goal-input-title').value.trim().slice(0, 60) || 'Objetivo de Patrimonio';
-    const target = parseFloat($('goal-input-target').value);
+    const rawTarget = parseFloat($('goal-input-target').value);
+    const target = Number.isFinite(rawTarget) ? utils.roundMoney(rawTarget) : NaN;
     if (!Number.isFinite(target) || target <= 0 || target > 1e12) {
       showToast('Introduce un objetivo válido mayor que 0 €.', 'error');
       return;
     }
     const prevGoal = { ...state.goal };
-    state.goal = { title, target: utils.roundMoney(target) };
+    state.goal = { title, target };
     if (!persistState()) {
       state.goal = prevGoal;
       return;
@@ -1118,6 +1127,7 @@
   }
 
   async function submitExportForm() {
+    if (exportInFlight) return;
     const encrypt = Boolean($('toggle-export-encrypt')?.checked);
     let password = '';
     if (encrypt) {
@@ -1135,7 +1145,8 @@
     }
 
     const btn = $('btn-confirm-export');
-    const prevText = btn ? btn.textContent : '';
+    const mySeq = ++exportOpSeq;
+    exportInFlight = true;
     if (btn) {
       btn.disabled = true;
       btn.textContent = encrypt ? 'Cifrando...' : 'Generando...';
@@ -1144,8 +1155,13 @@
       // En copias sin cifrar se ejecuta síncrono en el gesto del clic (clave en iOS Safari standalone)
       if (encrypt) {
         await yieldPaintFrame();
+        if (mySeq !== exportOpSeq || !appHydrated) return;
       }
-      const res = await storage.exportBackupJson(state, { password });
+      const res = await storage.exportBackupJson(state, {
+        password,
+        shouldAbort: () => mySeq !== exportOpSeq || !appHydrated
+      });
+      if (res?.aborted || mySeq !== exportOpSeq || !appHydrated) return;
       closeModal('modal-export');
       showToast(
         res.encrypted
@@ -1154,11 +1170,14 @@
         'success'
       );
     } catch (err) {
-      showToast(err?.message || 'No se pudo generar la copia de seguridad.', 'error');
+      if (mySeq === exportOpSeq && appHydrated) {
+        showToast(err?.message || 'No se pudo generar la copia de seguridad.', 'error');
+      }
     } finally {
+      exportInFlight = false;
       if (btn) {
         btn.disabled = false;
-        btn.textContent = prevText || 'Descargar';
+        btn.textContent = 'Descargar';
       }
     }
   }
@@ -1195,6 +1214,7 @@
   }
 
   async function submitImportPasswordForm() {
+    if (importDecryptInFlight) return;
     const rawEncrypted = pendingEncryptedImportText;
     const password = $('import-password')?.value || '';
     if (!rawEncrypted) {
@@ -1207,14 +1227,17 @@
     }
 
     const btn = $('btn-confirm-import-password');
-    const prevText = btn ? btn.textContent : '';
+    const mySeq = ++importDecryptSeq;
+    importDecryptInFlight = true;
     if (btn) {
       btn.disabled = true;
       btn.textContent = 'Descifrando...';
     }
     try {
       await yieldPaintFrame();
+      if (mySeq !== importDecryptSeq || !appHydrated) return;
       const dec = await storage.decryptBackupPayload(rawEncrypted, password);
+      if (mySeq !== importDecryptSeq || !appHydrated) return;
       if (!dec.ok) {
         showToast(dec.error, 'error');
         return;
@@ -1222,9 +1245,10 @@
       closeModal('modal-import-password');
       proceedWithPlaintextImport(dec.plaintext);
     } finally {
+      importDecryptInFlight = false;
       if (btn) {
         btn.disabled = false;
-        btn.textContent = prevText || 'Abrir';
+        btn.textContent = 'Abrir';
       }
     }
   }
