@@ -1,8 +1,9 @@
 (() => {
   const MP = window.MiPatrimonio;
-  const { utils, logos, storage, auth, charts, lists, comparator, itemModal, lockUI } = MP;
+  const { utils, logos, storage, auth, charts, lists, comparator, itemModal, lockUI, demo } = MP;
 
   let state = storage.createDefaultState();
+  let demoMode = false;
   let activeView = 'resumen';
   let activeFilter = 'all';
   let searchQuery = '';
@@ -57,15 +58,124 @@
     return new Promise((resolve) => setTimeout(resolve, 0));
   }
 
+  function hasDemoUrlParam() {
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      const val = (params.get('demo') || '').toLowerCase();
+      return val === '1' || val === 'true';
+    } catch {
+      return false;
+    }
+  }
+
+  function clearDemoUrlParam() {
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('demo')) {
+        url.searchParams.delete('demo');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    } catch {}
+  }
+
+  function syncDemoUI() {
+    const banner = $('demo-banner');
+    if (banner) banner.classList.toggle('hidden', !demoMode);
+    const titleEl = $('demo-settings-title');
+    const descEl = $('demo-settings-desc');
+    if (titleEl) {
+      titleEl.textContent = demoMode ? 'Salir del Modo Demo' : 'Modo Demo';
+    }
+    if (descEl) {
+      descEl.textContent = demoMode
+        ? 'Activo · Pulsa para volver a tus datos reales'
+        : 'Explora un patrimonio de ejemplo sin tocar tus datos';
+    }
+  }
+
+  function resetTransientUiState() {
+    activeFilter = 'all';
+    searchQuery = '';
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+    clearTimeout(userNameSaveTimer);
+    userNameSaveTimer = null;
+    userNameDirty = false;
+    const searchEl = $('search-input');
+    if (searchEl) searchEl.value = '';
+    document.querySelectorAll('[data-filter]').forEach((c) => {
+      c.classList.toggle('is-active', c.dataset.filter === 'all');
+    });
+    expandedGroups.clear();
+    itemModal.invalidateTotalsCache();
+    comparator.reset();
+  }
+
+  function enterDemoMode({ silent = false } = {}) {
+    if (!demo || typeof demo.createDemoState !== 'function') return;
+    flushUserNameSave();
+    demoMode = true;
+    appHydrated = true;
+    resetTransientUiState();
+    state = demo.createDemoState(state.settings);
+    logos.setExternalEnabled(state.settings.autoLogos !== false);
+    applyTheme(state.settings.theme);
+    syncDemoUI();
+    activeView = 'resumen';
+    document.querySelectorAll('.view-panel').forEach((p) => {
+      p.classList.toggle('is-active', p.dataset.view === 'resumen');
+    });
+    document.querySelectorAll('[data-nav]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.nav === 'resumen');
+    });
+    renderAll();
+    window.scrollTo(0, 0);
+    checkHeaderScroll();
+    if (!silent) {
+      showToast('Modo Demo activado. Tus datos reales están a salvo.', 'info');
+    }
+  }
+
+  function exitDemoMode() {
+    if (!demoMode) return;
+    demoMode = false;
+    clearDemoUrlParam();
+    resetTransientUiState();
+    syncDemoUI();
+    activeView = 'resumen';
+    document.querySelectorAll('.view-panel').forEach((p) => {
+      p.classList.toggle('is-active', p.dataset.view === 'resumen');
+    });
+    document.querySelectorAll('[data-nav]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.nav === 'resumen');
+    });
+    hydrateAppFromStorage({ skipUrlDemo: true });
+    window.scrollTo(0, 0);
+    checkHeaderScroll();
+    showToast('Has salido del Modo Demo. Tus datos reales siguen intactos.', 'success');
+  }
+
+  function guardNotDemoMode() {
+    if (!demoMode) return false;
+    showToast('Sal del Modo Demo para cambiar tus datos o ajustes de seguridad reales.', 'info');
+    return true;
+  }
+
   // =========================================================================
   // Inicialización y ciclo de vida
   // =========================================================================
-  function hydrateAppFromStorage() {
+  function hydrateAppFromStorage({ skipUrlDemo = false } = {}) {
     const loaded = storage.loadState();
     state = loaded.state;
     appHydrated = true;
     itemModal.invalidateTotalsCache();
 
+    if (!skipUrlDemo && !loaded.corrupted && !auth.isLockEnabled() && hasDemoUrlParam()) {
+      enterDemoMode({ silent: true });
+      return;
+    }
+
+    syncDemoUI();
     logos.setExternalEnabled(state.settings.autoLogos !== false);
     applyTheme(state.settings.theme);
     renderAll();
@@ -109,6 +219,8 @@
     userNameSaveTimer = null;
     userNameDirty = false;
     setPrivacyCurtain(false);
+    demoMode = false;
+    syncDemoUI();
     logos.setExternalEnabled(false);
     state = storage.createDefaultState();
     appHydrated = false;
@@ -267,6 +379,7 @@
   }
 
   function persistState() {
+    if (demoMode) return true;
     const ok = storage.saveState(state);
     if (!ok) {
       const reason = storage.getLastSaveError ? storage.getLastSaveError() : 'unknown';
@@ -346,7 +459,9 @@
   function applyTheme(theme) {
     const cleanTheme = theme === 'light' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', cleanTheme);
-    try { localStorage.setItem(storage.THEME_KEY, cleanTheme); } catch {}
+    if (!demoMode) {
+      try { localStorage.setItem(storage.THEME_KEY, cleanTheme); } catch {}
+    }
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.setAttribute('content', cleanTheme === 'light' ? '#f4f6fa' : '#0b0d12');
@@ -729,6 +844,7 @@
 
   function renderSettingsView() {
     dirtyViews.ajustes = false;
+    syncDemoUI();
     const discreet = state.settings.discreetMode;
     $('toggle-dark-mode').checked = state.settings.theme === 'dark';
     $('toggle-discreet-mode').checked = discreet;
@@ -1358,7 +1474,7 @@
         }
         return;
       }
-      if (e.key === storage.STORAGE_KEY && appHydrated) {
+      if (e.key === storage.STORAGE_KEY && appHydrated && !demoMode) {
         const reloaded = storage.loadState();
         if (!reloaded.corrupted) {
           state = reloaded.state;
@@ -1379,6 +1495,12 @@
     $('btn-discreet-header').addEventListener('click', () => setDiscreetMode(!state.settings.discreetMode));
     $('btn-open-add').addEventListener('click', () => itemModal.openItemModal(null));
     $('btn-empty-add').addEventListener('click', () => itemModal.openItemModal(null));
+    $('btn-empty-demo')?.addEventListener('click', () => enterDemoMode());
+    $('btn-exit-demo')?.addEventListener('click', exitDemoMode);
+    $('btn-toggle-demo')?.addEventListener('click', () => {
+      if (demoMode) exitDemoMode();
+      else enterDemoMode();
+    });
 
     const heroAmountEl = $('hero-net-worth');
     heroAmountEl.addEventListener('click', () => {
@@ -1503,6 +1625,10 @@
 
     // Ajustes -> Seguridad
     $('toggle-app-lock').addEventListener('change', async (e) => {
+      if (guardNotDemoMode()) {
+        e.target.checked = auth.isLockEnabled();
+        return;
+      }
       if (e.target.checked) {
         e.target.checked = false;
         lockUI.openLockPinMode('setup-first');
@@ -1522,6 +1648,10 @@
     });
 
     $('toggle-faceid').addEventListener('change', async (e) => {
+      if (guardNotDemoMode()) {
+        e.target.checked = auth.hasBiometric();
+        return;
+      }
       if (e.target.checked) {
         const res = await auth.registerBiometric();
         if (res.ok) {
@@ -1547,10 +1677,15 @@
     });
 
     $('btn-change-pin').addEventListener('click', () => {
+      if (guardNotDemoMode()) return;
       lockUI.openLockPinMode('change-verify');
     });
 
     $('toggle-hide-background')?.addEventListener('change', (e) => {
+      if (guardNotDemoMode()) {
+        e.target.checked = state.settings.hideOnBackground !== false;
+        return;
+      }
       const prev = state.settings.hideOnBackground;
       const next = Boolean(e.target.checked);
       state.settings.hideOnBackground = next;
@@ -1579,7 +1714,10 @@
       submitExportForm();
     });
 
-    $('btn-import-backup').addEventListener('click', () => $('input-import-file').click());
+    $('btn-import-backup').addEventListener('click', () => {
+      if (guardNotDemoMode()) return;
+      $('input-import-file').click();
+    });
     $('input-import-file').addEventListener('change', handleImportFile);
     $('btn-confirm-import-password')?.addEventListener('click', submitImportPasswordForm);
     $('form-import-password')?.addEventListener('submit', (e) => {
@@ -1606,6 +1744,7 @@
     });
 
     $('btn-reset-data').addEventListener('click', () => {
+      if (guardNotDemoMode()) return;
       openConfirm({
         title: 'Borrar todos los datos',
         message: 'Se eliminarán todos tus activos, pasivos y snapshots de este navegador. Te recomendamos exportar una copia antes.',

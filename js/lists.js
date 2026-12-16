@@ -714,16 +714,19 @@
 
     const emptyCard = $('empty-portfolio-state');
     if (emptyCard) {
+      const demoBtn = $('btn-empty-demo');
       if (totalItemsCount === 0) {
         emptyCard.classList.remove('hidden');
         $('empty-portfolio-title').textContent = 'Tu patrimonio está vacío';
         $('empty-portfolio-desc').textContent = 'Añade tu primera cuenta, inversión, vivienda o deuda para empezar a ver tus apartados y gráficos.';
         $('btn-empty-add').classList.remove('hidden');
+        if (demoBtn) demoBtn.classList.remove('hidden');
       } else if (visibleBlocksCount === 0) {
         emptyCard.classList.remove('hidden');
         $('empty-portfolio-title').textContent = 'Sin resultados';
         $('empty-portfolio-desc').textContent = 'Ningún elemento coincide con tu búsqueda actual.';
         $('btn-empty-add').classList.add('hidden');
+        if (demoBtn) demoBtn.classList.add('hidden');
       } else {
         emptyCard.classList.add('hidden');
       }

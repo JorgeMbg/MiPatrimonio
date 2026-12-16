@@ -122,6 +122,24 @@
   function removeCustomTag(cat, tagName) {
     const state = getState();
     const customs = getCategoryCustomTags(cat);
+    const normTarget = utils.normalizeText(tagName).trim();
+
+    const linkedCount = (state.items || []).filter((it) => {
+      if (it.category !== cat) return false;
+      const manualNorm = it.tag ? utils.normalizeText(it.tag).trim() : '';
+      if (manualNorm === normTarget) return true;
+      const resolvedNorm = utils.normalizeText(utils.getItemTagLabel(it, customs)).trim();
+      return resolvedNorm === normTarget;
+    }).length;
+
+    if (linkedCount > 0) {
+      host.showToast(
+        `No puedes borrar "${tagName}": tiene ${linkedCount} ${linkedCount === 1 ? 'elemento vinculado' : 'elementos vinculados'}.`,
+        'error'
+      );
+      return;
+    }
+
     const prevCustoms = [...customs];
     state.customTags[cat] = customs.filter((t) => t !== tagName);
     if (!host.persistState()) {

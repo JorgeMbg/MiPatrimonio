@@ -9,15 +9,15 @@
 
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com https://assets.coincap.io; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- PWA & iOS -->
-  <link rel="manifest" href="./manifest.json?v=43">
+  <link rel="manifest" href="./manifest.json?v=44">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="./icono.png?v=43">
-  <link rel="icon" type="image/png" href="./icono.png?v=43">
+  <link rel="apple-touch-icon" href="./icono.png?v=44">
+  <link rel="icon" type="image/png" href="./icono.png?v=44">
 
-  <link rel="stylesheet" href="./css/styles.css?v=43">
-  <script src="./js/boot.js?v=43"></script>
+  <link rel="stylesheet" href="./css/styles.css?v=44">
+  <script src="./js/boot.js?v=44"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -62,6 +62,15 @@
     </header>
 
     <main class="app-main">
+      <!-- BANNER MODO DEMO (solo visible cuando está activo en memoria) -->
+      <div class="demo-banner hidden" id="demo-banner" role="status" aria-live="polite">
+        <div class="demo-banner-info">
+          <span class="demo-banner-dot" aria-hidden="true"></span>
+          <span><strong>Modo Demo</strong> · Datos de ejemplo (no se guardan cambios)</span>
+        </div>
+        <button type="button" class="demo-banner-exit" id="btn-exit-demo">Salir</button>
+      </div>
+
       <!-- ==================== VISTA 1: RESUMEN ==================== -->
       <section class="view-panel is-active" data-view="resumen">
         <!-- Hero Numérico (Estilo B) -->
@@ -166,7 +175,10 @@
         <div class="card empty-portfolio-card hidden" id="empty-portfolio-state">
           <div class="empty-portfolio-title" id="empty-portfolio-title">Tu patrimonio está vacío</div>
           <p class="form-helper" id="empty-portfolio-desc">Añade tu primera cuenta, inversión, vivienda o deuda para empezar a ver tus apartados y gráficos.</p>
-          <button type="button" class="btn-primary-pill" id="btn-empty-add">+ Añadir primer elemento</button>
+          <div class="empty-portfolio-actions">
+            <button type="button" class="btn-primary-pill" id="btn-empty-add">+ Añadir primer elemento</button>
+            <button type="button" class="btn-secondary-pill" id="btn-empty-demo">Probar con datos demo</button>
+          </div>
         </div>
 
         <!-- Listas Fintech por Categoría (Estilo B — solo visibles si tienen datos) -->
@@ -435,6 +447,14 @@
               </div>
               <span class="card-caption tabular" id="storage-usage-pct">0%</span>
             </div>
+
+            <button type="button" class="settings-row is-clickable" id="btn-toggle-demo">
+              <div class="settings-label-wrap">
+                <span class="settings-label" id="demo-settings-title">Modo Demo</span>
+                <span class="settings-desc" id="demo-settings-desc">Explora un patrimonio de ejemplo sin tocar tus datos</span>
+              </div>
+              <span class="chevron">›</span>
+            </button>
 
             <button type="button" class="settings-row is-clickable" id="btn-export-backup">
               <div class="settings-label-wrap">
@@ -911,7 +931,7 @@
     <!-- Sub-vista 1: Face ID Protagonista -->
     <div class="lock-subview hidden" id="lock-view-faceid">
       <div class="lock-brand-avatar">
-        <img src="./icono.png?v=43" alt="MiPatrimonio" decoding="async">
+        <img src="./icono.png?v=44" alt="MiPatrimonio" decoding="async">
       </div>
       <h2 class="lock-heading">MiPatrimonio</h2>
       <p class="lock-caption" id="lock-faceid-status">Protegido con Face ID</p>
@@ -1006,7 +1026,7 @@
   <!-- CORTINA DE PRIVACIDAD EN SEGUNDO PLANO -->
   <div class="privacy-curtain" id="privacy-curtain" aria-hidden="true">
     <div class="lock-brand-avatar">
-      <img src="./icono.png?v=43" alt="" decoding="async">
+      <img src="./icono.png?v=44" alt="" decoding="async">
     </div>
     <span class="privacy-curtain-title">MiPatrimonio</span>
   </div>
@@ -1015,15 +1035,16 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=43"></script>
-  <script defer src="./js/logos.js?v=43"></script>
-  <script defer src="./js/storage.js?v=43"></script>
-  <script defer src="./js/auth.js?v=43"></script>
-  <script defer src="./js/charts.js?v=43"></script>
-  <script defer src="./js/lists.js?v=43"></script>
-  <script defer src="./js/comparator.js?v=43"></script>
-  <script defer src="./js/item-modal.js?v=43"></script>
-  <script defer src="./js/lock-ui.js?v=43"></script>
-  <script defer src="./js/app.js?v=43"></script>
+  <script defer src="./js/utils.js?v=44"></script>
+  <script defer src="./js/logos.js?v=44"></script>
+  <script defer src="./js/storage.js?v=44"></script>
+  <script defer src="./js/auth.js?v=44"></script>
+  <script defer src="./js/charts.js?v=44"></script>
+  <script defer src="./js/lists.js?v=44"></script>
+  <script defer src="./js/comparator.js?v=44"></script>
+  <script defer src="./js/item-modal.js?v=44"></script>
+  <script defer src="./js/lock-ui.js?v=44"></script>
+  <script defer src="./js/demo.js?v=44"></script>
+  <script defer src="./js/app.js?v=44"></script>
 </body>
 </html>

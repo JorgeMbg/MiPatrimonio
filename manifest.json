@@ -4,13 +4,13 @@
   "description": "Controla tu patrimonio neto, inversiones, pasivos y objetivos 100% offline",
   "icons": [
     {
-      "src": "./icono.png?v=43",
+      "src": "./icono.png?v=44",
       "type": "image/png",
       "sizes": "192x192",
       "purpose": "any maskable"
     },
     {
-      "src": "./icono.png?v=43",
+      "src": "./icono.png?v=44",
       "type": "image/png",
       "sizes": "512x512",
       "purpose": "any maskable"
