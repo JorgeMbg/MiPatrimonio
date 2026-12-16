@@ -1261,6 +1261,16 @@ button:focus:not(:focus-visible),
   height: 24px;
 }
 
+.cat-icon.is-gold-tag {
+  background: #d69601;
+  color: #ffffff;
+}
+
+.cat-icon.is-gold-tag svg {
+  width: 100%;
+  height: 100%;
+}
+
 .row-left {
   display: flex;
   align-items: center;

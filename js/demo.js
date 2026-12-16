@@ -40,7 +40,7 @@
     const nextCreated = () => baseCreated + (seq++) * 60000;
 
     const rawItems = [
-      // ==================== CUENTAS BANCARIAS (98.500 € · 5 bancos + depósito) ====================
+      // ==================== CUENTAS BANCARIAS (170.000 € · 5 bancos + depósito) ====================
       {
         id: 'demo_cta_bbva',
         name: 'BBVA Cuenta Nómina',
@@ -64,7 +64,7 @@
         name: 'Trade Republic Efectivo',
         category: 'cuentas',
         tag: 'Cuenta remunerada',
-        value: 28500,
+        value: 100000,
         notes: 'Remuneración 3,00% TAE con abono mensual de intereses',
         date: today,
         createdAt: nextCreated()
@@ -304,6 +304,7 @@
         name: 'Rolex Submariner Date',
         category: 'otros',
         tag: 'Relojes y joyas',
+        groupByTag: false,
         value: 13800,
         originalCost: 10500,
         notes: 'Full set con caja, garantía y papeles (2022)',
@@ -315,6 +316,7 @@
         name: 'Omega Speedmaster Moonwatch',
         category: 'otros',
         tag: 'Relojes y joyas',
+        groupByTag: false,
         value: 6400,
         originalCost: 5900,
         date: d14,
@@ -345,7 +347,7 @@
       // ==================== VIVIENDA (845.000 € · Casa principal, Segunda residencia, Garaje) ====================
       {
         id: 'demo_viv_principal',
-        name: 'Vivienda Habitual (Chamartín)',
+        name: 'Vivienda Habitual',
         category: 'vivienda',
         tag: 'Vivienda habitual',
         value: 520000,
@@ -362,13 +364,13 @@
       },
       {
         id: 'demo_viv_segunda',
-        name: 'Apartamento Costa Blanca',
+        name: 'Apartamento Costa Brava',
         category: 'vivienda',
         tag: 'Segunda residencia',
         value: 285000,
         originalCost: 245000,
-        location: 'Jávea, Alicante',
-        cadastralRef: '03082A004000890002RT',
+        location: 'Begur, Cataluña',
+        cadastralRef: '17013A004000890002RT',
         areaSqm: 84,
         ownershipPct: 100,
         monthlyRent: 1350,
@@ -518,7 +520,8 @@
   function createDemoState(baseSettings = {}) {
     const state = storage.createDefaultState();
     const groupOverrides = {
-      'inversiones::etf': { name: 'ETFs Indexados' }
+      'inversiones::etf': { name: 'ETFs Indexados', logoQuery: 'Trade Republic' },
+      'inversiones::fondo indexado': { name: 'Fondos Indexados', logoQuery: 'MyInvestor' }
     };
     const items = buildDemoItems();
 

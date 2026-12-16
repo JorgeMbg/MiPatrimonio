@@ -957,3 +957,88 @@ test('storage.js + auth.js v48: bóveda AES-256-GCM en localStorage, fail-closed
   const plainLoaded = await MP.storage.loadStateAsync(null);
   assert.equal(plainLoaded.state.items[0].name, 'BBVA Secreto');
 });
+
+test('demo.js y logos.js v49: Trade Republic 100k, logos de carpetas, relojes separados + Omega y logo vectorial de Oro', () => {
+  const { MP } = loadAppModules();
+  MP.logos.setExternalEnabled(true);
+
+  const demoState = MP.demo.createDemoState({ theme: 'dark', autoLogos: true });
+  const byId = new Map(demoState.items.map((it) => [it.id, it]));
+
+  // Trade Republic Efectivo en 100.000 €
+  assert.equal(byId.get('demo_cta_tr').value, 100000);
+
+  // Logos de carpetas ETFs Indexados (Trade Republic) y Fondos Indexados (MyInvestor)
+  assert.equal(demoState.groupOverrides['inversiones::etf'].name, 'ETFs Indexados');
+  assert.equal(demoState.groupOverrides['inversiones::etf'].logoQuery, 'Trade Republic');
+  assert.equal(demoState.groupOverrides['inversiones::fondo indexado'].name, 'Fondos Indexados');
+  assert.equal(demoState.groupOverrides['inversiones::fondo indexado'].logoQuery, 'MyInvestor');
+
+  const etfGroupSpec = MP.logos.resolveGroupLogoSpec(
+    'ETF',
+    demoState.items.filter((it) => it.tag === 'ETF'),
+    'inversiones',
+    { autoLogos: true, logoOverride: demoState.groupOverrides['inversiones::etf'].logoQuery }
+  );
+  assert.equal(etfGroupSpec.imgUrl.includes('traderepublic.com'), true);
+
+  const fundGroupSpec = MP.logos.resolveGroupLogoSpec(
+    'Fondo indexado',
+    demoState.items.filter((it) => it.tag === 'Fondo indexado'),
+    'inversiones',
+    { autoLogos: true, logoOverride: demoState.groupOverrides['inversiones::fondo indexado'].logoQuery }
+  );
+  assert.equal(fundGroupSpec.imgUrl.includes('myinvestor.es'), true);
+
+  // Relojes separados (sin agrupar pese al mismo tag) y detección de Omega + catálogo de relojes
+  const rolex = byId.get('demo_oth_rolex');
+  const omega = byId.get('demo_oth_omega');
+  assert.equal(rolex.tag, 'Relojes y joyas');
+  assert.equal(omega.tag, 'Relojes y joyas');
+  assert.equal(rolex.groupByTag, false);
+  assert.equal(omega.groupByTag, false);
+
+  const otrosIndexed = demoState.items
+    .map((item, origIndex) => ({ item, origIndex }))
+    .filter(({ item }) => item.category === 'otros');
+  const otrosEntries = MP.lists.buildCategoryEntries(otrosIndexed, 'otros', [], demoState.groupOverrides);
+  assert.equal(otrosEntries.some((e) => e.type === 'item' && e.item.id === 'demo_oth_rolex'), true);
+  assert.equal(otrosEntries.some((e) => e.type === 'item' && e.item.id === 'demo_oth_omega'), true);
+  assert.equal(otrosEntries.some((e) => e.type === 'group' && e.label === 'Relojes y joyas'), false);
+
+  const omegaSpec = MP.logos.resolveLogoSpec(omega, { autoLogos: true });
+  assert.equal(omegaSpec.imgUrl.includes('omegawatches.com'), true);
+  assert.equal(omegaSpec.fallbackBadge.label, 'Ω');
+
+  const tudorSpec = MP.logos.resolveLogoSpec({ name: 'Tudor Black Bay 58', category: 'otros' }, { autoLogos: true });
+  assert.equal(tudorSpec.imgUrl.includes('tudorwatch.com'), true);
+
+  // Viviendas actualizadas
+  assert.equal(byId.get('demo_viv_principal').name, 'Vivienda Habitual');
+  assert.equal(byId.get('demo_viv_principal').location, 'Madrid');
+  assert.equal(byId.get('demo_viv_segunda').name, 'Apartamento Costa Brava');
+  assert.equal(byId.get('demo_viv_segunda').location, 'Begur, Cataluña');
+
+  // Icono vectorial dedicado para carpeta Oro e ítem sin marca con tag Oro (sin falsos positivos en eToro/Ahorro)
+  const goldItems = demoState.items.filter((it) => it.tag === 'Oro');
+  const goldGroupSpec = MP.logos.resolveGroupLogoSpec('Oro', goldItems, 'inversiones', { autoLogos: true });
+  assert.equal(goldGroupSpec.source, 'group-gold');
+  assert.equal(goldGroupSpec.customIconClass, 'is-gold-tag');
+  assert.equal(goldGroupSpec.customSvg.includes('#d69601'), true);
+
+  const goldOverrideSpec = MP.logos.resolveGroupLogoSpec('Metales', [], 'inversiones', { autoLogos: true, logoOverride: 'Oro' });
+  assert.equal(goldOverrideSpec.customIconClass, 'is-gold-tag');
+
+  const goldBarEl = MP.logos.renderIconElement(byId.get('demo_inv_gold_bar'), MP.utils.CATEGORIES.inversiones, 'inversiones', { autoLogos: true });
+  assert.equal(goldBarEl.className.includes('is-gold-tag'), true);
+
+  // Invesco Physical Gold ETC mantiene su logo propio de Invesco
+  const goldEtcSpec = MP.logos.resolveLogoSpec(byId.get('demo_inv_gold_etc'), { autoLogos: true });
+  assert.equal(goldEtcSpec.imgUrl.includes('invesco.com'), true);
+
+  // Sin falsos positivos con subcadena "oro" (eToro, Ahorro, Tesoro)
+  const ahorroGroupSpec = MP.logos.resolveGroupLogoSpec('Ahorro', [], 'cuentas', { autoLogos: true });
+  assert.equal(ahorroGroupSpec.customIconClass, undefined);
+  const etoroGroupSpec = MP.logos.resolveGroupLogoSpec('eToro', [], 'inversiones', { autoLogos: true });
+  assert.equal(etoroGroupSpec.imgUrl.includes('etoro.com'), true);
+});

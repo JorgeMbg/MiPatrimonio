@@ -165,6 +165,17 @@
     { keys: ['nintendo'], domain: 'nintendo.com', label: 'NTN', bg: '#e60012', fg: '#ffffff' },
     { keys: ['lego'], domain: 'lego.com', label: 'LEGO', bg: '#d01012', fg: '#ffcf00' },
     { keys: ['rolex'], domain: 'rolex.com', label: 'RLX', bg: '#006039', fg: '#ffffff' },
+    { keys: ['omega'], domain: 'omegawatches.com', label: 'Ω', bg: '#111111', fg: '#ffffff' },
+    { keys: ['tudor'], domain: 'tudorwatch.com', label: 'TDR', bg: '#111111', fg: '#ffffff' },
+    { keys: ['cartier'], domain: 'cartier.com', label: 'CTR', bg: '#7f1d1d', fg: '#ffffff' },
+    { keys: ['tag heuer', 'tagheuer'], domain: 'tagheuer.com', label: 'TAG', bg: '#111111', fg: '#ffffff' },
+    { keys: ['seiko', 'grand seiko'], domain: 'seikowatches.com', label: 'SKO', bg: '#0f172a', fg: '#ffffff' },
+    { keys: ['patek philippe', 'patek'], domain: 'patek.com', label: 'PP', bg: '#1e293b', fg: '#e2c275' },
+    { keys: ['audemars piguet', 'audemars'], domain: 'audemarspiguet.com', label: 'AP', bg: '#111827', fg: '#ffffff' },
+    { keys: ['breitling'], domain: 'breitling.com', label: 'BRT', bg: '#facc15', fg: '#111827' },
+    { keys: ['longines'], domain: 'longines.com', label: 'LNG', bg: '#0b2545', fg: '#ffffff' },
+    { keys: ['tissot'], domain: 'tissotwatches.com', label: 'TIS', bg: '#dc2626', fg: '#ffffff' },
+    { keys: ['casio', 'g-shock', 'gshock'], domain: 'casio.com', label: 'CSO', bg: '#1d4ed8', fg: '#ffffff' },
     { keys: ['pokemon'], domain: 'pokemon.com', label: 'PKM', bg: '#facc15', fg: '#1e3a8a' }
   ];
 
@@ -380,9 +391,18 @@
   // Icono temático dedicado para Criptomoneda (₿ grande sin círculo, en el naranja de Otros Activos)
   const CRYPTO_B_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 5.5h5.8a3.1 3.1 0 0 1 0 6.2H7.5"/><path d="M7.5 11.7h6.6a3.3 3.3 0 0 1 0 6.6H7.5"/><line x1="7.5" y1="5.5" x2="7.5" y2="18.3"/><line x1="10" y1="2.8" x2="10" y2="5.5"/><line x1="13" y1="2.8" x2="13" y2="5.5"/><line x1="10" y1="18.3" x2="10" y2="21.2"/><line x1="13" y1="18.3" x2="13" y2="21.2"/></svg>`;
 
+  // Icono temático dedicado para Oro (3 lingotes en pirámide sobre fondo dorado #d69601)
+  const GOLD_BAR_PATH = '<path d="M-4.6-6.5H4.6Q6.8-6.5 7.5-4.4L9.6 3.5Q10.3 6.5 7.3 6.5H-7.3Q-10.3 6.5-9.6 3.5L-7.5-4.4Q-6.8-6.5-4.6-6.5Z" fill="#ffffff"/><path d="M-5.6 3.8L4.9-3.3L6.7 3.8Z" fill="#d69601" stroke="#d69601" stroke-width="0.6" stroke-linejoin="round"/>';
+  const GOLD_BARS_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true"><g transform="translate(32 23.5)">${GOLD_BAR_PATH}</g><g transform="translate(19.5 40.5)">${GOLD_BAR_PATH}</g><g transform="translate(44.5 40.5)">${GOLD_BAR_PATH}</g></svg>`;
+
   function isCryptoTagLabel(label) {
     const norm = MP.utils.normalizeText(label || '').trim();
     return norm.includes('cripto') || norm.includes('crypto');
+  }
+
+  function isGoldTagLabel(label) {
+    const norm = MP.utils.normalizeText(label || '').trim();
+    return /(^|[^a-z0-9])(oro|gold)($|[^a-z0-9])/.test(norm);
   }
 
   function applyFallbackContent(el, catMeta, iconClass, fallbackBadge, customSvg = null, customIconClass = '') {
@@ -489,6 +509,9 @@
       if (isCryptoTagLabel(effectiveTag)) {
         spec.customSvg = CRYPTO_B_SVG;
         spec.customIconClass = 'is-crypto-tag';
+      } else if (isGoldTagLabel(effectiveTag)) {
+        spec.customSvg = GOLD_BARS_SVG;
+        spec.customIconClass = 'is-gold-tag';
       }
     }
     return renderSpecElement(spec, catMeta, iconClass);
@@ -512,6 +535,15 @@
           fallbackBadge: null,
           customSvg: CRYPTO_B_SVG,
           customIconClass: 'is-crypto-tag'
+        };
+      }
+      if (isGoldTagLabel(overrideClean)) {
+        return {
+          source: 'group-override',
+          imgUrl: null,
+          fallbackBadge: null,
+          customSvg: GOLD_BARS_SVG,
+          customIconClass: 'is-gold-tag'
         };
       }
       if (allowExternal) {
@@ -550,7 +582,7 @@
       }
     }
 
-    // 3. Icono temático dedicado para Criptomoneda (₿ grande sin círculo en naranja)
+    // 3. Iconos temáticos dedicados (Criptomoneda y Oro)
     if (isCryptoTagLabel(tagLabel)) {
       return {
         source: 'group-crypto',
@@ -558,6 +590,15 @@
         fallbackBadge: null,
         customSvg: CRYPTO_B_SVG,
         customIconClass: 'is-crypto-tag'
+      };
+    }
+    if (isGoldTagLabel(tagLabel)) {
+      return {
+        source: 'group-gold',
+        imgUrl: null,
+        fallbackBadge: null,
+        customSvg: GOLD_BARS_SVG,
+        customIconClass: 'is-gold-tag'
       };
     }
 
