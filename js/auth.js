@@ -93,7 +93,7 @@
     if (ArrayBuffer.isView(val)) {
       return new Uint8Array(val.buffer.slice(val.byteOffset, val.byteOffset + val.byteLength));
     }
-    if (val instanceof ArrayBuffer) {
+    if (val instanceof ArrayBuffer || Object.prototype.toString.call(val) === '[object ArrayBuffer]') {
       return new Uint8Array(val.slice(0));
     }
     return null;

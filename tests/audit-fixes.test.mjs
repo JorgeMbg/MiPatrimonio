@@ -438,7 +438,7 @@ test('storage.js v40: limpieza V1 tras migrar, shares sin unitPrice, snapshot co
     items: []
   });
   assert.equal(snap.totalNet, 1300);
-  assert.deepEqual(snap.groupOverrides, {});
+  assert.deepEqual({ ...snap.groupOverrides }, {});
 
   // parseBackupJson advierte sobre fechas, categorías y valores no finitos + deduplicación rápida
   const manyDupes = Array.from({ length: 1500 }, () => ({
@@ -639,7 +639,7 @@ test('comparator.js v41: emparejamiento en 2 pasadas (ID + nombre/categoría) y 
     { id: 'new_id', name: 'msci world', category: 'inversiones', value: 2800 }
   ];
   const movers = MP.comparator.computeTopMovers(fromItems, toItems, 3);
-  assert.deepEqual(movers, [
+  assert.deepEqual(JSON.parse(JSON.stringify(movers)), [
     { name: 'msci world', diff: 800 },
     { name: 'Cuenta BBVA Renombrada', diff: 500 },
     { name: 'Fondo Antiguo (cerrado)', diff: -500 }
