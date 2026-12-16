@@ -170,18 +170,19 @@
 
   // Palabras personales o genéricas donde NO tiene sentido adivinar un dominio .com
   const PERSONAL_OR_GENERIC = new Set([
-    'efectivo', 'cartera', 'metalico', 'cash', 'hucha', 'emergencia', 'ahorro', 'nomina',
+    'efectivo', 'cartera', 'metalico', 'cash', 'hucha', 'emergencia', 'ahorro', 'nomina', 'conjunta', 'compartida', 'comun',
     'piso', 'casa', 'vivienda', 'chalet', 'garaje', 'trastero', 'terreno', 'parcela', 'local', 'inmueble',
-    'coche', 'moto', 'furgoneta', 'vehiculo', 'bici', 'bicicleta', 'oro', 'plata', 'cobre', 'petroleo', 'crudo', 'platino', 'paladio', 'lingote', 'materias', 'reloj', 'joya',
-    'hipoteca', 'prestamo', 'financiacion', 'deuda', 'fianza', 'hacienda', 'impuesto', 'irpf', 'iva',
+    'coche', 'moto', 'furgoneta', 'vehiculo', 'bici', 'bicicleta', 'oro', 'plata', 'cobre', 'petroleo', 'crudo', 'platino', 'paladio', 'lingote', 'materias',
+    'reloj', 'relojes', 'joya', 'joyas', 'anillo', 'pulsera', 'diamante', 'bienes', 'digitales', 'dominio', 'licencia', 'coleccion',
+    'hipoteca', 'prestamo', 'financiacion', 'deuda', 'fianza', 'hacienda', 'impuesto', 'irpf', 'iva', 'plazos', 'fraccionado', 'cuotas',
     'amigo', 'familiar', 'hermano', 'hermana', 'padre', 'madre', 'padres', 'pareja', 'dinero', 'devolucion',
     'otros', 'otro', 'varios', 'general', 'personal', 'principal', 'secundaria', 'segunda'
   ]);
 
   // Prefijos descriptivos que limpiamos antes de deducir un dominio en Capa 2
   const FILLER_WORDS = new Set([
-    'cuenta', 'cuentas', 'corriente', 'remunerada', 'ahorro', 'deposito', 'banco',
-    'acciones', 'accion', 'etf', 'fondo', 'fondos', 'indexado', 'plan', 'inversion', 'bolsa',
+    'cuenta', 'cuentas', 'corriente', 'remunerada', 'ahorro', 'deposito', 'conjunta', 'compartida', 'banco',
+    'acciones', 'accion', 'etf', 'fondo', 'fondos', 'indexado', 'monetario', 'plan', 'inversion', 'bolsa',
     'cripto', 'crypto', 'criptomoneda', 'crowdfunding', 'crowdlending', 'tarjeta', 'credito', 'debito', 'skins', 'skin',
     'de', 'del', 'la', 'el', 'los', 'las', 'mi', 'mis', 'en', 'con', 'para', 'a'
   ]);
@@ -256,9 +257,6 @@
     return buildFaviconUrl(`${slug}.com`);
   }
 
-  // Etiquetas integradas que representan una marca/juego concreto y deben priorizar el logo de la etiqueta
-  const BRAND_PRIORITY_TAGS = new Set(['cs2']);
-
   // Precomputar etiquetas integradas normalizadas por categoría una sola vez
   const BUILT_IN_TAGS_BY_CATEGORY = new Map(
     Object.entries(MP.utils.TAG_PRESETS || {}).map(([cat, tags]) => [
@@ -270,7 +268,6 @@
   function isCustomUserTag(tag, category) {
     if (!tag || !String(tag).trim()) return false;
     const normTag = MP.utils.normalizeText(tag).trim();
-    if (BRAND_PRIORITY_TAGS.has(normTag)) return true;
     const builtIns = BUILT_IN_TAGS_BY_CATEGORY.get(category);
     return !(builtIns && builtIns.has(normTag));
   }
@@ -324,7 +321,7 @@
       ? String(item.tag).trim()
       : MP.utils.detectItemTag(item.name || '', category, customTags, item.direction || 'pagar', cleanTicker);
 
-    // Regla doble: si el tag es personalizado (o marca prioritaria como CS2), priorizar el TAG; si no, usar TICKER / NOMBRE
+    // Regla doble: si el tag es personalizado (ej. CS2), priorizar el TAG; si no, usar TICKER / NOMBRE
     const useCustomTag = isCustomUserTag(effectiveTag, category);
     const sourceText = useCustomTag ? effectiveTag : (item.name || '');
 

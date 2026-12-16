@@ -111,6 +111,16 @@
     comparator.reset();
   }
 
+  function applyActiveViewDom(viewName) {
+    activeView = viewName;
+    document.querySelectorAll('.view-panel').forEach((p) => {
+      p.classList.toggle('is-active', p.dataset.view === viewName);
+    });
+    document.querySelectorAll('[data-nav]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.nav === viewName);
+    });
+  }
+
   function enterDemoMode({ silent = false } = {}) {
     if (!demo || typeof demo.createDemoState !== 'function') return;
     flushUserNameSave();
@@ -121,13 +131,7 @@
     logos.setExternalEnabled(state.settings.autoLogos !== false);
     applyTheme(state.settings.theme);
     syncDemoUI();
-    activeView = 'resumen';
-    document.querySelectorAll('.view-panel').forEach((p) => {
-      p.classList.toggle('is-active', p.dataset.view === 'resumen');
-    });
-    document.querySelectorAll('[data-nav]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.nav === 'resumen');
-    });
+    applyActiveViewDom('resumen');
     renderAll();
     window.scrollTo(0, 0);
     checkHeaderScroll();
@@ -142,13 +146,7 @@
     clearDemoUrlParam();
     resetTransientUiState();
     syncDemoUI();
-    activeView = 'resumen';
-    document.querySelectorAll('.view-panel').forEach((p) => {
-      p.classList.toggle('is-active', p.dataset.view === 'resumen');
-    });
-    document.querySelectorAll('[data-nav]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.nav === 'resumen');
-    });
+    applyActiveViewDom('resumen');
     hydrateAppFromStorage({ skipUrlDemo: true });
     window.scrollTo(0, 0);
     checkHeaderScroll();
@@ -557,13 +555,7 @@
 
   function switchView(viewName) {
     if (viewName === activeView && !dirtyViews[viewName]) return;
-    activeView = viewName;
-    document.querySelectorAll('.view-panel').forEach((p) => {
-      p.classList.toggle('is-active', p.dataset.view === viewName);
-    });
-    document.querySelectorAll('[data-nav]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.nav === viewName);
-    });
+    applyActiveViewDom(viewName);
 
     if (dirtyViews[viewName]) {
       renderActiveView();

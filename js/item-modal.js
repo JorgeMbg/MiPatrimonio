@@ -126,10 +126,7 @@
 
     const linkedCount = (state.items || []).filter((it) => {
       if (it.category !== cat) return false;
-      const manualNorm = it.tag ? utils.normalizeText(it.tag).trim() : '';
-      if (manualNorm === normTarget) return true;
-      const resolvedNorm = utils.normalizeText(utils.getItemTagLabel(it, customs)).trim();
-      return resolvedNorm === normTarget;
+      return utils.normalizeText(utils.getItemTagLabel(it, customs)).trim() === normTarget;
     }).length;
 
     if (linkedCount > 0) {

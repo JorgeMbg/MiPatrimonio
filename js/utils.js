@@ -260,6 +260,7 @@
   const COMMODITY_WORD_PATTERNS = compileWordPatterns(['plata', 'silver', 'xag', 'oil', 'brent', 'wti', 'cobre', 'copper', 'platino', 'platinum', 'paladio', 'uranio', 'litio', 'trigo', 'cafe']);
   const CROWDFUNDING_WORD_PATTERNS = compileWordPatterns(['p2p', 'sego']);
   const DIGITAL_ASSET_WORD_PATTERNS = compileWordPatterns(['nft', 'nfts', 'skin', 'skins']);
+  const JOINT_ACCOUNT_WORD_PATTERNS = compileWordPatterns(['comun']);
 
   function normalizeText(str) {
     return String(str || '')
@@ -285,10 +286,17 @@
     return patterns.some((re) => re.test(text));
   }
 
-  function isCryptoText(text) {
-    const norm = normalizeText(text).trim();
-    if (!norm) return false;
-    return hasAny(norm, CRYPTO_SUBSTRINGS) || hasCompiledWord(norm, CRYPTO_WORD_PATTERNS);
+  function isCryptoText(normText) {
+    return hasAny(normText, CRYPTO_SUBSTRINGS) || hasCompiledWord(normText, CRYPTO_WORD_PATTERNS);
+  }
+
+  function matchesCustomTag(text, normTag) {
+    if (normTag.length < 2) return false;
+    if (normTag.length <= 3) {
+      const escaped = normTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`).test(text);
+    }
+    return text.includes(normTag);
   }
 
   function detectItemTag(name, category, customTags = [], direction = 'pagar', ticker = '') {
@@ -299,14 +307,14 @@
     if (text && Array.isArray(customTags) && customTags.length > 0) {
       const matchedCustom = customTags.find((tag) => {
         const normTag = normalizeText(tag).trim();
-        return normTag.length >= 2 && text.includes(normTag);
+        return matchesCustomTag(text, normTag);
       });
       if (matchedCustom) return matchedCustom;
     }
 
     if (category === 'cuentas') {
       if (hasAny(text, ['efectivo', 'cartera', 'metalico', 'cash'])) return 'Efectivo';
-      if (hasAny(text, ['conjunta', 'compartida', 'comun'])) return 'Cuenta conjunta';
+      if (hasAny(text, ['conjunta', 'compartida']) || hasCompiledWord(text, JOINT_ACCOUNT_WORD_PATTERNS)) return 'Cuenta conjunta';
       if (hasAny(text, ['deposito', 'plazo fijo'])) return 'Depósito';
       if (hasAny(text, ['remunerada', 'trade republic'])) return 'Cuenta remunerada';
       if (hasAny(text, ['ahorro', 'hucha', 'emergencia'])) return 'Cuenta ahorro';
@@ -350,8 +358,13 @@
       if (hasAny(text, ['tarjeta', 'visa', 'mastercard', 'amex'])) return 'Tarjeta de crédito';
       if (hasAny(text, ['fianza', 'deposito', 'devolucion'])) return 'Fianza';
       if (hasAny(text, ['amigo', 'familiar', 'hermano', 'hermana', 'padre', 'madre', 'pareja'])) return 'Amigo / Familiar';
-      if (hasAny(text, ['plazos', 'paypal', 'klarna', 'sequra', 'aplazame', 'cofidis', 'fraccionado', 'cuotas'])) return 'Compra a plazos';
       if (hasAny(text, ['coche', 'vehiculo', 'moto'])) return 'Préstamo coche';
+      if (
+        hasAny(text, ['plazos', 'paypal', 'klarna', 'sequra', 'aplazame', 'cofidis', 'fraccionado']) ||
+        (text.includes('cuotas') && !hasAny(text, ['prestamo', 'financiacion']))
+      ) {
+        return 'Compra a plazos';
+      }
       if (hasAny(text, ['prestamo', 'financiacion', 'personal'])) return 'Préstamo';
       if (hasAny(text, ['hacienda', 'impuesto', 'irpf', 'iva'])) return 'Impuestos';
       return direction === 'cobrar' ? 'Préstamo' : 'Deuda';
@@ -405,7 +418,6 @@
     CATEGORY_KEYS,
     CATEGORIES,
     TAG_PRESETS,
-    isCryptoText,
     detectItemTag,
     getItemTagLabel,
     getItemSubtitle

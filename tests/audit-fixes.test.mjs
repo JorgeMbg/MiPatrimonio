@@ -817,3 +817,29 @@ test('demo.js y storage.js v46: Modo Demo sin tocar localStorage y sin sobrescri
   assert.equal(reloaded.state.items[2].tag, undefined);
   assert.equal(MP.utils.getItemTagLabel(reloaded.state.items[2], reloaded.state.customTags.inversiones), 'ETF');
 });
+
+test('utils.js y logos.js v47: precisión en nuevas etiquetas, customTags cortos y sin dominios inventados', () => {
+  const { MP } = loadAppModules();
+  const { detectItemTag } = MP.utils;
+
+  // Sin falsos positivos en pasivos ni cuentas
+  assert.equal(detectItemTag('Préstamo coche 48 cuotas', 'pasivos'), 'Préstamo coche');
+  assert.equal(detectItemTag('Préstamo personal 24 cuotas', 'pasivos'), 'Préstamo');
+  assert.equal(detectItemTag('Compra Klarna 3 cuotas', 'pasivos'), 'Compra a plazos');
+  assert.equal(detectItemTag('Cuenta Comunidad', 'cuentas'), 'Cuenta corriente');
+  assert.equal(detectItemTag('Cuenta común casa', 'cuentas'), 'Cuenta conjunta');
+
+  // Etiquetas personalizadas cortas (<= 3 letras) solo coinciden por palabra completa
+  assert.equal(detectItemTag('Nvidia', 'inversiones', ['IA']), 'Acciones');
+  assert.equal(detectItemTag('Fondo IA', 'inversiones', ['IA']), 'IA');
+  assert.equal(detectItemTag('AWP CS2', 'otros', ['CS2']), 'CS2');
+
+  // logos.js no inventa dominios .com para presets nuevos y mantiene CS2 como personalizada
+  MP.logos.setExternalEnabled(true);
+  assert.equal(MP.logos.resolveLogoSpec({ name: 'Cuenta conjunta', category: 'cuentas' }, { autoLogos: true }).imgUrl, null);
+  assert.equal(MP.logos.resolveLogoSpec({ name: 'Fondo monetario', category: 'inversiones' }, { autoLogos: true }).imgUrl, null);
+  assert.equal(MP.logos.resolveLogoSpec({ name: 'Relojes de colección', category: 'otros' }, { autoLogos: true }).imgUrl, null);
+  const cs2Spec = MP.logos.resolveLogoSpec({ name: 'AWP Asiimov', category: 'otros', tag: 'CS2' }, { autoLogos: true });
+  assert.equal(cs2Spec.source, 'tag');
+  assert.equal(cs2Spec.fallbackBadge.label, 'CS2');
+});
