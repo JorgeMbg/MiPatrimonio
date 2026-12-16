@@ -6,12 +6,15 @@
   const V1_ASSETS_KEY = 'net_worth_assets_v1';
   const V1_SNAPSHOTS_KEY = 'net_worth_snapshots_v1';
   const ENCRYPTED_BACKUP_FORMAT = 'mipatrimonio-encrypted-v1';
+  const VAULT_FORMAT = 'mipatrimonio-vault-v1';
+  const VAULT_AAD = 'mipatrimonio-vault-v1';
   const ENCRYPTED_KDF_ITERATIONS = 310000;
   const MAX_SAFE_STORAGE_BYTES = Math.round(4.5 * 1024 * 1024);
   const PRETTY_EXPORT_MAX_BYTES = 300 * 1024;
   const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
   const VALID_CATEGORIES = new Set(MP.utils.CATEGORY_KEYS);
   let lastSaveError = null;
+  let saveQueue = Promise.resolve();
 
   function getLastSaveError() {
     return lastSaveError;
@@ -446,6 +449,7 @@
     [
       'app_pin',
       'mipatrimonio_v2_pin_hash',
+      'mp_v2_pin_hash',
       'biometric_enabled',
       'mipatrimonio_v2_bio_enabled',
       'mipatrimonio_v2_bio_cred_id'
@@ -499,6 +503,111 @@
     };
   }
 
+  function isEncryptedVaultObject(obj) {
+    return Boolean(
+      isPlainObject(obj) &&
+      obj.format === VAULT_FORMAT &&
+      obj.v === 1 &&
+      typeof obj.iv === 'string' &&
+      typeof obj.ciphertext === 'string'
+    );
+  }
+
+  function isEncryptedVaultJson(raw) {
+    if (typeof raw !== 'string' || !raw) return false;
+    try {
+      return isEncryptedVaultObject(JSON.parse(raw));
+    } catch {
+      return false;
+    }
+  }
+
+  function parseNormalizedStateObject(parsed) {
+    if (!isPlainObject(parsed)) {
+      throw new Error('Root state is not an object');
+    }
+    const state = createDefaultState();
+    state.items = Array.isArray(parsed.items)
+      ? dedupeEntriesById(parsed.items.filter(isPlainObject).map((it, i) => normalizeItem(it, i)), 'item')
+      : [];
+    state.snapshots = Array.isArray(parsed.snapshots)
+      ? sortSnapshotsDesc(dedupeEntriesById(parsed.snapshots.filter(isPlainObject).map((s, i) => normalizeSnapshot(s, i)), 'snap'))
+      : [];
+    state.customTags = normalizeCustomTags(parsed.customTags, state.items);
+    state.groupOverrides = normalizeGroupOverrides(parsed.groupOverrides);
+    const goal = normalizeGoal(parsed.goal);
+    if (goal) state.goal = goal;
+    if (isPlainObject(parsed.settings)) {
+      state.settings.theme = parsed.settings.theme === 'light' ? 'light' : 'dark';
+      state.settings.discreetMode = Boolean(parsed.settings.discreetMode);
+      state.settings.autoLogos = parsed.settings.autoLogos !== false;
+      state.settings.hideOnBackground = parsed.settings.hideOnBackground !== false;
+      state.settings.userName = typeof parsed.settings.userName === 'string'
+        ? parsed.settings.userName.trim().slice(0, 24)
+        : '';
+      state.settings.categorySorts = normalizeCategorySorts(parsed.settings.categorySorts);
+    }
+    try { localStorage.setItem(THEME_KEY, state.settings.theme); } catch {}
+    cleanupLegacySecurityKeys();
+    return state;
+  }
+
+  function classifyStorageError(err) {
+    const name = err?.name || '';
+    if (name === 'QuotaExceededError' || err?.code === 22 || err?.code === 1014) {
+      lastSaveError = 'quota';
+    } else if (name === 'SecurityError') {
+      lastSaveError = 'security';
+    } else {
+      lastSaveError = 'unknown';
+    }
+  }
+
+  async function encryptVaultStateJson(jsonStr, vaultKey) {
+    if (!isBackupEncryptionSupported() || !vaultKey) {
+      throw new Error('Clave de bóveda no disponible para cifrar.');
+    }
+    const iv = new Uint8Array(12);
+    window.crypto.getRandomValues(iv);
+    const plaintext = new TextEncoder().encode(jsonStr);
+    const cipherBuf = await window.crypto.subtle.encrypt(
+      {
+        name: 'AES-GCM',
+        iv,
+        additionalData: new TextEncoder().encode(VAULT_AAD)
+      },
+      vaultKey,
+      plaintext
+    );
+    return JSON.stringify({
+      format: VAULT_FORMAT,
+      v: 1,
+      iv: bytesToBase64(iv),
+      ciphertext: bytesToBase64(new Uint8Array(cipherBuf))
+    });
+  }
+
+  async function decryptVaultStateEnvelope(envelope, vaultKey) {
+    if (!isBackupEncryptionSupported() || !vaultKey) {
+      throw new Error('Clave de bóveda no disponible para descifrar.');
+    }
+    const iv = base64ToBytes(envelope.iv);
+    const cipherBytes = base64ToBytes(envelope.ciphertext);
+    if (iv.length !== 12 || cipherBytes.length < 16) {
+      throw new Error('Bóveda cifrada incompleta.');
+    }
+    const plainBuf = await window.crypto.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv,
+        additionalData: new TextEncoder().encode(VAULT_AAD)
+      },
+      vaultKey,
+      cipherBytes
+    );
+    return new TextDecoder().decode(plainBuf);
+  }
+
   function loadState() {
     let raw = null;
     try {
@@ -510,32 +619,10 @@
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
-        if (!isPlainObject(parsed)) {
-          throw new Error('Root state is not an object');
+        if (isEncryptedVaultObject(parsed)) {
+          return { state: createDefaultState(), migratedFromV1: false, corrupted: false, locked: true };
         }
-        const state = createDefaultState();
-        state.items = Array.isArray(parsed.items)
-          ? dedupeEntriesById(parsed.items.filter(isPlainObject).map((it, i) => normalizeItem(it, i)), 'item')
-          : [];
-        state.snapshots = Array.isArray(parsed.snapshots)
-          ? sortSnapshotsDesc(dedupeEntriesById(parsed.snapshots.filter(isPlainObject).map((s, i) => normalizeSnapshot(s, i)), 'snap'))
-          : [];
-        state.customTags = normalizeCustomTags(parsed.customTags, state.items);
-        state.groupOverrides = normalizeGroupOverrides(parsed.groupOverrides);
-        const goal = normalizeGoal(parsed.goal);
-        if (goal) state.goal = goal;
-        if (isPlainObject(parsed.settings)) {
-          state.settings.theme = parsed.settings.theme === 'light' ? 'light' : 'dark';
-          state.settings.discreetMode = Boolean(parsed.settings.discreetMode);
-          state.settings.autoLogos = parsed.settings.autoLogos !== false;
-          state.settings.hideOnBackground = parsed.settings.hideOnBackground !== false;
-          state.settings.userName = typeof parsed.settings.userName === 'string'
-            ? parsed.settings.userName.trim().slice(0, 24)
-            : '';
-          state.settings.categorySorts = normalizeCategorySorts(parsed.settings.categorySorts);
-        }
-        try { localStorage.setItem(THEME_KEY, state.settings.theme); } catch {}
-        cleanupLegacySecurityKeys();
+        const state = parseNormalizedStateObject(parsed);
         return { state, migratedFromV1: false, corrupted: false };
       } catch {
         quarantineCorruptRaw(raw);
@@ -567,6 +654,81 @@
     return { state: createDefaultState(), migratedFromV1: false, corrupted: false };
   }
 
+  async function loadStateAsync(vaultKey = null) {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(STORAGE_KEY);
+    } catch {
+      return { state: createDefaultState(), migratedFromV1: false, corrupted: false };
+    }
+
+    if (raw) {
+      let outer;
+      try {
+        outer = JSON.parse(raw);
+      } catch {
+        quarantineCorruptRaw(raw);
+        return {
+          state: createDefaultState(),
+          migratedFromV1: false,
+          corrupted: true,
+          corruptRaw: raw
+        };
+      }
+
+      if (isEncryptedVaultObject(outer)) {
+        if (!vaultKey) {
+          return { state: createDefaultState(), migratedFromV1: false, corrupted: false, locked: true };
+        }
+        try {
+          const plaintext = await decryptVaultStateEnvelope(outer, vaultKey);
+          const parsed = JSON.parse(plaintext);
+          const state = parseNormalizedStateObject(parsed);
+          return { state, migratedFromV1: false, corrupted: false, encrypted: true };
+        } catch {
+          quarantineCorruptRaw(raw);
+          return {
+            state: createDefaultState(),
+            migratedFromV1: false,
+            corrupted: true,
+            corruptRaw: raw
+          };
+        }
+      }
+
+      try {
+        const state = parseNormalizedStateObject(outer);
+        return { state, migratedFromV1: false, corrupted: false, encrypted: false };
+      } catch {
+        quarantineCorruptRaw(raw);
+        return {
+          state: createDefaultState(),
+          migratedFromV1: false,
+          corrupted: true,
+          corruptRaw: raw
+        };
+      }
+    }
+
+    const migrated = tryMigrateFromV1LocalStorage();
+    if (migrated) {
+      const saved = await saveStateAsync(migrated, vaultKey);
+      if (saved) {
+        cleanupLegacySecurityKeys();
+        clearLegacyV1Data();
+      }
+      return {
+        state: migrated,
+        migratedFromV1: saved,
+        migrationSaveFailed: !saved,
+        corrupted: false
+      };
+    }
+
+    cleanupLegacySecurityKeys();
+    return { state: createDefaultState(), migratedFromV1: false, corrupted: false };
+  }
+
   function saveState(state) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -576,16 +738,45 @@
       lastSaveError = null;
       return true;
     } catch (err) {
-      const name = err?.name || '';
-      if (name === 'QuotaExceededError' || err?.code === 22 || err?.code === 1014) {
-        lastSaveError = 'quota';
-      } else if (name === 'SecurityError') {
-        lastSaveError = 'security';
-      } else {
-        lastSaveError = 'unknown';
-      }
+      classifyStorageError(err);
       return false;
     }
+  }
+
+  function saveStateAsync(state, vaultKey = null, options = {}) {
+    let jsonSnapshot;
+    try {
+      jsonSnapshot = JSON.stringify(state);
+    } catch (err) {
+      classifyStorageError(err);
+      return Promise.resolve(false);
+    }
+    const themeSnapshot = state?.settings?.theme === 'light' ? 'light' : 'dark';
+
+    const run = async () => {
+      if (typeof options.shouldAbort === 'function' && options.shouldAbort()) {
+        return false;
+      }
+      try {
+        const payloadToStore = vaultKey
+          ? await encryptVaultStateJson(jsonSnapshot, vaultKey)
+          : jsonSnapshot;
+        if (typeof options.shouldAbort === 'function' && options.shouldAbort()) {
+          return false;
+        }
+        localStorage.setItem(STORAGE_KEY, payloadToStore);
+        localStorage.setItem(THEME_KEY, themeSnapshot);
+        lastSaveError = null;
+        return true;
+      } catch (err) {
+        classifyStorageError(err);
+        return false;
+      }
+    };
+
+    const task = saveQueue.then(run, run);
+    saveQueue = task.then(() => {}, () => {});
+    return task;
   }
 
   function getStorageUsage() {
@@ -980,7 +1171,9 @@
     THEME_KEY,
     CORRUPT_BACKUP_KEY,
     ENCRYPTED_BACKUP_FORMAT,
+    VAULT_FORMAT,
     MAX_SAFE_STORAGE_BYTES,
+    isEncryptedVaultJson,
     isPortfolioCategory,
     createDefaultState,
     createDefaultCategorySorts,
@@ -994,7 +1187,9 @@
     computeSummary,
     sortSnapshotsDesc,
     loadState,
+    loadStateAsync,
     saveState,
+    saveStateAsync,
     getLastSaveError,
     getStorageUsage,
     getCorruptBackupRaw,

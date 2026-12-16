@@ -162,8 +162,13 @@
   // =========================================================================
   // Inicialización y ciclo de vida
   // =========================================================================
-  function hydrateAppFromStorage({ skipUrlDemo = false } = {}) {
-    const loaded = storage.loadState();
+  async function hydrateAppFromStorage({ skipUrlDemo = false } = {}) {
+    const vaultKey = auth.isLockEnabled() ? auth.getVaultKey() : null;
+    const loaded = await storage.loadStateAsync(vaultKey);
+    if (loaded.locked) {
+      lockUI.openLockForUnlock();
+      return;
+    }
     state = loaded.state;
     appHydrated = true;
     itemModal.invalidateTotalsCache();
@@ -208,6 +213,7 @@
   function clearSensitiveDomAndMemory() {
     itemModal.cleanup();
     lockUI.clearTimersAndState();
+    auth.clearVaultKey();
     comparator.reset();
     clearTimeout(folderLogoPreviewTimer);
     clearTimeout(searchDebounceTimer);
@@ -286,6 +292,8 @@
           else dirtyViews.ajustes = true;
         }
       },
+      encryptCurrentState,
+      decryptAndDisableLock,
       setPrivacyCurtain,
       showToast,
       checkPendingSwReload
@@ -376,20 +384,54 @@
     }, 3000);
   }
 
-  function persistState() {
+  function showSaveErrorToast() {
+    const reason = storage.getLastSaveError ? storage.getLastSaveError() : 'unknown';
+    if (reason === 'quota') {
+      showToast('No se pudieron guardar los cambios: almacenamiento local lleno. Exporta una copia o borra snapshots antiguos.', 'error');
+    } else if (reason === 'security') {
+      showToast('No se pudieron guardar los cambios: el navegador restringe el almacenamiento local (modo privado).', 'error');
+    } else {
+      showToast('No se pudieron guardar los cambios: almacenamiento lleno o restringido.', 'error');
+    }
+  }
+
+  async function persistState() {
     if (demoMode) return true;
-    const ok = storage.saveState(state);
+    const lockEnabled = auth.isLockEnabled();
+    const vaultKey = lockEnabled ? auth.getVaultKey() : null;
+    if (lockEnabled && !vaultKey) {
+      showToast('Sesión bloqueada: desbloquea la app para guardar cambios.', 'error');
+      return false;
+    }
+    const ok = await storage.saveStateAsync(state, vaultKey, {
+      shouldAbort: () => demoMode || (auth.isLockEnabled() && !auth.hasVaultKey())
+    });
     if (!ok) {
-      const reason = storage.getLastSaveError ? storage.getLastSaveError() : 'unknown';
-      if (reason === 'quota') {
-        showToast('No se pudieron guardar los cambios: almacenamiento local lleno. Exporta una copia o borra snapshots antiguos.', 'error');
-      } else if (reason === 'security') {
-        showToast('No se pudieron guardar los cambios: el navegador restringe el almacenamiento local (modo privado).', 'error');
-      } else {
-        showToast('No se pudieron guardar los cambios: almacenamiento lleno o restringido.', 'error');
-      }
+      showSaveErrorToast();
     }
     return ok;
+  }
+
+  async function encryptCurrentState() {
+    if (demoMode) return false;
+    const vaultKey = auth.getVaultKey();
+    if (!vaultKey) return false;
+    const ok = await storage.saveStateAsync(state, vaultKey);
+    if (ok) {
+      storage.clearLegacyV1Data();
+    }
+    return ok;
+  }
+
+  async function decryptAndDisableLock() {
+    if (demoMode) return false;
+    const ok = await storage.saveStateAsync(state, null);
+    if (!ok) {
+      showSaveErrorToast();
+      return false;
+    }
+    auth.disableLock();
+    return true;
   }
 
   function syncModalBodyLock() {
@@ -821,10 +863,10 @@
       message: `¿Seguro que quieres eliminar el snapshot del ${utils.formatDateES(snap.date)}?`,
       confirmText: 'Eliminar',
       danger: true,
-      onConfirm: () => {
+      onConfirm: async () => {
         const prevSnaps = state.snapshots;
         state.snapshots = state.snapshots.filter((s) => s.id !== snap.id);
-        if (!persistState()) {
+        if (!(await persistState())) {
           state.snapshots = prevSnaps;
           return;
         }
@@ -856,8 +898,8 @@
 
     $('toggle-app-lock').checked = locked;
     $('lock-status-desc').textContent = locked
-      ? (bioActive ? `Activado (Face ID + PIN de ${pinLen} dígitos)` : `Activado (PIN de ${pinLen} dígitos)`)
-      : 'Desactivado';
+      ? (bioActive ? `Cifrado AES-256 (Face ID + PIN de ${pinLen} dígitos)` : `Cifrado AES-256 (PIN de ${pinLen} dígitos)`)
+      : 'Desactivado (datos sin cifrar)';
 
     const faceToggle = $('toggle-faceid');
     faceToggle.checked = bioActive;
@@ -946,7 +988,7 @@
     openModal('modal-folder');
   }
 
-  function submitFolderCustomizeForm() {
+  async function submitFolderCustomizeForm() {
     if (!activeFolderEdit) return;
     const name = $('folder-input-name').value.trim().slice(0, 40);
     const logoQuery = $('folder-input-logo').value.trim().slice(0, 40);
@@ -962,7 +1004,7 @@
       delete state.groupOverrides[activeFolderEdit.groupKey];
     }
 
-    if (!persistState()) {
+    if (!(await persistState())) {
       state.groupOverrides = prevOverrides;
       return;
     }
@@ -971,13 +1013,13 @@
     showToast('Carpeta actualizada.', 'success');
   }
 
-  function resetFolderCustomize() {
+  async function resetFolderCustomize() {
     if (!activeFolderEdit) return;
     const prevOverrides = JSON.parse(JSON.stringify(state.groupOverrides || {}));
     if (state.groupOverrides) {
       delete state.groupOverrides[activeFolderEdit.groupKey];
     }
-    if (!persistState()) {
+    if (!(await persistState())) {
       state.groupOverrides = prevOverrides;
       return;
     }
@@ -995,7 +1037,7 @@
     openModal('modal-goal');
   }
 
-  function submitGoalForm() {
+  async function submitGoalForm() {
     const title = $('goal-input-title').value.trim().slice(0, 60) || 'Objetivo de Patrimonio';
     const rawTarget = parseFloat($('goal-input-target').value);
     const target = Number.isFinite(rawTarget) ? utils.roundMoney(rawTarget) : NaN;
@@ -1005,7 +1047,7 @@
     }
     const prevGoal = { ...state.goal };
     state.goal = { title, target };
-    if (!persistState()) {
+    if (!(await persistState())) {
       state.goal = prevGoal;
       return;
     }
@@ -1025,13 +1067,13 @@
     openModal('modal-snapshot');
   }
 
-  function commitSnapshot(snap, replaceExistingDate = false) {
+  async function commitSnapshot(snap, replaceExistingDate = false) {
     const prevSnaps = state.snapshots;
     const filtered = replaceExistingDate
       ? state.snapshots.filter((s) => s.date !== snap.date)
       : state.snapshots;
     state.snapshots = storage.sortSnapshotsDesc([snap, ...filtered]);
-    if (!persistState()) {
+    if (!(await persistState())) {
       state.snapshots = prevSnaps;
       return;
     }
@@ -1307,10 +1349,10 @@
       message: `Se han detectado ${result.itemsCount} elementos y ${result.snapshotsCount} snapshots.${warningsNote} Esto sustituirá tus datos actuales. ¿Continuar?`,
       confirmText: 'Importar datos',
       danger: false,
-      onConfirm: () => {
+      onConfirm: async () => {
         const prevState = state;
         state = result.state;
-        if (!persistState()) {
+        if (!(await persistState())) {
           state = prevState;
           return;
         }
@@ -1439,6 +1481,7 @@
     // Sincronización multi-pestaña
     window.addEventListener('storage', (e) => {
       if (e.key === null) {
+        auth.clearVaultKey();
         if (appHydrated && !demoMode) {
           state = storage.createDefaultState();
           itemModal.invalidateTotalsCache();
@@ -1454,29 +1497,39 @@
       }
       if (
         e.key === auth.LOCK_ENABLED_KEY ||
-        e.key === auth.PIN_HASH_KEY ||
+        e.key === auth.DEK_PIN_KEY ||
         e.key === auth.PIN_LENGTH_KEY ||
-        e.key === auth.BIO_CRED_KEY
+        e.key === auth.BIO_CRED_KEY ||
+        e.key === auth.DEK_BIO_KEY
       ) {
         if (auth.isLockEnabled() && appHydrated) {
           clearSensitiveDomAndMemory();
           lockUI.openLockForUnlock();
         } else if (appHydrated) {
+          if (!auth.isLockEnabled()) auth.clearVaultKey();
           if (activeView === 'ajustes') renderSettingsView();
           else dirtyViews.ajustes = true;
         }
         return;
       }
       if (e.key === storage.STORAGE_KEY && appHydrated && !demoMode) {
-        const reloaded = storage.loadState();
-        if (!reloaded.corrupted) {
-          state = reloaded.state;
-          itemModal.invalidateTotalsCache();
-          logos.setExternalEnabled(state.settings.autoLogos !== false);
-          applyTheme(state.settings.theme);
-          renderAll();
-          showToast('Datos sincronizados desde otra pestaña.', 'info');
-        }
+        const vaultKey = auth.isLockEnabled() ? auth.getVaultKey() : null;
+        storage.loadStateAsync(vaultKey).then((reloaded) => {
+          if (!appHydrated || demoMode) return;
+          if (reloaded.locked) {
+            clearSensitiveDomAndMemory();
+            lockUI.openLockForUnlock();
+            return;
+          }
+          if (!reloaded.corrupted) {
+            state = reloaded.state;
+            itemModal.invalidateTotalsCache();
+            logos.setExternalEnabled(state.settings.autoLogos !== false);
+            applyTheme(state.settings.theme);
+            renderAll();
+            showToast('Datos sincronizados desde otra pestaña.', 'info');
+          }
+        }).catch(() => {});
       }
     });
 
@@ -1581,11 +1634,11 @@
     // Ajustes
     $('toggle-dark-mode').addEventListener('change', (e) => toggleTheme(e.target.checked));
     $('toggle-discreet-mode').addEventListener('change', (e) => setDiscreetMode(e.target.checked));
-    $('toggle-auto-logos').addEventListener('change', (e) => {
+    $('toggle-auto-logos').addEventListener('change', async (e) => {
       const prev = state.settings.autoLogos;
       const next = Boolean(e.target.checked);
       state.settings.autoLogos = next;
-      if (!persistState()) {
+      if (!(await persistState())) {
         state.settings.autoLogos = prev;
         e.target.checked = prev !== false;
         return;
@@ -1630,9 +1683,11 @@
         if (auth.hasBiometric() && auth.isBiometricSupported()) {
           const ok = await auth.authenticateBiometric();
           if (ok) {
-            auth.disableLock();
-            renderSettingsView();
-            showToast('Bloqueo de la app desactivado.', 'info');
+            const disabledOk = await decryptAndDisableLock();
+            if (disabledOk) {
+              renderSettingsView();
+              showToast('Bloqueo y cifrado local desactivados.', 'info');
+            }
             return;
           }
         }
@@ -1648,7 +1703,11 @@
       if (e.target.checked) {
         const res = await auth.registerBiometric();
         if (res.ok) {
-          showToast('Face ID activado como acceso principal.', 'success');
+          showToast('Face ID activado y vinculado al cifrado AES-256.', 'success');
+        } else if (res.needsSecondStep && res.pendingBio) {
+          e.target.checked = false;
+          lockUI.openBioPrfConfirmStep(res.pendingBio);
+          return;
         } else {
           e.target.checked = false;
           showToast(res.reason, 'error');
@@ -1661,7 +1720,7 @@
           if (ok) {
             auth.removeBiometric();
             renderSettingsView();
-            showToast('Face ID desactivado. Se usará tu PIN.', 'info');
+            showToast('Face ID desactivado. Tus datos siguen cifrados con tu PIN.', 'info');
             return;
           }
         }
@@ -1674,7 +1733,7 @@
       lockUI.openLockPinMode('change-verify');
     });
 
-    $('toggle-hide-background')?.addEventListener('change', (e) => {
+    $('toggle-hide-background')?.addEventListener('change', async (e) => {
       if (guardNotDemoMode()) {
         e.target.checked = state.settings.hideOnBackground !== false;
         return;
@@ -1682,7 +1741,7 @@
       const prev = state.settings.hideOnBackground;
       const next = Boolean(e.target.checked);
       state.settings.hideOnBackground = next;
-      if (!persistState()) {
+      if (!(await persistState())) {
         state.settings.hideOnBackground = prev;
         e.target.checked = prev !== false;
         return;
@@ -1723,9 +1782,9 @@
       storage.downloadTextFile(`mipatrimonio_v2_recuperacion_${utils.getTodayISO()}.txt`, raw, 'text/plain');
       showToast('Archivo de recuperación descargado.', 'success');
     });
-    $('btn-reset-corrupt')?.addEventListener('click', () => {
+    $('btn-reset-corrupt')?.addEventListener('click', async () => {
       state = storage.createDefaultState();
-      if (persistState()) {
+      if (await persistState()) {
         storage.clearCorruptBackup();
         pendingCorruptRaw = null;
         itemModal.invalidateTotalsCache();
@@ -1743,12 +1802,12 @@
         message: 'Se eliminarán todos tus activos, pasivos y snapshots de este navegador. Te recomendamos exportar una copia antes.',
         confirmText: 'Borrar todo',
         danger: true,
-        onConfirm: () => {
+        onConfirm: async () => {
           const prevState = state;
           const prevSettings = { ...state.settings };
           state = storage.createDefaultState();
           state.settings = prevSettings;
-          if (!persistState()) {
+          if (!(await persistState())) {
             state = prevState;
             return;
           }

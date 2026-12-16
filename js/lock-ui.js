@@ -11,6 +11,7 @@
   let lockTargetLength = 4;
   let faceIdBusy = false;
   let pinBusy = false;
+  let pendingBioPrf = null;
   let lockTransitionTimer = null;
   let lockShakeTimer = null;
   let lockoutTimer = null;
@@ -76,7 +77,38 @@
     clearLockTimers();
     lockPinBuffer = '';
     lockPinDraft = '';
+    pendingBioPrf = null;
     pinBusy = false;
+    faceIdBusy = false;
+  }
+
+  function syncBioOfferUI(isSecondStep = false) {
+    const titleEl = $('lock-bio-offer-title');
+    const descEl = $('lock-bio-offer-desc');
+    const primaryBtn = $('btn-offer-enable-faceid');
+    const skipBtn = $('btn-offer-skip-faceid');
+    if (isSecondStep) {
+      if (titleEl) titleEl.textContent = 'Confirmar Face ID';
+      if (descEl) descEl.textContent = 'Paso 2 de 2 · Confirma una última vez con Face ID o huella para sellar el cifrado local.';
+      if (primaryBtn) primaryBtn.textContent = 'Confirmar y activar';
+      if (skipBtn) skipBtn.textContent = 'Cancelar (usar solo PIN)';
+    } else {
+      if (titleEl) titleEl.textContent = '¿Activar Face ID?';
+      if (descEl) descEl.textContent = 'Entra al instante con tu cara o huella manteniendo tus datos cifrados (AES-256). Tu PIN queda como respaldo.';
+      if (primaryBtn) primaryBtn.textContent = 'Activar Face ID';
+      if (skipBtn) skipBtn.textContent = 'Ahora no, solo PIN';
+    }
+  }
+
+  function openBioPrfConfirmStep(pendingBio) {
+    clearLockTimers();
+    pendingBioPrf = pendingBio;
+    lockMode = 'bio-offer';
+    faceIdBusy = false;
+    syncBioOfferUI(true);
+    showLockSubview('lock-view-bio-offer');
+    document.documentElement.classList.add('is-app-locked');
+    $('lock-gate').classList.add('is-open');
   }
 
   function showLockSubview(viewId) {
@@ -132,7 +164,7 @@
     if (sub) {
       sub.classList.remove('is-error');
       sub.textContent = lockMode === 'setup-first'
-        ? `Paso 1 de 2 · Elige ${lockTargetLength} dígitos`
+        ? `Paso 1 de 2 · Elige ${lockTargetLength} dígitos (cifra tus datos locales)`
         : `Elige tu nuevo código de ${lockTargetLength} dígitos`;
     }
   }
@@ -186,6 +218,7 @@
     lockMode = null;
     lockPinBuffer = '';
     lockPinDraft = '';
+    pendingBioPrf = null;
     faceIdBusy = false;
     pinBusy = false;
     updateLockDots();
@@ -228,8 +261,8 @@
       cancelBtn.classList.add('hidden');
     } else if (mode === 'setup-first') {
       lockTargetLength = preferredLen !== null ? auth.normalizePinLength(preferredLen) : 6;
-      title.textContent = 'Crea tu PIN de respaldo';
-      sub.textContent = `Paso 1 de 2 · Elige ${lockTargetLength} dígitos`;
+      title.textContent = 'Crea tu PIN de cifrado';
+      sub.textContent = `Paso 1 de 2 · Elige ${lockTargetLength} dígitos (cifra tus datos locales)`;
       backBio.classList.add('hidden');
       cancelBtn.classList.remove('hidden');
       syncPinLengthUI(lockTargetLength);
@@ -371,22 +404,32 @@
       } else if (currentMode === 'setup-confirm') {
         if (code === lockPinDraft) {
           try {
-            setBusySubtitle('Guardando PIN...');
+            setBusySubtitle('Cifrando tus datos...');
             await yieldPaintFrame();
             if (lockMode !== 'setup-confirm') return;
             await auth.setupPin(code);
+            const encryptedOk = await host.encryptCurrentState();
+            if (!encryptedOk) {
+              auth.disableLock();
+              if (lockMode === 'setup-confirm') closeLockGate(false);
+              host.showToast('No hay espacio suficiente para cifrar tus datos. Exporta una copia o borra snapshots antiguos.', 'error');
+              return;
+            }
           } catch (err) {
+            auth.disableLock();
             if (lockMode === 'setup-confirm') closeLockGate(false);
             host.showToast(err?.message || 'No se pudo configurar el PIN.', 'error');
             return;
           }
           if (lockMode !== 'setup-confirm') return;
           if (auth.isBiometricSupported()) {
+            pendingBioPrf = null;
             lockMode = 'bio-offer';
+            syncBioOfferUI(false);
             showLockSubview('lock-view-bio-offer');
           } else {
             closeLockGate(false);
-            host.showToast('Bloqueo con PIN activado.', 'success');
+            host.showToast('Bloqueo y cifrado AES-256 activados.', 'success');
           }
         } else {
           const prevLen = lockTargetLength;
@@ -402,9 +445,13 @@
         const ok = await auth.verifyPin(code);
         if (lockMode !== 'disable-verify') return;
         if (ok) {
-          auth.disableLock();
+          setBusySubtitle('Quitando cifrado...');
+          await yieldPaintFrame();
+          const disabledOk = await host.decryptAndDisableLock();
           closeLockGate(false);
-          host.showToast('Bloqueo de la app desactivado.', 'info');
+          if (disabledOk) {
+            host.showToast('Bloqueo y cifrado local desactivados.', 'info');
+          }
         } else {
           handleFailedPinAttempt('PIN incorrecto.');
         }
@@ -444,10 +491,10 @@
       } else if (currentMode === 'change-confirm') {
         if (code === lockPinDraft) {
           try {
-            setBusySubtitle('Guardando PIN...');
+            setBusySubtitle('Actualizando PIN...');
             await yieldPaintFrame();
             if (lockMode !== 'change-confirm') return;
-            await auth.setupPin(code);
+            await auth.setupPin(code, { reuseSessionDek: true });
           } catch (err) {
             if (lockMode === 'change-confirm') closeLockGate(false);
             host.showToast(err?.message || 'No se pudo actualizar el PIN.', 'error');
@@ -455,7 +502,7 @@
           }
           if (lockMode !== 'change-confirm') return;
           closeLockGate(false);
-          host.showToast('PIN de respaldo actualizado.', 'success');
+          host.showToast('PIN de cifrado actualizado.', 'success');
         } else {
           const prevLen = lockTargetLength;
           shakeLockDots('Los códigos no coinciden.');
@@ -512,17 +559,48 @@
     $('btn-lock-backspace').addEventListener('click', handleLockBackspace);
 
     $('btn-offer-enable-faceid').addEventListener('click', async () => {
-      const res = await auth.registerBiometric();
-      closeLockGate(false);
-      if (res.ok) {
-        host.showToast('Bloqueo con Face ID y PIN activado.', 'success');
-      } else {
-        host.showToast(`${res.reason} Tu PIN de respaldo queda activado.`, 'info');
+      if (faceIdBusy) return;
+      faceIdBusy = true;
+      const btn = $('btn-offer-enable-faceid');
+      if (btn) btn.disabled = true;
+      try {
+        if (pendingBioPrf) {
+          const res = await auth.completeBiometricPrfRegistration(pendingBioPrf);
+          pendingBioPrf = null;
+          closeLockGate(false);
+          if (res.ok) {
+            host.showToast('Face ID activado y vinculado al cifrado AES-256.', 'success');
+          } else {
+            host.showToast(res.reason || 'Face ID no activado. Tu PIN sigue cifrando tus datos.', 'info');
+          }
+          return;
+        }
+
+        const res = await auth.registerBiometric();
+        if (res.needsSecondStep && res.pendingBio) {
+          pendingBioPrf = res.pendingBio;
+          syncBioOfferUI(true);
+          return;
+        }
+        closeLockGate(false);
+        if (res.ok) {
+          host.showToast('Bloqueo con Face ID y cifrado AES-256 activado.', 'success');
+        } else {
+          host.showToast(`${res.reason} Tus datos siguen cifrados con tu PIN.`, 'info');
+        }
+      } finally {
+        faceIdBusy = false;
+        if (btn) btn.disabled = false;
       }
     });
     $('btn-offer-skip-faceid').addEventListener('click', () => {
+      if (faceIdBusy) return;
+      const wasStep2 = Boolean(pendingBioPrf);
       closeLockGate(false);
-      host.showToast('Bloqueo con PIN activado.', 'success');
+      host.showToast(
+        wasStep2 ? 'Face ID cancelado. Tus datos siguen cifrados con tu PIN.' : 'Bloqueo y cifrado AES-256 activados con PIN.',
+        'info'
+      );
     });
   }
 
@@ -531,6 +609,7 @@
     bindEvents,
     openLockForUnlock,
     openLockPinMode,
+    openBioPrfConfirmStep,
     closeLockGate,
     clearTimersAndState,
     isOpen,

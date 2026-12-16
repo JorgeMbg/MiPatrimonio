@@ -10,6 +10,7 @@
   let dateManuallyEdited = false;
   let logoPreviewTimer = null;
   let itemModalFocusTimer = null;
+  let savingItem = false;
 
   // Caché de totales de cartera mientras el modal está abierto (evita recalcular en cada tecla)
   let cachedItemsRef = null;
@@ -76,7 +77,7 @@
     if (input) input.value = '';
   }
 
-  function addCustomTag() {
+  async function addCustomTag() {
     const input = $('custom-tag-input');
     if (!input) return;
     const raw = input.value.trim().slice(0, 30);
@@ -109,7 +110,7 @@
     }
 
     customs.push(raw);
-    if (!host.persistState()) {
+    if (!(await host.persistState())) {
       customs.pop();
       return;
     }
@@ -119,7 +120,7 @@
     host.showToast(`Etiqueta "${raw}" guardada para esta categoría.`, 'success');
   }
 
-  function removeCustomTag(cat, tagName) {
+  async function removeCustomTag(cat, tagName) {
     const state = getState();
     const customs = getCategoryCustomTags(cat);
     const normTarget = utils.normalizeText(tagName).trim();
@@ -139,7 +140,7 @@
 
     const prevCustoms = [...customs];
     state.customTags[cat] = customs.filter((t) => t !== tagName);
-    if (!host.persistState()) {
+    if (!(await host.persistState())) {
       state.customTags[cat] = prevCustoms;
       return;
     }
@@ -618,7 +619,8 @@
     return { ok: true, value: parsed };
   }
 
-  function submitItemForm() {
+  async function submitItemForm() {
+    if (savingItem) return;
     const state = getState();
     const id = $('item-id').value;
     const name = $('item-name').value.trim();
@@ -804,30 +806,35 @@
       date
     });
 
-    const prevItems = [...state.items];
-    let toastMsg = 'Elemento añadido.';
-    if (id) {
-      const idx = state.items.findIndex((i) => i.id === id);
-      if (idx === -1) {
-        host.closeModal('modal-item');
-        host.renderAll();
-        host.showToast('Este elemento ya no existe.', 'error');
+    savingItem = true;
+    try {
+      const prevItems = [...state.items];
+      let toastMsg = 'Elemento añadido.';
+      if (id) {
+        const idx = state.items.findIndex((i) => i.id === id);
+        if (idx === -1) {
+          host.closeModal('modal-item');
+          host.renderAll();
+          host.showToast('Este elemento ya no existe.', 'error');
+          return;
+        }
+        state.items[idx] = next;
+        toastMsg = 'Elemento actualizado.';
+      } else {
+        state.items.push(next);
+      }
+
+      if (!(await host.persistState())) {
+        state.items = prevItems;
         return;
       }
-      state.items[idx] = next;
-      toastMsg = 'Elemento actualizado.';
-    } else {
-      state.items.push(next);
+      invalidateTotalsCache();
+      host.closeModal('modal-item');
+      host.renderAll();
+      host.showToast(toastMsg, 'success');
+    } finally {
+      savingItem = false;
     }
-
-    if (!host.persistState()) {
-      state.items = prevItems;
-      return;
-    }
-    invalidateTotalsCache();
-    host.closeModal('modal-item');
-    host.renderAll();
-    host.showToast(toastMsg, 'success');
   }
 
   function requestDeleteCurrentItem() {
@@ -841,11 +848,11 @@
       message: `¿Seguro que quieres eliminar "${item.name}" de tu patrimonio?`,
       confirmText: 'Eliminar',
       danger: true,
-      onConfirm: () => {
+      onConfirm: async () => {
         const curState = getState();
         const prevItems = curState.items;
         curState.items = curState.items.filter((i) => i.id !== id);
-        if (!host.persistState()) {
+        if (!(await host.persistState())) {
           curState.items = prevItems;
           return;
         }

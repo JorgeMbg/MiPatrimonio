@@ -1,6 +1,6 @@
 (() => {
   try {
-    if (localStorage.getItem('mp_v2_lock_enabled') === '1' && localStorage.getItem('mp_v2_pin_hash')) {
+    if (localStorage.getItem('mp_v2_lock_enabled') === '1' && localStorage.getItem('mp_v2_dek_pin')) {
       document.documentElement.classList.add('is-app-locked');
     }
   } catch {}

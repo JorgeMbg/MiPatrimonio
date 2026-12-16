@@ -299,42 +299,40 @@ test('storage.js: cifrado y descifrado AES-GCM de copias de seguridad con contra
   assert.equal(badDec.ok, false);
 });
 
-test('auth.js: fail-closed, PBKDF2 con sal aleatoria, migración legacy y backoff', async () => {
+test('auth.js: fail-closed, bóveda DEK envuelta con PBKDF2-SHA256, cambio de PIN reutilizando DEK y backoff', async () => {
   const { MP, localStorage } = loadAppModules();
 
-  // Fail-closed si no hay hash guardado
+  // Fail-closed si no hay sobre DEK guardado
   assert.equal(await MP.auth.verifyPin('1234'), false);
+  assert.equal(MP.auth.hasVaultKey(), false);
 
-  // Setup PIN guarda PBKDF2 con sal distinta cada vez y respeta longitud 4..8
+  // Setup PIN guarda sobre DEK cifrado con sal distinta cada vez y respeta longitud 4..8
   assert.equal(MP.auth.getPinLength(), 4);
   await MP.auth.setupPin('2580');
   assert.equal(MP.auth.getPinLength(), 4);
-  const h1 = localStorage.getItem(MP.auth.PIN_HASH_KEY);
-  assert.equal(h1.startsWith('pbkdf2$310000$'), true);
-  assert.equal(await MP.auth.verifyPin('2580'), true);
-  assert.equal(await MP.auth.verifyPin('0000'), false);
+  assert.equal(MP.auth.hasVaultKey(), true);
+  const env1 = JSON.parse(localStorage.getItem(MP.auth.DEK_PIN_KEY));
+  assert.equal(env1.v, 1);
+  assert.equal(env1.kdf, 'PBKDF2-SHA256');
+  assert.equal(env1.iterations, 310000);
 
-  await MP.auth.setupPin('12345678');
+  MP.auth.clearVaultKey();
+  assert.equal(MP.auth.hasVaultKey(), false);
+  assert.equal(await MP.auth.verifyPin('0000'), false);
+  assert.equal(MP.auth.hasVaultKey(), false);
+  assert.equal(await MP.auth.verifyPin('2580'), true);
+  assert.equal(MP.auth.hasVaultKey(), true);
+
+  // Cambiar PIN reutilizando la misma DEK
+  await MP.auth.setupPin('12345678', { reuseSessionDek: true });
   assert.equal(MP.auth.getPinLength(), 8);
+  const env2 = JSON.parse(localStorage.getItem(MP.auth.DEK_PIN_KEY));
+  assert.notEqual(env1.salt, env2.salt);
   assert.equal(await MP.auth.verifyPin('12345678'), true);
   assert.equal(await MP.auth.verifyPin('12345679'), false);
 
   await assert.rejects(() => MP.auth.setupPin('123'));
   await assert.rejects(() => MP.auth.setupPin('123456789'));
-
-  await MP.auth.setupPin('2580');
-  const h2 = localStorage.getItem(MP.auth.PIN_HASH_KEY);
-  assert.notEqual(h1, h2);
-
-  // Migración silenciosa desde hash SHA-256 legacy
-  const legacyEnc = new TextEncoder().encode('mp_v2_revolut_salt::1357');
-  const legacyBuf = await webcrypto.subtle.digest('SHA-256', legacyEnc);
-  const legacyHex = Array.from(new Uint8Array(legacyBuf)).map((b) => b.toString(16).padStart(2, '0')).join('');
-  localStorage.setItem(MP.auth.PIN_HASH_KEY, legacyHex);
-
-  assert.equal(await MP.auth.verifyPin('1357'), true);
-  const upgraded = localStorage.getItem(MP.auth.PIN_HASH_KEY);
-  assert.equal(upgraded.startsWith('pbkdf2$310000$'), true);
 
   // Backoff tras 5 intentos fallidos
   MP.auth.resetFailedAttempts();
@@ -396,7 +394,7 @@ test('boot.js: aplica is-app-locked aunque el estado JSON esté corrupto y lee m
   const { localStorage, classSet, attrs, ctx } = loadAppModules();
   localStorage.setItem('mipatrimonio_v2_state', '{JSON_CORRUPTO');
   localStorage.setItem('mp_v2_lock_enabled', '1');
-  localStorage.setItem('mp_v2_pin_hash', 'pbkdf2$310000$abc$def');
+  localStorage.setItem('mp_v2_dek_pin', '{"v":1}');
   localStorage.setItem('mp_v2_theme', 'light');
 
   const bootCode = fs.readFileSync(path.join(ROOT, 'js/boot.js'), 'utf8');
@@ -459,11 +457,12 @@ test('storage.js v40: limpieza V1 tras migrar, shares sin unitPrice, snapshot co
   assert.equal(parsed.warnings.some((w) => w.includes('importes inválidos')), true);
 });
 
-test('auth.js v40: rechaza crear PIN sin crypto.subtle y WebAuthn valida fail-closed + clientDataJSON', async () => {
+test('auth.js v48: rechaza crear PIN sin crypto.subtle y WebAuthn PRF valida fail-closed + clientDataJSON + DEK', async () => {
   const { MP: insecureMP } = loadAppModules({ withCryptoSubtle: false });
   await assert.rejects(() => insecureMP.auth.setupPin('123456'), /HTTPS/);
 
   const credRaw = new Uint8Array([1, 2, 3, 4]).buffer;
+  const prfSecretBytes = new Uint8Array(32).fill(42);
   const toB64Url = (buf) => Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const encodeClientData = (obj) => new TextEncoder().encode(JSON.stringify(obj)).buffer;
   const makeAuthData = (flags) => {
@@ -472,33 +471,71 @@ test('auth.js v40: rechaza crear PIN sin crypto.subtle y WebAuthn valida fail-cl
     return arr.buffer;
   };
 
+  let mockCreateImpl = async () => null;
   let mockGetImpl = async () => null;
-  const { MP, localStorage } = loadAppModules({
+  const { MP } = loadAppModules({
     origin: 'https://jorgembg.github.io',
     credentials: {
+      create: (opts) => mockCreateImpl(opts),
       get: (opts) => mockGetImpl(opts)
     }
   });
   await MP.auth.setupPin('258064');
-  localStorage.setItem(MP.auth.BIO_CRED_KEY, toB64Url(credRaw));
 
-  // Fail-closed: authenticatorData ausente
+  // Sin soporte PRF -> degrada limpiamente sin romper PIN
+  mockCreateImpl = async () => ({
+    rawId: credRaw,
+    getClientExtensionResults: () => ({ prf: { enabled: false } })
+  });
+  const noPrf = await MP.auth.registerBiometric();
+  assert.equal(noPrf.ok, false);
+  assert.equal(noPrf.unsupportedPrf, true);
+  assert.equal(MP.auth.hasBiometric(), false);
+
+  // Registro PRF en 2 pasos (Safari/Chrome: create devuelve enabled:true sin results.first)
+  mockCreateImpl = async () => ({
+    rawId: credRaw,
+    getClientExtensionResults: () => ({ prf: { enabled: true } })
+  });
+  const step1 = await MP.auth.registerBiometric();
+  assert.equal(step1.ok, false);
+  assert.equal(step1.needsSecondStep, true);
+
+  mockGetImpl = async ({ publicKey }) => ({
+    rawId: credRaw,
+    response: {
+      authenticatorData: makeAuthData(0x05),
+      clientDataJSON: encodeClientData({ type: 'webauthn.get', origin: 'https://jorgembg.github.io', challenge: toB64Url(publicKey.challenge) })
+    },
+    getClientExtensionResults: () => ({ prf: { results: { first: prfSecretBytes.buffer } } })
+  });
+  const step2 = await MP.auth.completeBiometricPrfRegistration(step1.pendingBio);
+  assert.equal(step2.ok, true);
+  assert.equal(MP.auth.hasBiometric(), true);
+
+  // Limpiar DEK de RAM y verificar checks fail-closed en authenticateBiometric
+  MP.auth.clearVaultKey();
+  assert.equal(MP.auth.hasVaultKey(), false);
+
+  // Fail-closed: authenticatorData corto
   mockGetImpl = async ({ publicKey }) => ({
     rawId: credRaw,
     response: {
       authenticatorData: new ArrayBuffer(10),
       clientDataJSON: encodeClientData({ type: 'webauthn.get', origin: 'https://jorgembg.github.io', challenge: toB64Url(publicKey.challenge) })
-    }
+    },
+    getClientExtensionResults: () => ({ prf: { results: { first: prfSecretBytes.buffer } } })
   });
   assert.equal(await MP.auth.authenticateBiometric(), false);
 
-  // Fail-closed: falta UP (0x01) o UV (0x04)
+  // Fail-closed: falta UP (0x01)
   mockGetImpl = async ({ publicKey }) => ({
     rawId: credRaw,
     response: {
       authenticatorData: makeAuthData(0x04),
       clientDataJSON: encodeClientData({ type: 'webauthn.get', origin: 'https://jorgembg.github.io', challenge: toB64Url(publicKey.challenge) })
-    }
+    },
+    getClientExtensionResults: () => ({ prf: { results: { first: prfSecretBytes.buffer } } })
   });
   assert.equal(await MP.auth.authenticateBiometric(), false);
 
@@ -508,7 +545,8 @@ test('auth.js v40: rechaza crear PIN sin crypto.subtle y WebAuthn valida fail-cl
     response: {
       authenticatorData: makeAuthData(0x05),
       clientDataJSON: encodeClientData({ type: 'webauthn.get', origin: 'https://jorgembg.github.io', challenge: 'challenge-falso' })
-    }
+    },
+    getClientExtensionResults: () => ({ prf: { results: { first: prfSecretBytes.buffer } } })
   });
   assert.equal(await MP.auth.authenticateBiometric(), false);
 
@@ -518,19 +556,35 @@ test('auth.js v40: rechaza crear PIN sin crypto.subtle y WebAuthn valida fail-cl
     response: {
       authenticatorData: makeAuthData(0x05),
       clientDataJSON: encodeClientData({ type: 'webauthn.get', origin: 'https://otro-sitio.test', challenge: toB64Url(publicKey.challenge) })
-    }
+    },
+    getClientExtensionResults: () => ({ prf: { results: { first: prfSecretBytes.buffer } } })
   });
   assert.equal(await MP.auth.authenticateBiometric(), false);
 
-  // Válido: UP+UV + clientDataJSON exacto
+  // Fail-closed: secreto PRF equivocado no descifra DEK
+  const wrongSecret = new Uint8Array(32).fill(99);
   mockGetImpl = async ({ publicKey }) => ({
     rawId: credRaw,
     response: {
       authenticatorData: makeAuthData(0x05),
       clientDataJSON: encodeClientData({ type: 'webauthn.get', origin: 'https://jorgembg.github.io', challenge: toB64Url(publicKey.challenge) })
-    }
+    },
+    getClientExtensionResults: () => ({ prf: { results: { first: wrongSecret.buffer } } })
+  });
+  assert.equal(await MP.auth.authenticateBiometric(), false);
+  assert.equal(MP.auth.hasVaultKey(), false);
+
+  // Válido: UP+UV + clientDataJSON exacto + secreto PRF real -> recupera DEK en RAM
+  mockGetImpl = async ({ publicKey }) => ({
+    rawId: credRaw,
+    response: {
+      authenticatorData: makeAuthData(0x05),
+      clientDataJSON: encodeClientData({ type: 'webauthn.get', origin: 'https://jorgembg.github.io', challenge: toB64Url(publicKey.challenge) })
+    },
+    getClientExtensionResults: () => ({ prf: { results: { first: prfSecretBytes.buffer } } })
   });
   assert.equal(await MP.auth.authenticateBiometric(), true);
+  assert.equal(MP.auth.hasVaultKey(), true);
 });
 
 test('utils.js v40: generateId único y formatUnitPrice con precisión para cripto', () => {
@@ -657,6 +711,7 @@ test('auth.js y utils.js v41: mensajes de error WebAuthn y formato de meses', as
       create: async () => { throw createError; }
     }
   });
+  await MP.auth.setupPin('258064');
 
   createError = Object.assign(new Error('Insecure'), { name: 'SecurityError' });
   const secRes = await MP.auth.registerBiometric();
@@ -690,7 +745,7 @@ test('auth.js v43: resiliente ante SecurityError y QuotaExceededError con rollba
 
   // QuotaExceededError en recordFailedAttempt no rompe la pantalla de desbloqueo
   await MP.auth.setupPin('2580');
-  const prevHash = localStorage.getItem(MP.auth.PIN_HASH_KEY);
+  const prevDekPin = localStorage.getItem(MP.auth.DEK_PIN_KEY);
   localStorage.setItem = () => {
     const err = new Error('Quota exceeded');
     err.name = 'QuotaExceededError';
@@ -712,7 +767,7 @@ test('auth.js v43: resiliente ante SecurityError y QuotaExceededError con rollba
   };
   await assert.rejects(() => MP.auth.setupPin('123456'), /almacenamiento/);
   localStorage.setItem = origSet;
-  assert.equal(localStorage.getItem(MP.auth.PIN_HASH_KEY), prevHash);
+  assert.equal(localStorage.getItem(MP.auth.DEK_PIN_KEY), prevDekPin);
   assert.equal(localStorage.getItem(MP.auth.PIN_LENGTH_KEY), '4');
 });
 
@@ -842,4 +897,63 @@ test('utils.js y logos.js v47: precisión en nuevas etiquetas, customTags cortos
   const cs2Spec = MP.logos.resolveLogoSpec({ name: 'AWP Asiimov', category: 'otros', tag: 'CS2' }, { autoLogos: true });
   assert.equal(cs2Spec.source, 'tag');
   assert.equal(cs2Spec.fallbackBadge.label, 'CS2');
+});
+
+test('storage.js + auth.js v48: bóveda AES-256-GCM en localStorage, fail-closed, cola FIFO y descifrado al desactivar', async () => {
+  const { MP, localStorage } = loadAppModules();
+
+  await MP.auth.setupPin('135790');
+  const state = MP.storage.createDefaultState();
+  state.items = [
+    MP.storage.normalizeItem({ id: 'b1', name: 'BBVA Secreto', category: 'cuentas', value: 42500.75 })
+  ];
+  state.settings.theme = 'light';
+
+  const saved = await MP.storage.saveStateAsync(state, MP.auth.getVaultKey());
+  assert.equal(saved, true);
+
+  // localStorage contiene el sobre cifrado sin rastro de datos en claro
+  const rawStored = localStorage.getItem(MP.storage.STORAGE_KEY);
+  assert.equal(MP.storage.isEncryptedVaultJson(rawStored), true);
+  assert.equal(rawStored.includes('BBVA Secreto'), false);
+  assert.equal(rawStored.includes('42500'), false);
+  assert.equal(localStorage.getItem(MP.storage.THEME_KEY), 'light');
+
+  // Fail-closed sin llave: devuelve locked:true y NO corrompe ni pone en cuarentena
+  const lockedLoad = await MP.storage.loadStateAsync(null);
+  assert.equal(lockedLoad.locked, true);
+  assert.equal(lockedLoad.corrupted, false);
+  assert.equal(MP.storage.getCorruptBackupRaw(), null);
+
+  // Desbloqueo con PIN recupera la DEK y descifra los datos intactos
+  MP.auth.clearVaultKey();
+  assert.equal(await MP.auth.verifyPin('135790'), true);
+  const unlocked = await MP.storage.loadStateAsync(MP.auth.getVaultKey());
+  assert.equal(unlocked.corrupted, false);
+  assert.equal(unlocked.encrypted, true);
+  assert.equal(unlocked.state.items.length, 1);
+  assert.equal(unlocked.state.items[0].name, 'BBVA Secreto');
+  assert.equal(unlocked.state.items[0].value, 42500.75);
+
+  // Cola FIFO: dos guardados concurrentes terminan con el último valor
+  const state2 = { ...unlocked.state, goal: { title: 'Meta 1', target: 100000 } };
+  const state3 = { ...unlocked.state, goal: { title: 'Meta 2', target: 250000 } };
+  const [r1, r2] = await Promise.all([
+    MP.storage.saveStateAsync(state2, MP.auth.getVaultKey()),
+    MP.storage.saveStateAsync(state3, MP.auth.getVaultKey())
+  ]);
+  assert.equal(r1, true);
+  assert.equal(r2, true);
+  const afterQueue = await MP.storage.loadStateAsync(MP.auth.getVaultKey());
+  assert.equal(afterQueue.state.goal.target, 250000);
+
+  // Desactivar bloqueo vuelve a texto plano y limpia las claves
+  const plainSaved = await MP.storage.saveStateAsync(afterQueue.state, null);
+  assert.equal(plainSaved, true);
+  MP.auth.disableLock();
+  assert.equal(MP.auth.isLockEnabled(), false);
+  assert.equal(MP.auth.hasVaultKey(), false);
+  assert.equal(MP.storage.isEncryptedVaultJson(localStorage.getItem(MP.storage.STORAGE_KEY)), false);
+  const plainLoaded = await MP.storage.loadStateAsync(null);
+  assert.equal(plainLoaded.state.items[0].name, 'BBVA Secreto');
 });
