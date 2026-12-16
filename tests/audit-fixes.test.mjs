@@ -130,7 +130,7 @@ function loadAppModules({ locked = false, withCryptoSubtle = true, credentials =
   sandbox.isSecureContext = withCryptoSubtle;
 
   const ctx = vm.createContext(sandbox);
-  for (const rel of ['js/utils.js', 'js/logos.js', 'js/storage.js', 'js/auth.js', 'js/charts.js']) {
+  for (const rel of ['js/utils.js', 'js/logos.js', 'js/storage.js', 'js/auth.js', 'js/charts.js', 'js/lists.js', 'js/comparator.js']) {
     const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     vm.runInContext(code, ctx, { filename: rel });
   }
@@ -147,7 +147,20 @@ function loadAppModules({ locked = false, withCryptoSubtle = true, credentials =
 }
 
 test('Sintaxis válida en todos los scripts del proyecto', () => {
-  const files = ['js/boot.js', 'js/utils.js', 'js/logos.js', 'js/storage.js', 'js/auth.js', 'js/charts.js', 'js/app.js', 'sw.js'];
+  const files = [
+    'js/boot.js',
+    'js/utils.js',
+    'js/logos.js',
+    'js/storage.js',
+    'js/auth.js',
+    'js/charts.js',
+    'js/lists.js',
+    'js/comparator.js',
+    'js/item-modal.js',
+    'js/lock-ui.js',
+    'js/app.js',
+    'sw.js'
+  ];
   for (const rel of files) {
     const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     assert.doesNotThrow(() => new vm.Script(code, { filename: rel }), `Error de sintaxis en ${rel}`);
@@ -523,4 +536,134 @@ test('utils.js v40: generateId único y formatUnitPrice con precisión para crip
   assert.equal(id1.startsWith('item_'), true);
   assert.notEqual(id1, id2);
   assert.equal(MP.utils.formatUnitPrice(0.000012).includes('0,000012'), true);
+});
+
+test('logos.js v41: deduplica sondas Image concurrentes para la misma URL', () => {
+  const { MP, imageProbes } = loadAppModules();
+  MP.logos.setExternalEnabled(true);
+
+  MP.logos.renderIconElement({ name: 'BBVA Nómina', category: 'cuentas' }, MP.utils.CATEGORIES.cuentas, 'cuentas', { autoLogos: true });
+  MP.logos.renderIconElement({ name: 'BBVA Ahorro', category: 'cuentas' }, MP.utils.CATEGORIES.cuentas, 'cuentas', { autoLogos: true });
+
+  assert.equal(imageProbes.length, 1);
+});
+
+test('lists.js v41: agrupación en carpetas, cuotas mensuales y ordenación roi-desc', () => {
+  const { MP } = loadAppModules();
+  const debtItems = [
+    { item: MP.storage.normalizeItem({ id: 'd1', name: 'Préstamo 1', category: 'pasivos', direction: 'pagar', tag: 'Préstamo', value: 1000, paymentFrequency: 'mensual', installmentAmount: 100 }), origIndex: 0 },
+    { item: MP.storage.normalizeItem({ id: 'd2', name: 'Préstamo 2', category: 'pasivos', direction: 'pagar', tag: 'Préstamo', value: 2000, paymentFrequency: 'anual', installmentAmount: 1200 }), origIndex: 1 }
+  ];
+  const debtEntries = MP.lists.buildCategoryEntries(debtItems, 'pasivos', [], {});
+  assert.equal(debtEntries.length, 1);
+  assert.equal(debtEntries[0].type, 'group');
+  assert.equal(debtEntries[0].totalValue, 3000);
+  assert.equal(debtEntries[0].commonInstallmentFreq, null);
+  assert.equal(debtEntries[0].totalMonthlyInstallment, 200);
+
+  const invEntries = [
+    MP.lists.makeSortEntry(MP.storage.normalizeItem({ id: 'i1', name: 'Sin coste', category: 'inversiones', value: 5000 }), 0),
+    MP.lists.makeSortEntry(MP.storage.normalizeItem({ id: 'i2', name: 'Bajo ROI', category: 'inversiones', value: 1100, originalCost: 1000 }), 1),
+    MP.lists.makeSortEntry(MP.storage.normalizeItem({ id: 'i3', name: 'Alto ROI', category: 'inversiones', value: 1500, originalCost: 1000 }), 2)
+  ].sort((a, b) => MP.lists.compareEntries(a, b, 'roi-desc'));
+  assert.deepEqual(invEntries.map((e) => e.item.id), ['i3', 'i2', 'i1']);
+});
+
+test('comparator.js v41: emparejamiento en 2 pasadas (ID + nombre/categoría) y cerrados', () => {
+  const { MP } = loadAppModules();
+  const fromItems = [
+    { id: 'a1', name: 'Cuenta BBVA', category: 'cuentas', value: 1000 },
+    { id: 'a2', name: 'MSCI World', category: 'inversiones', value: 2000 },
+    { id: 'a3', name: 'Fondo Antiguo', category: 'inversiones', value: 500 }
+  ];
+  const toItems = [
+    { id: 'a1', name: 'Cuenta BBVA Renombrada', category: 'cuentas', value: 1500 },
+    { id: 'new_id', name: 'msci world', category: 'inversiones', value: 2800 }
+  ];
+  const movers = MP.comparator.computeTopMovers(fromItems, toItems, 3);
+  assert.deepEqual(movers, [
+    { name: 'msci world', diff: 800 },
+    { name: 'Cuenta BBVA Renombrada', diff: 500 },
+    { name: 'Fondo Antiguo (cerrado)', diff: -500 }
+  ]);
+});
+
+test('storage.js v41: diagnóstico getLastSaveError, importación copia V1 y computeSummary O(N) desordenado', () => {
+  const { MP, localStorage } = loadAppModules();
+  const origSetItem = localStorage.setItem;
+
+  // QuotaExceededError -> 'quota'
+  localStorage.setItem = () => {
+    const err = new Error('Quota exceeded');
+    err.name = 'QuotaExceededError';
+    throw err;
+  };
+  assert.equal(MP.storage.saveState(MP.storage.createDefaultState()), false);
+  assert.equal(MP.storage.getLastSaveError(), 'quota');
+
+  // SecurityError -> 'security'
+  localStorage.setItem = () => {
+    const err = new Error('Storage disabled');
+    err.name = 'SecurityError';
+    throw err;
+  };
+  assert.equal(MP.storage.saveState(MP.storage.createDefaultState()), false);
+  assert.equal(MP.storage.getLastSaveError(), 'security');
+
+  // Guardado correcto limpia lastSaveError
+  localStorage.setItem = origSetItem;
+  assert.equal(MP.storage.saveState(MP.storage.createDefaultState()), true);
+  assert.equal(MP.storage.getLastSaveError(), null);
+
+  // Importación de copia V1 (assets + snapshots legacy)
+  const v1Json = JSON.stringify({
+    assets: [
+      { id: 'v1_a', name: 'BBVA', category: 'cuentas', value: 1200 },
+      { id: 'v1_d', name: 'Hipoteca', category: 'pasivos', value: 200 }
+    ],
+    snapshots: [
+      { id: 'v1_s1', date: '2025-05-01', total: 900, details: { cuentas: 1100, pasivos: 200 }, assets: [] }
+    ]
+  });
+  const parsedV1 = MP.storage.parseBackupJson(v1Json, null);
+  assert.equal(parsedV1.ok, true);
+  assert.equal(parsedV1.sourceVersion, 'V1');
+  assert.equal(parsedV1.itemsCount, 2);
+  assert.equal(parsedV1.snapshotsCount, 1);
+  assert.equal(parsedV1.state.snapshots[0].totalNet, 900);
+  assert.equal(parsedV1.state.snapshots[0].details.pasivosPagar, 200);
+
+  // computeSummary O(N) con snapshots desordenados y empates de fecha
+  const unsortedState = MP.storage.createDefaultState();
+  unsortedState.items = [MP.storage.normalizeItem({ id: 'x1', name: 'Cuenta', category: 'cuentas', value: 1500 })];
+  unsortedState.snapshots = [
+    MP.storage.normalizeSnapshot({ id: 'snap_b', date: '2025-06-10', totalNet: 1200, items: [] }),
+    MP.storage.normalizeSnapshot({ id: 'snap_a', date: '2025-06-10', totalNet: 1000, items: [] }),
+    MP.storage.normalizeSnapshot({ id: 'snap_old', date: '2025-01-01', totalNet: 500, items: [] })
+  ];
+  const summary = MP.storage.computeSummary(unsortedState);
+  assert.equal(summary.variation.diff, 300);
+  assert.equal(summary.variation.label, 'vs 10 Jun');
+});
+
+test('auth.js y utils.js v41: mensajes de error WebAuthn y formato de meses', async () => {
+  let createError = null;
+  const { MP } = loadAppModules({
+    credentials: {
+      create: async () => { throw createError; }
+    }
+  });
+
+  createError = Object.assign(new Error('Insecure'), { name: 'SecurityError' });
+  const secRes = await MP.auth.registerBiometric();
+  assert.equal(secRes.ok, false);
+  assert.equal(secRes.reason.includes('HTTPS'), true);
+
+  createError = Object.assign(new Error('Cancelled'), { name: 'NotAllowedError' });
+  const cancelRes = await MP.auth.registerBiometric();
+  assert.equal(cancelRes.ok, false);
+  assert.equal(cancelRes.reason.includes('cancelado'), true);
+
+  assert.equal(MP.utils.formatDateShort('2026-01-05'), '05 Ene');
+  assert.equal(MP.utils.formatMonthYearShort('2026-12-16'), 'Dic 2026');
 });

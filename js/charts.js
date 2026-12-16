@@ -31,6 +31,7 @@
       : [];
 
     if (safeSeries.length < 2) {
+      containerEl.onmouseleave = null;
       const hasOne = safeSeries.length === 1;
       containerEl.innerHTML = `
         <div class="chart-empty">
@@ -116,35 +117,64 @@
     `;
 
     const tooltip = containerEl.querySelector('.chart-tooltip');
-    const hits = containerEl.querySelectorAll('.chart-hit');
-    const dots = containerEl.querySelectorAll('.chart-dot');
+    const svg = containerEl.querySelector('.chart-svg');
+    const dots = Array.from(containerEl.querySelectorAll('.chart-dot'));
+    const lastIdx = coords.length - 1;
+    let activeIdx = -1;
+
+    function getDefaultDotRadius(idx) {
+      return idx === lastIdx ? '4.5' : '3';
+    }
 
     function showPoint(idx) {
       const pt = coords[idx];
       if (!pt || !tooltip) return;
       tooltip.textContent = `${pt.fullLabel}: ${MP.utils.formatCurrency(pt.value, discreet)}`;
       tooltip.classList.add('is-visible');
-      dots.forEach((d, di) => {
-        d.setAttribute('r', di === idx ? '5.5' : (di === coords.length - 1 ? '4.5' : '3'));
-      });
+      if (activeIdx !== idx) {
+        if (activeIdx >= 0 && dots[activeIdx]) {
+          dots[activeIdx].setAttribute('r', getDefaultDotRadius(activeIdx));
+        }
+        if (dots[idx]) {
+          dots[idx].setAttribute('r', '5.5');
+        }
+        activeIdx = idx;
+      }
     }
 
     function hideTooltip() {
       if (tooltip) tooltip.classList.remove('is-visible');
-      dots.forEach((d, di) => {
-        d.setAttribute('r', di === coords.length - 1 ? '4.5' : '3');
-      });
+      if (activeIdx >= 0 && dots[activeIdx]) {
+        dots[activeIdx].setAttribute('r', getDefaultDotRadius(activeIdx));
+      }
+      activeIdx = -1;
     }
 
-    hits.forEach((hit) => {
+    function getHitIndex(target) {
+      if (!target) return -1;
+      const hit = typeof target.closest === 'function' ? target.closest('.chart-hit') : null;
+      if (!hit || !hit.dataset) return -1;
       const idx = Number(hit.dataset.idx);
-      hit.addEventListener('mouseenter', () => showPoint(idx));
-      hit.addEventListener('touchstart', (e) => {
-        e.preventDefault();
-        showPoint(idx);
+      return Number.isInteger(idx) && idx >= 0 && idx < coords.length ? idx : -1;
+    }
+
+    if (svg) {
+      svg.addEventListener('mouseover', (e) => {
+        const idx = getHitIndex(e.target);
+        if (idx !== -1) showPoint(idx);
+      });
+      svg.addEventListener('touchstart', (e) => {
+        const idx = getHitIndex(e.target);
+        if (idx !== -1) {
+          e.preventDefault();
+          showPoint(idx);
+        }
       }, { passive: false });
-      hit.addEventListener('click', () => showPoint(idx));
-    });
+      svg.addEventListener('click', (e) => {
+        const idx = getHitIndex(e.target);
+        if (idx !== -1) showPoint(idx);
+      });
+    }
 
     containerEl.onmouseleave = hideTooltip;
   }

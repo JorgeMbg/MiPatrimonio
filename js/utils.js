@@ -135,14 +135,15 @@
     return `${parts[2]}/${parts[1]}/${parts[0]}`;
   }
 
+  const MONTHS_SHORT = Object.freeze(['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']);
+
   function formatDateShort(isoStr) {
     if (!isoStr) return '';
     const str = String(isoStr).trim();
     if (!isValidISODate(str)) return str;
     const parts = str.split('-');
-    const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
     const mIdx = parseInt(parts[1], 10) - 1;
-    return `${parts[2]} ${months[mIdx]}`;
+    return `${parts[2]} ${MONTHS_SHORT[mIdx]}`;
   }
 
   function formatMonthYearShort(isoStr) {
@@ -150,9 +151,8 @@
     const str = String(isoStr).trim();
     if (!isValidISODate(str)) return str;
     const parts = str.split('-');
-    const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
     const mIdx = parseInt(parts[1], 10) - 1;
-    return `${months[mIdx]} ${parts[0]}`;
+    return `${MONTHS_SHORT[mIdx]} ${parts[0]}`;
   }
 
   function formatTae(rate) {
@@ -196,6 +196,8 @@
     const num = Number.isFinite(raw) ? (Math.abs(raw) < 0.05 ? 0 : raw) : 0;
     return `${num.toFixed(1).replace('.', ',')}%`;
   }
+
+  const CATEGORY_KEYS = Object.freeze(['cuentas', 'inversiones', 'otros', 'vivienda', 'pasivos']);
 
   const CATEGORIES = {
     cuentas: {
@@ -246,6 +248,19 @@
   const CRYPTO_SUBSTRINGS = ['cripto', 'crypto', 'bitcoin', 'ethereum', 'solana', 'tether', 'cardano', 'ripple', 'dogecoin', 'chainlink', 'polkadot', 'avalanche', 'binance', 'coinbase', 'kraken', 'bit2me', 'kucoin', 'bybit', 'ledger', 'trezor', 'metamask', 'phantom'];
   const CRYPTO_WORDS = ['btc', 'eth', 'sol', 'usdc', 'usdt', 'ada', 'xrp', 'bnb', 'doge', 'avax', 'link', 'dot', 'ton', 'sui', 'wallet'];
 
+  function compileWordPatterns(words) {
+    return words.map((w) => {
+      const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`);
+    });
+  }
+
+  const CRYPTO_WORD_PATTERNS = compileWordPatterns(CRYPTO_WORDS);
+  const GOLD_WORD_PATTERNS = compileWordPatterns(['oro', 'gold', 'xau', 'sgld', '4gld', 'igln', 'phau', 'gld']);
+  const COMMODITY_WORD_PATTERNS = compileWordPatterns(['plata', 'silver', 'xag', 'oil', 'brent', 'wti', 'cobre', 'copper', 'platino', 'platinum', 'paladio', 'uranio', 'litio', 'trigo', 'cafe']);
+  const CS2_WORD_PATTERNS = compileWordPatterns(['cs2', 'csgo', 'awp', 'ak47', 'm4a1', 'm4a4', 'knife', 'gloves', 'skin', 'skins']);
+  const CROWDFUNDING_WORD_PATTERNS = compileWordPatterns(['p2p', 'sego']);
+
   function normalizeText(str) {
     return String(str || '')
       .toLowerCase()
@@ -266,15 +281,12 @@
     return keywords.some((kw) => text.includes(kw));
   }
 
-  function hasWord(text, words) {
-    return words.some((w) => {
-      const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`).test(text);
-    });
+  function hasCompiledWord(text, patterns) {
+    return patterns.some((re) => re.test(text));
   }
 
   function isCryptoText(text) {
-    return hasAny(text, CRYPTO_SUBSTRINGS) || hasWord(text, CRYPTO_WORDS);
+    return hasAny(text, CRYPTO_SUBSTRINGS) || hasCompiledWord(text, CRYPTO_WORD_PATTERNS);
   }
 
   function detectItemTag(name, category, customTags = [], direction = 'pagar', ticker = '') {
@@ -301,8 +313,8 @@
     if (category === 'inversiones') {
       if (hasAny(text, ['pension', 'jubilacion'])) return 'Plan de pensiones';
       if (isCryptoText(text)) return 'Criptomoneda';
-      if (hasWord(text, ['oro', 'gold', 'xau', 'sgld', '4gld', 'igln', 'phau', 'gld']) || hasAny(text, ['lingote', 'physical gold', 'oro fisico'])) return 'Oro';
-      if (hasWord(text, ['plata', 'silver', 'xag', 'oil', 'brent', 'wti', 'cobre', 'copper', 'platino', 'platinum', 'paladio', 'uranio', 'litio', 'trigo', 'cafe']) || hasAny(text, ['petroleo', 'crudo', 'gas natural', 'materias primas', 'materia prima', 'commodit'])) return 'Materias primas';
+      if (hasCompiledWord(text, GOLD_WORD_PATTERNS) || hasAny(text, ['lingote', 'physical gold', 'oro fisico'])) return 'Oro';
+      if (hasCompiledWord(text, COMMODITY_WORD_PATTERNS) || hasAny(text, ['petroleo', 'crudo', 'gas natural', 'materias primas', 'materia prima', 'commodit'])) return 'Materias primas';
       if (hasAny(text, ['monetario', 'bono', 'letra', 'tesoro', 'renta fija'])) return 'Renta fija';
       if (hasAny(text, ['etf', 'ishares', 'spdr', 'xtrackers', 'invesco', 'vwce', 'iwda', 'vuaa', 'cspx', 'qqq', 'eqqq'])) return 'ETF';
       if (hasAny(text, ['plan de inversion', 'plan inversion']) || /^plan\b/.test(text)) return 'Plan de inversión';
@@ -313,9 +325,9 @@
     }
 
     if (category === 'otros') {
-      if (hasWord(text, ['cs2', 'csgo', 'awp', 'ak47', 'm4a1', 'm4a4', 'knife', 'gloves', 'skin', 'skins']) || hasAny(text, ['cs:go', 'counter strike', 'counter-strike', 'ak-47', 'cuchillo', 'guantes', 'karambit', 'butterfly', 'doppler', 'csfloat', 'skinport', 'buff163', 'steam'])) return 'CS2';
+      if (hasCompiledWord(text, CS2_WORD_PATTERNS) || hasAny(text, ['cs:go', 'counter strike', 'counter-strike', 'ak-47', 'cuchillo', 'guantes', 'karambit', 'butterfly', 'doppler', 'csfloat', 'skinport', 'buff163', 'steam'])) return 'CS2';
       if (isCryptoText(text)) return 'Criptomoneda';
-      if (hasWord(text, ['p2p', 'sego']) || hasAny(text, ['crowdfunding', 'crowdlending', 'urbanitae', 'wecity', 'civislend', 'mintos', 'housers', 'stockcrowd', 'estateguru', 'peerberry', 'robocash', 'fellow funder', 'startupxplore'])) return 'Crowdfunding';
+      if (hasCompiledWord(text, CROWDFUNDING_WORD_PATTERNS) || hasAny(text, ['crowdfunding', 'crowdlending', 'urbanitae', 'wecity', 'civislend', 'mintos', 'housers', 'stockcrowd', 'estateguru', 'peerberry', 'robocash', 'fellow funder', 'startupxplore'])) return 'Crowdfunding';
       if (hasAny(text, ['coche', 'moto', 'furgoneta', 'vehiculo', 'bici', 'patinete'])) return 'Vehículo';
       if (hasAny(text, ['coleccion', 'arte', 'carta', 'pokemon', 'magic', 'lego', 'reloj', 'rolex', 'omega', 'joya', 'zapatilla', 'sneaker', 'figura'])) return 'Colección';
       return 'Otro activo';
@@ -384,6 +396,7 @@
     formatUnitPrice,
     formatSignedPercent,
     formatPercent,
+    CATEGORY_KEYS,
     CATEGORIES,
     TAG_PRESETS,
     detectItemTag,

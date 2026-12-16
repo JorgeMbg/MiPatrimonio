@@ -9,15 +9,15 @@
 
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com https://assets.coincap.io; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- PWA & iOS -->
-  <link rel="manifest" href="./manifest.json?v=40">
+  <link rel="manifest" href="./manifest.json?v=41">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="./icono.png?v=40">
-  <link rel="icon" type="image/png" href="./icono.png?v=40">
+  <link rel="apple-touch-icon" href="./icono.png?v=41">
+  <link rel="icon" type="image/png" href="./icono.png?v=41">
 
-  <link rel="stylesheet" href="./css/styles.css?v=40">
-  <script src="./js/boot.js?v=40"></script>
+  <link rel="stylesheet" href="./css/styles.css?v=41">
+  <script src="./js/boot.js?v=41"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -501,7 +501,7 @@
         <span class="modal-title" id="item-modal-title">Nuevo Elemento</span>
         <button type="button" class="modal-action-btn" id="btn-save-item">Añadir</button>
       </div>
-      <form class="modal-body" id="form-item" autocomplete="off">
+      <form class="modal-body" id="form-item" autocomplete="off" novalidate>
         <input type="hidden" id="item-id">
 
         <div class="form-field">
@@ -556,11 +556,11 @@
           <div class="form-row-2">
             <div class="form-field">
               <label class="form-label" for="item-shares">ACCIONES / UDS</label>
-              <input type="number" step="any" min="0" class="form-input tabular" id="item-shares" placeholder="Ej: 15">
+              <input type="number" inputmode="decimal" step="any" min="0" class="form-input tabular" id="item-shares" placeholder="Ej: 15">
             </div>
             <div class="form-field">
               <label class="form-label" for="item-unit-price">PRECIO UNITARIO (€)</label>
-              <input type="number" step="any" min="0" class="form-input tabular" id="item-unit-price" placeholder="Ej: 92.40">
+              <input type="number" inputmode="decimal" step="any" min="0" class="form-input tabular" id="item-unit-price" placeholder="Ej: 92.40">
             </div>
           </div>
         </div>
@@ -582,18 +582,18 @@
             </div>
             <div class="form-field">
               <label class="form-label" for="item-debt-installment-amount">IMPORTE CUOTA (€)</label>
-              <input type="number" step="0.01" min="0" class="form-input tabular" id="item-debt-installment-amount" placeholder="Ej: 250">
+              <input type="number" inputmode="decimal" step="0.01" min="0" class="form-input tabular" id="item-debt-installment-amount" placeholder="Ej: 250">
             </div>
           </div>
 
           <div class="form-row-2">
             <div class="form-field">
               <label class="form-label" for="item-debt-tae">INTERÉS (TAE %)</label>
-              <input type="number" step="0.01" min="0" max="100" class="form-input tabular" id="item-debt-tae" placeholder="Ej: 0 ó 3.1">
+              <input type="number" inputmode="decimal" step="0.01" min="0" max="100" class="form-input tabular" id="item-debt-tae" placeholder="Ej: 0 ó 3.1">
             </div>
             <div class="form-field">
               <label class="form-label" for="item-debt-original">IMPORTE ORIGINAL (€)</label>
-              <input type="number" step="0.01" min="0" class="form-input tabular" id="item-debt-original" placeholder="Ej: 750">
+              <input type="number" inputmode="decimal" step="0.01" min="0" class="form-input tabular" id="item-debt-original" placeholder="Ej: 750">
             </div>
           </div>
 
@@ -620,39 +620,39 @@
           <div class="form-row-2">
             <div class="form-field">
               <label class="form-label" for="item-housing-sqm">SUPERFICIE (m²)</label>
-              <input type="number" step="0.5" min="0" class="form-input tabular" id="item-housing-sqm" placeholder="Ej: 85">
+              <input type="number" inputmode="decimal" step="0.5" min="0" class="form-input tabular" id="item-housing-sqm" placeholder="Ej: 85">
             </div>
             <div class="form-field">
               <label class="form-label" for="item-housing-ownership">% PROPIEDAD</label>
-              <input type="number" step="0.1" min="0" max="100" class="form-input tabular" id="item-housing-ownership" placeholder="Ej: 100 ó 50">
+              <input type="number" inputmode="decimal" step="0.1" min="0" max="100" class="form-input tabular" id="item-housing-ownership" placeholder="Ej: 100 ó 50">
             </div>
           </div>
 
           <div class="form-row-2">
             <div class="form-field">
               <label class="form-label" for="item-housing-rent">ALQUILER MENSUAL (€)</label>
-              <input type="number" step="0.01" min="0" class="form-input tabular" id="item-housing-rent" placeholder="Opcional">
+              <input type="number" inputmode="decimal" step="0.01" min="0" class="form-input tabular" id="item-housing-rent" placeholder="Opcional">
             </div>
             <div class="form-field">
               <label class="form-label" for="item-housing-expenses">GASTOS ANUALES (€)</label>
-              <input type="number" step="0.01" min="0" class="form-input tabular" id="item-housing-expenses" placeholder="IBI + Com.">
+              <input type="number" inputmode="decimal" step="0.01" min="0" class="form-input tabular" id="item-housing-expenses" placeholder="IBI + Com.">
             </div>
           </div>
 
           <div class="form-field">
             <label class="form-label" for="item-housing-year">AÑO DE COMPRA — OPCIONAL</label>
-            <input type="number" step="1" min="1900" max="2100" class="form-input tabular" id="item-housing-year" placeholder="Ej: 2024">
+            <input type="number" inputmode="numeric" step="1" min="1900" max="2100" class="form-input tabular" id="item-housing-year" placeholder="Ej: 2024">
           </div>
         </div>
 
         <div class="form-field">
           <label class="form-label" id="item-value-label" for="item-value">VALOR ACTUAL (€)</label>
-          <input type="number" step="0.01" min="0" class="form-input tabular" id="item-value" placeholder="Ej: 5400" required>
+          <input type="number" inputmode="decimal" step="0.01" min="0" class="form-input tabular" id="item-value" placeholder="Ej: 5400" required>
         </div>
 
         <div class="form-field hidden" id="item-cost-field">
           <label class="form-label" for="item-original-cost">COSTE ORIGINAL (€) — OPCIONAL</label>
-          <input type="number" step="0.01" min="0" class="form-input tabular" id="item-original-cost" placeholder="Para calcular rentabilidad">
+          <input type="number" inputmode="decimal" step="0.01" min="0" class="form-input tabular" id="item-original-cost" placeholder="Para calcular rentabilidad">
         </div>
 
         <div class="portfolio-toggle-row hidden" id="item-portfolio-weight-field">
@@ -778,14 +778,14 @@
         <span class="modal-title" id="goal-modal-title">Editar Objetivo</span>
         <button type="button" class="modal-action-btn" id="btn-save-goal">Guardar</button>
       </div>
-      <form class="modal-body" id="form-goal" autocomplete="off">
+      <form class="modal-body" id="form-goal" autocomplete="off" novalidate>
         <div class="form-field">
           <label class="form-label" for="goal-input-title">NOMBRE DE LA META</label>
           <input type="text" class="form-input" id="goal-input-title" maxlength="60" placeholder="Ej: Objetivo de Patrimonio, Entrada piso...">
         </div>
         <div class="form-field">
           <label class="form-label" for="goal-input-target">IMPORTE OBJETIVO (€)</label>
-          <input type="number" step="any" min="1" class="form-input tabular" id="goal-input-target" placeholder="Ej: 60000" required>
+          <input type="number" inputmode="decimal" step="any" min="1" class="form-input tabular" id="goal-input-target" placeholder="Ej: 60000" required>
         </div>
       </form>
     </div>
@@ -799,7 +799,7 @@
         <span class="modal-title" id="snap-modal-title">Guardar Snapshot</span>
         <button type="button" class="modal-action-btn" id="btn-save-snapshot">Guardar</button>
       </div>
-      <form class="modal-body" id="form-snapshot" autocomplete="off">
+      <form class="modal-body" id="form-snapshot" autocomplete="off" novalidate>
         <p class="form-helper">Se guardará una foto exacta de todos tus activos, pasivos y patrimonio neto para la fecha seleccionada.</p>
         <div class="form-field">
           <label class="form-label" for="snapshot-input-date">FECHA DEL SNAPSHOT</label>
@@ -845,7 +845,7 @@
         <span class="modal-title" id="export-modal-title">Exportar Copia</span>
         <button type="button" class="modal-action-btn" id="btn-confirm-export">Descargar</button>
       </div>
-      <form class="modal-body" id="form-export" autocomplete="off">
+      <form class="modal-body" id="form-export" autocomplete="off" novalidate>
         <p class="form-helper">Descarga todos tus activos, pasivos, objetivo y snapshots en un archivo <strong>.json</strong>.</p>
         <div class="portfolio-toggle-row" id="export-encrypt-row">
           <div class="portfolio-toggle-text">
@@ -880,7 +880,7 @@
         <span class="modal-title" id="import-pass-modal-title">Copia Protegida</span>
         <button type="button" class="modal-action-btn" id="btn-confirm-import-password">Abrir</button>
       </div>
-      <form class="modal-body" id="form-import-password" autocomplete="off">
+      <form class="modal-body" id="form-import-password" autocomplete="off" novalidate>
         <p class="form-helper">Esta copia de seguridad está cifrada. Introduce su contraseña para descifrarla e importarla.</p>
         <div class="form-field">
           <label class="form-label" for="import-password">CONTRASEÑA</label>
@@ -911,7 +911,7 @@
     <!-- Sub-vista 1: Face ID Protagonista -->
     <div class="lock-subview hidden" id="lock-view-faceid">
       <div class="lock-brand-avatar">
-        <img src="./icono.png?v=40" alt="MiPatrimonio">
+        <img src="./icono.png?v=41" alt="MiPatrimonio" decoding="async">
       </div>
       <h2 class="lock-heading">MiPatrimonio</h2>
       <p class="lock-caption" id="lock-faceid-status">Protegido con Face ID</p>
@@ -1006,7 +1006,7 @@
   <!-- CORTINA DE PRIVACIDAD EN SEGUNDO PLANO -->
   <div class="privacy-curtain" id="privacy-curtain" aria-hidden="true">
     <div class="lock-brand-avatar">
-      <img src="./icono.png?v=40" alt="">
+      <img src="./icono.png?v=41" alt="" decoding="async">
     </div>
     <span class="privacy-curtain-title">MiPatrimonio</span>
   </div>
@@ -1015,11 +1015,15 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=40"></script>
-  <script defer src="./js/logos.js?v=40"></script>
-  <script defer src="./js/storage.js?v=40"></script>
-  <script defer src="./js/auth.js?v=40"></script>
-  <script defer src="./js/charts.js?v=40"></script>
-  <script defer src="./js/app.js?v=40"></script>
+  <script defer src="./js/utils.js?v=41"></script>
+  <script defer src="./js/logos.js?v=41"></script>
+  <script defer src="./js/storage.js?v=41"></script>
+  <script defer src="./js/auth.js?v=41"></script>
+  <script defer src="./js/charts.js?v=41"></script>
+  <script defer src="./js/lists.js?v=41"></script>
+  <script defer src="./js/comparator.js?v=41"></script>
+  <script defer src="./js/item-modal.js?v=41"></script>
+  <script defer src="./js/lock-ui.js?v=41"></script>
+  <script defer src="./js/app.js?v=41"></script>
 </body>
 </html>

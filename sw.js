@@ -1,18 +1,22 @@
-const CACHE_NAME = 'mipatrimonio-v2-cache-v40';
-const NETWORK_TIMEOUT_MS = 3000;
+const CACHE_NAME = 'mipatrimonio-v2-cache-v41';
+const NETWORK_TIMEOUT_MS = 1500;
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './manifest.json?v=40',
-  './icono.png?v=40',
-  './css/styles.css?v=40',
-  './js/boot.js?v=40',
-  './js/utils.js?v=40',
-  './js/logos.js?v=40',
-  './js/storage.js?v=40',
-  './js/auth.js?v=40',
-  './js/charts.js?v=40',
-  './js/app.js?v=40'
+  './manifest.json?v=41',
+  './icono.png?v=41',
+  './css/styles.css?v=41',
+  './js/boot.js?v=41',
+  './js/utils.js?v=41',
+  './js/logos.js?v=41',
+  './js/storage.js?v=41',
+  './js/auth.js?v=41',
+  './js/charts.js?v=41',
+  './js/lists.js?v=41',
+  './js/comparator.js?v=41',
+  './js/item-modal.js?v=41',
+  './js/lock-ui.js?v=41',
+  './js/app.js?v=41'
 ];
 
 const ALLOWED_CACHE_PATHS = new Set(
@@ -68,11 +72,37 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Network-first con timeout corto solo para recursos propios (deja logos externos usar caché HTTP nativa)
+function isVersionedStaticRequest(request, reqUrl) {
+  if (request.mode === 'navigate') return false;
+  if (!ALLOWED_CACHE_PATHS.has(reqUrl.pathname)) return false;
+  return reqUrl.searchParams.has('v');
+}
+
+// Cache-First para activos versionados (?v=XX) y Network-First con timeout corto para HTML
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const reqUrl = new URL(event.request.url);
   if (reqUrl.origin !== self.location.origin) return;
+
+  if (isVersionedStaticRequest(event.request, reqUrl)) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetchWithTimeout(event.request, NETWORK_TIMEOUT_MS).then((response) => {
+          if (isValidResponseType(event.request, response)) {
+            const copy = response.clone();
+            event.waitUntil(
+              caches.open(CACHE_NAME)
+                .then((cache) => cache.put(event.request, copy))
+                .catch(() => {})
+            );
+          }
+          return response;
+        });
+      }).catch(() => new Response('', { status: 503, statusText: 'Offline' }))
+    );
+    return;
+  }
 
   event.respondWith(
     fetchWithTimeout(event.request, NETWORK_TIMEOUT_MS)

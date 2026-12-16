@@ -3,13 +3,17 @@
 
   // Caché en memoria durante la sesión: url -> 'ok' | 'fail'
   const urlStatusCache = new Map();
+  // Deduplicación de sondas concurrentes: url -> Set<() => void>
+  const inFlightProbes = new Map();
 
   // Interruptor maestro: por defecto bloqueado hasta que app.js sincronice el ajuste del usuario
   let externalLogosAllowed = false;
   let externalEpoch = 0;
 
   function clearCache() {
+    externalEpoch += 1;
     urlStatusCache.clear();
+    inFlightProbes.clear();
   }
 
   function setExternalEnabled(enabled) {
@@ -17,6 +21,7 @@
     if (!next) {
       externalEpoch += 1;
       urlStatusCache.clear();
+      inFlightProbes.clear();
     }
     externalLogosAllowed = next;
   }
@@ -164,14 +169,14 @@
   ];
 
   // Palabras personales o genéricas donde NO tiene sentido adivinar un dominio .com
-  const PERSONAL_OR_GENERIC = [
+  const PERSONAL_OR_GENERIC = new Set([
     'efectivo', 'cartera', 'metalico', 'cash', 'hucha', 'emergencia', 'ahorro', 'nomina',
     'piso', 'casa', 'vivienda', 'chalet', 'garaje', 'trastero', 'terreno', 'parcela', 'local', 'inmueble',
     'coche', 'moto', 'furgoneta', 'vehiculo', 'bici', 'bicicleta', 'oro', 'plata', 'cobre', 'petroleo', 'crudo', 'platino', 'paladio', 'lingote', 'materias', 'reloj', 'joya',
     'hipoteca', 'prestamo', 'financiacion', 'deuda', 'fianza', 'hacienda', 'impuesto', 'irpf', 'iva',
     'amigo', 'familiar', 'hermano', 'hermana', 'padre', 'madre', 'padres', 'pareja', 'dinero', 'devolucion',
     'otros', 'otro', 'varios', 'general', 'personal', 'principal', 'secundaria', 'segunda'
-  ];
+  ]);
 
   // Prefijos descriptivos que limpiamos antes de deducir un dominio en Capa 2
   const FILLER_WORDS = new Set([
@@ -227,7 +232,7 @@
     // Si es claramente personal/genérico y no es un tag personalizado, saltar Capa 2
     if (!isFromCustomTag) {
       const words = norm.split(/[^a-z0-9]+/).filter(Boolean);
-      if (words.some((w) => PERSONAL_OR_GENERIC.includes(w))) {
+      if (words.some((w) => PERSONAL_OR_GENERIC.has(w))) {
         return null;
       }
     }
@@ -254,12 +259,20 @@
   // Etiquetas integradas que representan una marca/juego concreto y deben priorizar el logo de la etiqueta
   const BRAND_PRIORITY_TAGS = new Set(['cs2']);
 
+  // Precomputar etiquetas integradas normalizadas por categoría una sola vez
+  const BUILT_IN_TAGS_BY_CATEGORY = new Map(
+    Object.entries(MP.utils.TAG_PRESETS || {}).map(([cat, tags]) => [
+      cat,
+      new Set(tags.map((t) => MP.utils.normalizeText(t).trim()))
+    ])
+  );
+
   function isCustomUserTag(tag, category) {
     if (!tag || !String(tag).trim()) return false;
     const normTag = MP.utils.normalizeText(tag).trim();
     if (BRAND_PRIORITY_TAGS.has(normTag)) return true;
-    const builtIns = (MP.utils.TAG_PRESETS[category] || []).map((t) => MP.utils.normalizeText(t).trim());
-    return !builtIns.includes(normTag);
+    const builtIns = BUILT_IN_TAGS_BY_CATEGORY.get(category);
+    return !(builtIns && builtIns.has(normTag));
   }
 
   // Tickers muy cortos (1-2 letras) o específicos que solo evaluamos sobre el campo Ticker para evitar falsos positivos
@@ -277,7 +290,7 @@
   };
 
   function findBrandByTicker(rawTicker) {
-    const clean = MP.utils.normalizeTicker ? MP.utils.normalizeTicker(rawTicker) : String(rawTicker || '').trim().toUpperCase();
+    const clean = MP.utils.normalizeTicker(rawTicker);
     if (!clean) return null;
     // Permitir tanto el ticker completo (ej. BRK.B) como la raíz sin mercado (ej. ITX.MC -> ITX, BTC-EUR -> BTC)
     const base = clean.split(/[.-]/)[0];
@@ -286,11 +299,27 @@
     return findCatalogBrand(clean) || (base !== clean ? findCatalogBrand(base) : null);
   }
 
+  function buildBrandSpec(brand, source, allowExternal) {
+    let imgUrl = null;
+    if (allowExternal) {
+      imgUrl = brand.cryptoSymbol ? buildCryptoIconUrl(brand.cryptoSymbol) : buildFaviconUrl(brand.domain);
+    }
+    return {
+      source,
+      imgUrl,
+      fallbackBadge: {
+        label: brand.label,
+        bg: brand.bg,
+        fg: brand.fg
+      }
+    };
+  }
+
   function resolveLogoSpec(item, options = {}) {
     const { customTags = [], autoLogos = true } = options;
     const allowExternal = canUseExternalLogos(autoLogos);
     const category = item.category || 'otros';
-    const cleanTicker = MP.utils.normalizeTicker ? MP.utils.normalizeTicker(item.ticker) : '';
+    const cleanTicker = MP.utils.normalizeTicker(item.ticker);
     const effectiveTag = (item.tag && String(item.tag).trim())
       ? String(item.tag).trim()
       : MP.utils.detectItemTag(item.name || '', category, customTags, item.direction || 'pagar', cleanTicker);
@@ -303,38 +332,14 @@
     if (!useCustomTag && cleanTicker) {
       const tickerBrand = findBrandByTicker(cleanTicker);
       if (tickerBrand) {
-        let imgUrl = null;
-        if (allowExternal) {
-          imgUrl = tickerBrand.cryptoSymbol ? buildCryptoIconUrl(tickerBrand.cryptoSymbol) : buildFaviconUrl(tickerBrand.domain);
-        }
-        return {
-          source: 'ticker',
-          imgUrl,
-          fallbackBadge: {
-            label: tickerBrand.label,
-            bg: tickerBrand.bg,
-            fg: tickerBrand.fg
-          }
-        };
+        return buildBrandSpec(tickerBrand, 'ticker', allowExternal);
       }
     }
 
     // Capa 1B: Diccionario curado por nombre o etiqueta
     const brand = findCatalogBrand(sourceText);
     if (brand) {
-      let imgUrl = null;
-      if (allowExternal) {
-        imgUrl = brand.cryptoSymbol ? buildCryptoIconUrl(brand.cryptoSymbol) : buildFaviconUrl(brand.domain);
-      }
-      return {
-        source: useCustomTag ? 'tag' : 'name',
-        imgUrl,
-        fallbackBadge: {
-          label: brand.label,
-          bg: brand.bg,
-          fg: brand.fg
-        }
-      };
+      return buildBrandSpec(brand, useCustomTag ? 'tag' : 'name', allowExternal);
     }
 
     // Si tiene Ticker pero no está en el catálogo curado, usar directamente el monograma limpio del ticker
@@ -434,20 +439,39 @@
 
     if (!allowExternal || !spec.imgUrl || cached === 'fail') return el;
 
-    // Precargar en memoria para validar tamaño real (> 16px descarta el globo genérico de Google)
+    // Precargar en memoria deduplicando URLs en vuelo (> 16px descarta el globo genérico de Google)
+    const onReady = () => {
+      if (el.isConnected !== false) {
+        mountImage();
+      }
+    };
+
+    const existingWaiters = inFlightProbes.get(spec.imgUrl);
+    if (existingWaiters) {
+      existingWaiters.add(onReady);
+      return el;
+    }
+
+    const waiters = new Set([onReady]);
+    inFlightProbes.set(spec.imgUrl, waiters);
     const myEpoch = externalEpoch;
     const probe = new Image();
     probe.referrerPolicy = 'no-referrer';
     probe.onload = () => {
+      const listeners = inFlightProbes.get(spec.imgUrl);
+      inFlightProbes.delete(spec.imgUrl);
       if (myEpoch !== externalEpoch || !canUseExternalLogos(true)) return;
       if (probe.naturalWidth > 16 && probe.naturalHeight > 16) {
         urlStatusCache.set(spec.imgUrl, 'ok');
-        mountImage();
+        if (listeners) {
+          listeners.forEach((cb) => cb());
+        }
       } else {
         urlStatusCache.set(spec.imgUrl, 'fail');
       }
     };
     probe.onerror = () => {
+      inFlightProbes.delete(spec.imgUrl);
       if (myEpoch !== externalEpoch || !externalLogosAllowed) return;
       urlStatusCache.set(spec.imgUrl, 'fail');
     };
@@ -479,19 +503,7 @@
     if (overrideClean) {
       const overrideBrand = findCatalogBrand(overrideClean) || findBrandByTicker(overrideClean);
       if (overrideBrand) {
-        let imgUrl = null;
-        if (allowExternal) {
-          imgUrl = overrideBrand.cryptoSymbol ? buildCryptoIconUrl(overrideBrand.cryptoSymbol) : buildFaviconUrl(overrideBrand.domain);
-        }
-        return {
-          source: 'group-override',
-          imgUrl,
-          fallbackBadge: {
-            label: overrideBrand.label,
-            bg: overrideBrand.bg,
-            fg: overrideBrand.fg
-          }
-        };
+        return buildBrandSpec(overrideBrand, 'group-override', allowExternal);
       }
       if (isCryptoTagLabel(overrideClean)) {
         return {
@@ -521,19 +533,7 @@
     // 1. Si el nombre del tag corresponde directamente a una marca (ej. CS2, ETF TradeRepublic)
     const tagBrand = findCatalogBrand(tagLabel || '');
     if (tagBrand) {
-      let imgUrl = null;
-      if (allowExternal) {
-        imgUrl = tagBrand.cryptoSymbol ? buildCryptoIconUrl(tagBrand.cryptoSymbol) : buildFaviconUrl(tagBrand.domain);
-      }
-      return {
-        source: 'group-tag',
-        imgUrl,
-        fallbackBadge: {
-          label: tagBrand.label,
-          bg: tagBrand.bg,
-          fg: tagBrand.fg
-        }
-      };
+      return buildBrandSpec(tagBrand, 'group-tag', allowExternal);
     }
 
     // 2. Si todos los elementos del grupo resuelven al mismo logo/marca (ej. varias cuentas del mismo banco)

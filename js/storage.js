@@ -8,33 +8,36 @@
   const ENCRYPTED_BACKUP_FORMAT = 'mipatrimonio-encrypted-v1';
   const ENCRYPTED_KDF_ITERATIONS = 310000;
   const MAX_SAFE_STORAGE_BYTES = Math.round(4.5 * 1024 * 1024);
+  const PRETTY_EXPORT_MAX_BYTES = 300 * 1024;
   const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+  const VALID_CATEGORIES = new Set(MP.utils.CATEGORY_KEYS);
+  let lastSaveError = null;
+
+  function getLastSaveError() {
+    return lastSaveError;
+  }
 
   function isPlainObject(val) {
     return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
   }
 
   function createEmptyCustomTags() {
-    return {
-      cuentas: [],
-      inversiones: [],
-      otros: [],
-      vivienda: [],
-      pasivos: []
-    };
+    const out = {};
+    MP.utils.CATEGORY_KEYS.forEach((cat) => {
+      out[cat] = [];
+    });
+    return out;
   }
 
   const VALID_SORTS = new Set(['value-desc', 'value-asc', 'name-asc', 'date-desc', 'created-asc', 'roi-desc']);
   const VALID_DEBT_FREQUENCIES = new Set(['semanal', 'quincenal', 'mensual', 'trimestral', 'semestral', 'anual', 'unico']);
 
   function createDefaultCategorySorts() {
-    return {
-      cuentas: 'value-desc',
-      inversiones: 'value-desc',
-      otros: 'value-desc',
-      vivienda: 'value-desc',
-      pasivos: 'value-desc'
-    };
+    const out = {};
+    MP.utils.CATEGORY_KEYS.forEach((cat) => {
+      out[cat] = 'value-desc';
+    });
+    return out;
   }
 
   function normalizeCategorySorts(raw) {
@@ -93,10 +96,9 @@
 
   function normalizeCustomTags(rawCustomTags, items = []) {
     const out = createEmptyCustomTags();
-    const cats = ['cuentas', 'inversiones', 'otros', 'vivienda', 'pasivos'];
     const norm = MP.utils.normalizeText;
 
-    cats.forEach((cat) => {
+    MP.utils.CATEGORY_KEYS.forEach((cat) => {
       const builtInNorm = new Set((MP.utils.TAG_PRESETS[cat] || []).map((t) => norm(t).trim()));
       const seen = new Set();
 
@@ -134,9 +136,7 @@
     return entries.map((entry, idx) => {
       let baseId = typeof entry.id === 'string' ? entry.id.trim().slice(0, 80) : '';
       if (!baseId) {
-        baseId = MP.utils.generateId
-          ? MP.utils.generateId(prefix)
-          : `${prefix}_${Date.now()}_${idx}`;
+        baseId = MP.utils.generateId(prefix);
       }
       let id = baseId;
       if (seen.has(id)) {
@@ -151,8 +151,7 @@
   }
 
   function normalizeItem(raw, fallbackIdx = 0) {
-    const validCategories = ['cuentas', 'inversiones', 'otros', 'vivienda', 'pasivos'];
-    const category = validCategories.includes(raw?.category) ? raw.category : 'otros';
+    const category = VALID_CATEGORIES.has(raw?.category) ? raw.category : 'otros';
     const value = MP.utils.roundMoney(MP.utils.toFiniteNonNegative(raw?.value, 0));
 
     const parsedCost = Number(raw?.originalCost);
@@ -368,7 +367,7 @@
     }
 
     const outSnap = {
-      id: String(raw?.id || (MP.utils.generateId ? MP.utils.generateId('snap') : `snap_${Date.now()}_${fallbackIdx}`)).trim().slice(0, 80) || `snap_${Date.now()}_${fallbackIdx}`,
+      id: String(raw?.id || MP.utils.generateId('snap')).trim().slice(0, 80) || MP.utils.generateId('snap'),
       date: MP.utils.normalizeISODate(typeof raw?.date === 'string' ? raw.date : '', MP.utils.getTodayISO()),
       totalNet,
       totalAssets,
@@ -392,6 +391,9 @@
     });
   }
 
+  // =========================================================================
+  // Compatibilidad V1 (migración automática de datos locales y limpieza)
+  // =========================================================================
   function tryMigrateFromV1LocalStorage() {
     const rawV1Assets = localStorage.getItem(V1_ASSETS_KEY);
     const rawV1Snapshots = localStorage.getItem(V1_SNAPSHOTS_KEY);
@@ -425,7 +427,10 @@
         state.settings.discreetMode = true;
       }
       return state;
-    } catch {
+    } catch (err) {
+      if (typeof console !== 'undefined' && console.warn) {
+        console.warn('[MiPatrimonio] No se pudo migrar almacenamiento V1:', err?.name || 'Error');
+      }
       return null;
     }
   }
@@ -559,8 +564,17 @@
       if (state?.settings?.theme) {
         localStorage.setItem(THEME_KEY, state.settings.theme === 'light' ? 'light' : 'dark');
       }
+      lastSaveError = null;
       return true;
-    } catch {
+    } catch (err) {
+      const name = err?.name || '';
+      if (name === 'QuotaExceededError' || err?.code === 22 || err?.code === 1014) {
+        lastSaveError = 'quota';
+      } else if (name === 'SecurityError') {
+        lastSaveError = 'security';
+      } else {
+        lastSaveError = 'unknown';
+      }
       return false;
     }
   }
@@ -604,25 +618,38 @@
       totals.vivienda
     ]);
 
-    // Variación: compara contra el snapshot anterior más reciente (estrictamente anterior a hoy si existe)
+    // Variación: busca en una sola pasada O(N) el snapshot más reciente estrictamente anterior a hoy (o el más reciente global)
     let variation = null;
     if (state.snapshots.length > 0) {
-      const sortedAsc = [...state.snapshots].sort((a, b) => {
-        const byDate = String(a.date).localeCompare(String(b.date));
-        return byDate !== 0 ? byDate : String(a.id).localeCompare(String(b.id));
-      });
       const todayIso = MP.utils.getTodayISO();
-      const priorSnaps = sortedAsc.filter((s) => s.date < todayIso);
-      const refSnap = priorSnaps.length > 0
-        ? priorSnaps[priorSnaps.length - 1]
-        : sortedAsc[sortedAsc.length - 1];
-      const diff = fromCents(toCents(totals.totalNet) - toCents(refSnap.totalNet));
-      const pct = refSnap.totalNet !== 0 ? (diff / Math.abs(refSnap.totalNet)) * 100 : null;
-      variation = {
-        diff,
-        pct,
-        label: `vs ${MP.utils.formatDateShort(refSnap.date)}`
+      const isNewerSnap = (candidate, currentBest) => {
+        if (!currentBest) return true;
+        const byDate = String(candidate.date).localeCompare(String(currentBest.date));
+        if (byDate !== 0) return byDate > 0;
+        return String(candidate.id).localeCompare(String(currentBest.id)) > 0;
       };
+
+      let latestPrior = null;
+      let latestOverall = null;
+      for (let i = 0; i < state.snapshots.length; i++) {
+        const snap = state.snapshots[i];
+        if (!snap) continue;
+        if (isNewerSnap(snap, latestOverall)) latestOverall = snap;
+        if (snap.date < todayIso && isNewerSnap(snap, latestPrior)) {
+          latestPrior = snap;
+        }
+      }
+
+      const refSnap = latestPrior || latestOverall;
+      if (refSnap) {
+        const diff = fromCents(toCents(totals.totalNet) - toCents(refSnap.totalNet));
+        const pct = refSnap.totalNet !== 0 ? (diff / Math.abs(refSnap.totalNet)) * 100 : null;
+        variation = {
+          diff,
+          pct,
+          label: `vs ${MP.utils.formatDateShort(refSnap.date)}`
+        };
+      }
     } else {
       const tracked = state.items.filter((i) => i.originalCost > 0 && i.category !== 'pasivos');
       if (tracked.length > 0) {
@@ -802,7 +829,8 @@
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    // Margen amplio para el diálogo de confirmación de descarga en iOS Safari standalone
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
   function buildBackupPayload(state) {
@@ -827,14 +855,18 @@
       const encryptedEnvelope = await encryptBackupPayload(payload, password);
       downloadTextFile(
         `mipatrimonio_v2_backup_cifrado_${today}.json`,
-        JSON.stringify(encryptedEnvelope, null, 2)
+        JSON.stringify(encryptedEnvelope)
       );
       return { encrypted: true };
     }
 
+    const compactJson = JSON.stringify(payload);
+    const exportContent = compactJson.length <= PRETTY_EXPORT_MAX_BYTES
+      ? JSON.stringify(payload, null, 2)
+      : compactJson;
     downloadTextFile(
       `mipatrimonio_v2_backup_${today}.json`,
-      JSON.stringify(payload, null, 2)
+      exportContent
     );
     return { encrypted: false };
   }
@@ -871,7 +903,6 @@
       return { ok: false, error: 'La copia no contiene elementos válidos.' };
     }
 
-    const validCats = new Set(['cuentas', 'inversiones', 'otros', 'vivienda', 'pasivos']);
     let negativeValuesFixed = 0;
     let invalidValuesFixed = 0;
     let invalidDatesFixed = 0;
@@ -885,7 +916,7 @@
       if (it.date !== undefined && it.date !== null && it.date !== '' && !MP.utils.isValidISODate(String(it.date))) {
         invalidDatesFixed += 1;
       }
-      if (it.category !== undefined && !validCats.has(it.category)) {
+      if (it.category !== undefined && !VALID_CATEGORIES.has(it.category)) {
         unknownCategoriesFixed += 1;
       }
     });
@@ -937,6 +968,7 @@
     THEME_KEY,
     CORRUPT_BACKUP_KEY,
     ENCRYPTED_BACKUP_FORMAT,
+    MAX_SAFE_STORAGE_BYTES,
     isPortfolioCategory,
     createDefaultState,
     createDefaultCategorySorts,
@@ -951,6 +983,7 @@
     sortSnapshotsDesc,
     loadState,
     saveState,
+    getLastSaveError,
     getStorageUsage,
     getCorruptBackupRaw,
     clearCorruptBackup,

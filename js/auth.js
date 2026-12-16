@@ -253,7 +253,14 @@
 
       localStorage.setItem(BIO_CRED_KEY, bufferToBase64Url(credential.rawId));
       return { ok: true };
-    } catch {
+    } catch (err) {
+      const name = err?.name || '';
+      if (name === 'SecurityError') {
+        return { ok: false, reason: 'Face ID / Touch ID requiere abrir la app por HTTPS (GitHub Pages).' };
+      }
+      if (name === 'NotAllowedError' || name === 'AbortError') {
+        return { ok: false, reason: 'Registro biométrico cancelado o expirado.' };
+      }
       return { ok: false, reason: 'Registro biométrico cancelado o no disponible.' };
     }
   }
@@ -308,7 +315,11 @@
 
       resetFailedAttempts();
       return true;
-    } catch {
+    } catch (err) {
+      const name = err?.name || '';
+      if (name && name !== 'NotAllowedError' && name !== 'AbortError' && typeof console !== 'undefined' && console.warn) {
+        console.warn('[MiPatrimonio] Error WebAuthn:', name);
+      }
       return false;
     }
   }

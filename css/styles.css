@@ -896,24 +896,6 @@ button:focus:not(:focus-visible),
   color: #ffffff;
 }
 
-.sort-select {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  padding: 6px 12px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  cursor: pointer;
-  outline: none;
-}
-
-@media (max-width: 639px) {
-  .sort-select {
-    font-size: 16px;
-  }
-}
-
 /* ==========================================================================
    Listas de Activos y Pasivos (Estilo B — Fintech Moderno)
    ========================================================================== */
