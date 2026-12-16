@@ -14,7 +14,7 @@
   let activeFolderEdit = null;
   let folderLogoPreviewTimer = null;
 
-  const AUTO_LOCK_IDLE_MS = 60 * 1000;
+  const AUTO_LOCK_IDLE_MS = 180 * 1000;
   const SW_UPDATE_MIN_INTERVAL_MS = 30 * 60 * 1000;
   // Permite importar copias con sangría o cifradas (Base64) de un estado local válido de ~4 MB
   const MAX_IMPORT_FILE_BYTES = Math.round(7.5 * 1024 * 1024);
@@ -773,7 +773,7 @@
       usagePct.textContent = `${pctRound}%`;
       if (usage.pct >= 75) {
         usageDesc.textContent = `${kb} KB de ${limitMb} MB · Espacio alto, exporta copia o borra snapshots antiguos`;
-        usagePct.style.color = 'var(--danger, #f43f5e)';
+        usagePct.style.color = 'var(--negative)';
       } else {
         usageDesc.textContent = `${kb} KB de ${limitMb} MB (${state.snapshots.length} snapshots)`;
         usagePct.style.color = '';
@@ -1281,7 +1281,7 @@
       backgroundedAt = 0;
     }
 
-    // Cortina opcional en segundo plano + auto-bloqueo tras 60 s fuera de la app
+    // Cortina opcional en segundo plano + auto-bloqueo tras 180 s fuera de la app
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         flushUserNameSave();
