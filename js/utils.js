@@ -238,11 +238,11 @@
   };
 
   const TAG_PRESETS = {
-    cuentas: ['Cuenta corriente', 'Cuenta remunerada', 'Cuenta ahorro', 'Depósito', 'Efectivo'],
-    inversiones: ['ETF', 'Plan de inversión', 'Fondo indexado', 'Acciones', 'Criptomoneda', 'Oro', 'Materias primas', 'Renta fija', 'Plan de pensiones'],
-    otros: ['Criptomoneda', 'CS2', 'Crowdfunding', 'Vehículo', 'Colección', 'Otro activo'],
+    cuentas: ['Cuenta corriente', 'Cuenta remunerada', 'Cuenta ahorro', 'Depósito', 'Cuenta conjunta', 'Efectivo'],
+    inversiones: ['ETF', 'Fondo indexado', 'Acciones', 'Fondo monetario', 'Plan de inversión', 'Renta fija', 'Oro', 'Materias primas', 'Plan de pensiones'],
+    otros: ['Criptomoneda', 'Crowdfunding', 'Vehículo', 'Relojes y joyas', 'Colección', 'Bienes digitales', 'Otro activo'],
     vivienda: ['Vivienda habitual', 'Segunda residencia', 'Inversión / Alquiler', 'Garaje / Trastero', 'Terreno'],
-    pasivos: ['Hipoteca', 'Préstamo', 'Tarjeta de crédito', 'Amigo / Familiar', 'Fianza', 'Impuestos', 'Deuda']
+    pasivos: ['Hipoteca', 'Préstamo', 'Préstamo coche', 'Compra a plazos', 'Tarjeta de crédito', 'Amigo / Familiar', 'Fianza', 'Impuestos', 'Deuda']
   };
 
   const CRYPTO_SUBSTRINGS = ['cripto', 'crypto', 'bitcoin', 'ethereum', 'solana', 'tether', 'cardano', 'ripple', 'dogecoin', 'chainlink', 'polkadot', 'avalanche', 'binance', 'coinbase', 'kraken', 'bit2me', 'kucoin', 'bybit', 'ledger', 'trezor', 'metamask', 'phantom'];
@@ -258,8 +258,10 @@
   const CRYPTO_WORD_PATTERNS = compileWordPatterns(CRYPTO_WORDS);
   const GOLD_WORD_PATTERNS = compileWordPatterns(['oro', 'gold', 'xau', 'sgld', '4gld', 'igln', 'phau', 'gld']);
   const COMMODITY_WORD_PATTERNS = compileWordPatterns(['plata', 'silver', 'xag', 'oil', 'brent', 'wti', 'cobre', 'copper', 'platino', 'platinum', 'paladio', 'uranio', 'litio', 'trigo', 'cafe']);
-  const CS2_WORD_PATTERNS = compileWordPatterns(['cs2', 'csgo', 'awp', 'ak47', 'm4a1', 'm4a4', 'knife', 'gloves', 'skin', 'skins']);
+  const LEGACY_CS2_WORD_PATTERNS = compileWordPatterns(['cs2', 'csgo', 'awp', 'ak47', 'm4a1', 'm4a4', 'knife', 'gloves']);
+  const LEGACY_CS2_SUBSTRINGS = ['cs:go', 'counter strike', 'counter-strike', 'ak-47', 'cuchillo', 'guantes', 'karambit', 'butterfly', 'doppler', 'csfloat', 'skinport', 'buff163', 'skins cs2', 'cajas cs2'];
   const CROWDFUNDING_WORD_PATTERNS = compileWordPatterns(['p2p', 'sego']);
+  const DIGITAL_ASSET_WORD_PATTERNS = compileWordPatterns(['nft', 'nfts', 'skin', 'skins']);
 
   function normalizeText(str) {
     return String(str || '')
@@ -286,7 +288,15 @@
   }
 
   function isCryptoText(text) {
-    return hasAny(text, CRYPTO_SUBSTRINGS) || hasCompiledWord(text, CRYPTO_WORD_PATTERNS);
+    const norm = normalizeText(text).trim();
+    if (!norm) return false;
+    return hasAny(norm, CRYPTO_SUBSTRINGS) || hasCompiledWord(norm, CRYPTO_WORD_PATTERNS);
+  }
+
+  function isLegacyCs2Text(text) {
+    const norm = normalizeText(text).trim();
+    if (!norm) return false;
+    return hasCompiledWord(norm, LEGACY_CS2_WORD_PATTERNS) || hasAny(norm, LEGACY_CS2_SUBSTRINGS);
   }
 
   function detectItemTag(name, category, customTags = [], direction = 'pagar', ticker = '') {
@@ -304,6 +314,7 @@
 
     if (category === 'cuentas') {
       if (hasAny(text, ['efectivo', 'cartera', 'metalico', 'cash'])) return 'Efectivo';
+      if (hasAny(text, ['conjunta', 'compartida', 'comun'])) return 'Cuenta conjunta';
       if (hasAny(text, ['deposito', 'plazo fijo'])) return 'Depósito';
       if (hasAny(text, ['remunerada', 'trade republic'])) return 'Cuenta remunerada';
       if (hasAny(text, ['ahorro', 'hucha', 'emergencia'])) return 'Cuenta ahorro';
@@ -312,10 +323,10 @@
 
     if (category === 'inversiones') {
       if (hasAny(text, ['pension', 'jubilacion'])) return 'Plan de pensiones';
-      if (isCryptoText(text)) return 'Criptomoneda';
       if (hasCompiledWord(text, GOLD_WORD_PATTERNS) || hasAny(text, ['lingote', 'physical gold', 'oro fisico'])) return 'Oro';
       if (hasCompiledWord(text, COMMODITY_WORD_PATTERNS) || hasAny(text, ['petroleo', 'crudo', 'gas natural', 'materias primas', 'materia prima', 'commodit'])) return 'Materias primas';
-      if (hasAny(text, ['monetario', 'bono', 'letra', 'tesoro', 'renta fija'])) return 'Renta fija';
+      if (hasAny(text, ['monetario', 'groupama', 'axa tresor', 'dws floating', 'money market'])) return 'Fondo monetario';
+      if (hasAny(text, ['bono', 'letra', 'tesoro', 'renta fija'])) return 'Renta fija';
       if (hasAny(text, ['etf', 'ishares', 'spdr', 'xtrackers', 'invesco', 'vwce', 'iwda', 'vuaa', 'cspx', 'qqq', 'eqqq'])) return 'ETF';
       if (hasAny(text, ['plan de inversion', 'plan inversion']) || /^plan\b/.test(text)) return 'Plan de inversión';
       if (hasAny(text, ['fondo', 'indexa'])) return 'Fondo indexado';
@@ -325,11 +336,12 @@
     }
 
     if (category === 'otros') {
-      if (hasCompiledWord(text, CS2_WORD_PATTERNS) || hasAny(text, ['cs:go', 'counter strike', 'counter-strike', 'ak-47', 'cuchillo', 'guantes', 'karambit', 'butterfly', 'doppler', 'csfloat', 'skinport', 'buff163', 'steam'])) return 'CS2';
       if (isCryptoText(text)) return 'Criptomoneda';
       if (hasCompiledWord(text, CROWDFUNDING_WORD_PATTERNS) || hasAny(text, ['crowdfunding', 'crowdlending', 'urbanitae', 'wecity', 'civislend', 'mintos', 'housers', 'stockcrowd', 'estateguru', 'peerberry', 'robocash', 'fellow funder', 'startupxplore'])) return 'Crowdfunding';
+      if (hasAny(text, ['reloj', 'rolex', 'omega', 'patek', 'tudor', 'seiko', 'tissot', 'joya', 'anillo', 'diamante', 'pulsera'])) return 'Relojes y joyas';
       if (hasAny(text, ['coche', 'moto', 'furgoneta', 'vehiculo', 'bici', 'patinete'])) return 'Vehículo';
-      if (hasAny(text, ['coleccion', 'arte', 'carta', 'pokemon', 'magic', 'lego', 'reloj', 'rolex', 'omega', 'joya', 'zapatilla', 'sneaker', 'figura'])) return 'Colección';
+      if (hasCompiledWord(text, DIGITAL_ASSET_WORD_PATTERNS) || hasAny(text, ['dominio', 'licencia', 'canal', 'steam', 'bien digital', 'bienes digitales'])) return 'Bienes digitales';
+      if (hasAny(text, ['coleccion', 'arte', 'carta', 'pokemon', 'magic', 'lego', 'zapatilla', 'sneaker', 'figura'])) return 'Colección';
       return 'Otro activo';
     }
 
@@ -346,7 +358,9 @@
       if (hasAny(text, ['tarjeta', 'visa', 'mastercard', 'amex'])) return 'Tarjeta de crédito';
       if (hasAny(text, ['fianza', 'deposito', 'devolucion'])) return 'Fianza';
       if (hasAny(text, ['amigo', 'familiar', 'hermano', 'hermana', 'padre', 'madre', 'pareja'])) return 'Amigo / Familiar';
-      if (hasAny(text, ['prestamo', 'financiacion', 'coche', 'personal'])) return 'Préstamo';
+      if (hasAny(text, ['plazos', 'paypal', 'klarna', 'sequra', 'aplazame', 'cofidis', 'fraccionado', 'cuotas'])) return 'Compra a plazos';
+      if (hasAny(text, ['coche', 'vehiculo', 'moto'])) return 'Préstamo coche';
+      if (hasAny(text, ['prestamo', 'financiacion', 'personal'])) return 'Préstamo';
       if (hasAny(text, ['hacienda', 'impuesto', 'irpf', 'iva'])) return 'Impuestos';
       return direction === 'cobrar' ? 'Préstamo' : 'Deuda';
     }
@@ -399,6 +413,8 @@
     CATEGORY_KEYS,
     CATEGORIES,
     TAG_PRESETS,
+    isCryptoText,
+    isLegacyCs2Text,
     detectItemTag,
     getItemTagLabel,
     getItemSubtitle

@@ -303,7 +303,7 @@
         id: 'demo_oth_rolex',
         name: 'Rolex Submariner Date',
         category: 'otros',
-        tag: 'Colección',
+        tag: 'Relojes y joyas',
         value: 13800,
         originalCost: 10500,
         notes: 'Full set con caja, garantía y papeles (2022)',
@@ -314,7 +314,7 @@
         id: 'demo_oth_omega',
         name: 'Omega Speedmaster Moonwatch',
         category: 'otros',
-        tag: 'Colección',
+        tag: 'Relojes y joyas',
         value: 6400,
         originalCost: 5900,
         date: d14,
@@ -433,7 +433,7 @@
         name: 'Financiación Viaje Japón',
         category: 'pasivos',
         direction: 'pagar',
-        tag: 'Préstamo personal',
+        tag: 'Compra a plazos',
         value: 2400,
         paymentFrequency: 'mensual',
         installmentAmount: 300,
@@ -449,7 +449,7 @@
         name: 'Préstamo Familiar (Hermano)',
         category: 'pasivos',
         direction: 'cobrar',
-        tag: 'Préstamo personal',
+        tag: 'Amigo / Familiar',
         value: 6500,
         paymentFrequency: 'mensual',
         installmentAmount: 250,
@@ -518,8 +518,7 @@
   function createDemoState(baseSettings = {}) {
     const state = storage.createDefaultState();
     const groupOverrides = {
-      'inversiones::etf': { name: 'ETFs Indexados' },
-      'otros::coleccion': { name: 'Relojes de Lujo' }
+      'inversiones::etf': { name: 'ETFs Indexados' }
     };
     const items = buildDemoItems();
 
