@@ -258,8 +258,6 @@
   const CRYPTO_WORD_PATTERNS = compileWordPatterns(CRYPTO_WORDS);
   const GOLD_WORD_PATTERNS = compileWordPatterns(['oro', 'gold', 'xau', 'sgld', '4gld', 'igln', 'phau', 'gld']);
   const COMMODITY_WORD_PATTERNS = compileWordPatterns(['plata', 'silver', 'xag', 'oil', 'brent', 'wti', 'cobre', 'copper', 'platino', 'platinum', 'paladio', 'uranio', 'litio', 'trigo', 'cafe']);
-  const LEGACY_CS2_WORD_PATTERNS = compileWordPatterns(['cs2', 'csgo', 'awp', 'ak47', 'm4a1', 'm4a4', 'knife', 'gloves']);
-  const LEGACY_CS2_SUBSTRINGS = ['cs:go', 'counter strike', 'counter-strike', 'ak-47', 'cuchillo', 'guantes', 'karambit', 'butterfly', 'doppler', 'csfloat', 'skinport', 'buff163', 'skins cs2', 'cajas cs2'];
   const CROWDFUNDING_WORD_PATTERNS = compileWordPatterns(['p2p', 'sego']);
   const DIGITAL_ASSET_WORD_PATTERNS = compileWordPatterns(['nft', 'nfts', 'skin', 'skins']);
 
@@ -291,12 +289,6 @@
     const norm = normalizeText(text).trim();
     if (!norm) return false;
     return hasAny(norm, CRYPTO_SUBSTRINGS) || hasCompiledWord(norm, CRYPTO_WORD_PATTERNS);
-  }
-
-  function isLegacyCs2Text(text) {
-    const norm = normalizeText(text).trim();
-    if (!norm) return false;
-    return hasCompiledWord(norm, LEGACY_CS2_WORD_PATTERNS) || hasAny(norm, LEGACY_CS2_SUBSTRINGS);
   }
 
   function detectItemTag(name, category, customTags = [], direction = 'pagar', ticker = '') {
@@ -414,7 +406,6 @@
     CATEGORIES,
     TAG_PRESETS,
     isCryptoText,
-    isLegacyCs2Text,
     detectItemTag,
     getItemTagLabel,
     getItemSubtitle

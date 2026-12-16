@@ -1223,6 +1223,7 @@
   // Copias de Seguridad (Exportar / Importar V1, V2 y Cifradas)
   // =========================================================================
   function openExportModal() {
+    if (guardNotDemoMode()) return;
     const canEncrypt = storage.isBackupEncryptionSupported();
     const toggle = $('toggle-export-encrypt');
     const desc = $('export-encrypt-desc');
@@ -1425,7 +1426,7 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         flushUserNameSave();
-        backgroundedAt = Date.now();
+        if (!backgroundedAt) backgroundedAt = Date.now();
         setPrivacyCurtain(true);
       } else if (document.visibilityState === 'visible') {
         setPrivacyCurtain(false);
@@ -1435,7 +1436,7 @@
     });
     window.addEventListener('pagehide', () => {
       flushUserNameSave();
-      backgroundedAt = Date.now();
+      if (!backgroundedAt) backgroundedAt = Date.now();
       setPrivacyCurtain(true);
     });
     window.addEventListener('pageshow', () => {
@@ -1446,7 +1447,7 @@
     // Sincronización multi-pestaña
     window.addEventListener('storage', (e) => {
       if (e.key === null) {
-        if (appHydrated) {
+        if (appHydrated && !demoMode) {
           state = storage.createDefaultState();
           itemModal.invalidateTotalsCache();
           comparator.reset();

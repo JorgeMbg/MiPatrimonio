@@ -1,23 +1,24 @@
-const CACHE_NAME = 'mipatrimonio-v2-cache-v45';
-const NETWORK_TIMEOUT_MS = 1500;
+const CACHE_NAME = 'mipatrimonio-v2-cache-v46';
+const HTML_NETWORK_TIMEOUT_MS = 1500;
+const STATIC_MISS_TIMEOUT_MS = 8000;
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './manifest.json?v=45',
-  './icono.png?v=45',
-  './css/styles.css?v=45',
-  './js/boot.js?v=45',
-  './js/utils.js?v=45',
-  './js/logos.js?v=45',
-  './js/storage.js?v=45',
-  './js/auth.js?v=45',
-  './js/charts.js?v=45',
-  './js/lists.js?v=45',
-  './js/comparator.js?v=45',
-  './js/item-modal.js?v=45',
-  './js/lock-ui.js?v=45',
-  './js/demo.js?v=45',
-  './js/app.js?v=45'
+  './manifest.json?v=46',
+  './icono.png?v=46',
+  './css/styles.css?v=46',
+  './js/boot.js?v=46',
+  './js/utils.js?v=46',
+  './js/logos.js?v=46',
+  './js/storage.js?v=46',
+  './js/auth.js?v=46',
+  './js/charts.js?v=46',
+  './js/lists.js?v=46',
+  './js/comparator.js?v=46',
+  './js/item-modal.js?v=46',
+  './js/lock-ui.js?v=46',
+  './js/demo.js?v=46',
+  './js/app.js?v=46'
 ];
 
 const ALLOWED_CACHE_PATHS = new Set(
@@ -89,7 +90,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.match(event.request).then((cached) => {
         if (cached) return cached;
-        return fetchWithTimeout(event.request, NETWORK_TIMEOUT_MS).then((response) => {
+        return fetchWithTimeout(event.request, STATIC_MISS_TIMEOUT_MS).then((response) => {
           if (isValidResponseType(event.request, response)) {
             const copy = response.clone();
             event.waitUntil(
@@ -106,7 +107,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    fetchWithTimeout(event.request, NETWORK_TIMEOUT_MS)
+    fetchWithTimeout(event.request, HTML_NETWORK_TIMEOUT_MS)
       .then((response) => {
         if (isValidResponseType(event.request, response)) {
           const copy = response.clone();

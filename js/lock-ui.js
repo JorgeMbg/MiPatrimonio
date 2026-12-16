@@ -335,7 +335,7 @@
   }
 
   async function handleLockDigit(digit) {
-    if (!lockMode || pinBusy || lockPinBuffer.length >= lockTargetLength) return;
+    if (!lockMode || pinBusy || lockTransitionTimer || lockShakeTimer || lockPinBuffer.length >= lockTargetLength) return;
     const isVerifyMode = lockMode === 'unlock' || lockMode === 'disable-verify' || lockMode === 'disable-bio-verify' || lockMode === 'change-verify';
     if (isVerifyMode && auth.getLockoutRemainingMs() > 0) {
       ensureLockoutCountdown();
@@ -471,7 +471,7 @@
   }
 
   function handleLockBackspace() {
-    if (!lockMode || pinBusy || lockPinBuffer.length === 0) return;
+    if (!lockMode || pinBusy || lockTransitionTimer || lockShakeTimer || lockPinBuffer.length === 0) return;
     lockPinBuffer = lockPinBuffer.slice(0, -1);
     updateLockDots();
   }

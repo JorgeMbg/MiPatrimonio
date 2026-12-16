@@ -133,7 +133,7 @@ function loadAppModules({ locked = false, withCryptoSubtle = true, credentials =
   sandbox.isSecureContext = withCryptoSubtle;
 
   const ctx = vm.createContext(sandbox);
-  for (const rel of ['js/utils.js', 'js/logos.js', 'js/storage.js', 'js/auth.js', 'js/charts.js', 'js/lists.js', 'js/comparator.js']) {
+  for (const rel of ['js/utils.js', 'js/logos.js', 'js/storage.js', 'js/auth.js', 'js/charts.js', 'js/lists.js', 'js/comparator.js', 'js/demo.js']) {
     const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     vm.runInContext(code, ctx, { filename: rel });
   }
@@ -161,6 +161,7 @@ test('Sintaxis válida en todos los scripts del proyecto', () => {
     'js/comparator.js',
     'js/item-modal.js',
     'js/lock-ui.js',
+    'js/demo.js',
     'js/app.js',
     'sw.js'
   ];
@@ -784,4 +785,35 @@ test('lists.js v43: deuda con originalDebt < value sin otros extras no renderiza
   );
   assert.equal(card.classList.contains('has-footer'), false);
   assert.equal(card.innerHTML.includes('16/12/2026'), true);
+});
+
+test('demo.js y storage.js v46: Modo Demo sin tocar localStorage y sin sobrescritura de etiquetas Auto al recargar', () => {
+  const { MP, localStorage } = loadAppModules();
+
+  const demoState = MP.demo.createDemoState({ theme: 'light', autoLogos: false });
+  assert.equal(demoState.items.length > 15, true);
+  assert.equal(demoState.snapshots.length, 5);
+  assert.equal(demoState.settings.theme, 'light');
+  assert.equal(demoState.settings.autoLogos, false);
+  assert.equal(demoState.settings.hideOnBackground, false);
+  assert.equal(localStorage.length, 0);
+
+  // Etiquetas manuales heredadas (ej. CS2) se conservan y registran en customTags sin romper nada
+  // y elementos nuevos en Auto (ej. Coinbase o iShares Bitcoin ETF) NO se convierten a Criptomoneda al recargar
+  const state = MP.storage.createDefaultState();
+  state.items = [
+    MP.storage.normalizeItem({ id: 'old_cs2', name: 'AWP Asiimov', category: 'otros', tag: 'CS2', value: 450 }),
+    MP.storage.normalizeItem({ id: 'inv_coin', name: 'Coinbase', category: 'inversiones', value: 1200 }),
+    MP.storage.normalizeItem({ id: 'inv_btc_etf', name: 'iShares Bitcoin ETF', category: 'inversiones', value: 3000 })
+  ];
+  MP.storage.saveState(state);
+
+  const reloaded = MP.storage.loadState();
+  assert.equal(reloaded.corrupted, false);
+  assert.equal(reloaded.state.items[0].tag, 'CS2');
+  assert.equal(reloaded.state.customTags.otros.includes('CS2'), true);
+  assert.equal(reloaded.state.items[1].tag, undefined);
+  assert.equal(MP.utils.getItemTagLabel(reloaded.state.items[1], reloaded.state.customTags.inversiones), 'Acciones');
+  assert.equal(reloaded.state.items[2].tag, undefined);
+  assert.equal(MP.utils.getItemTagLabel(reloaded.state.items[2], reloaded.state.customTags.inversiones), 'ETF');
 });

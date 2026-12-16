@@ -321,30 +321,14 @@
     };
   }
 
-  function migrateRetiredAutoTagsInItems(items) {
-    if (!Array.isArray(items)) return [];
-    return items.map((item) => {
-      if (!item || item.tag) return item;
-      if (item.category === 'otros' && MP.utils.isLegacyCs2Text(item.name)) {
-        return { ...item, tag: 'CS2' };
-      }
-      if (item.category === 'inversiones' && MP.utils.isCryptoText(`${item.name || ''} ${item.ticker || ''}`)) {
-        return { ...item, tag: 'Criptomoneda' };
-      }
-      return item;
-    });
-  }
-
   function normalizeSnapshot(raw, fallbackIdx = 0) {
     const { toCents, fromCents, roundMoney, toFiniteNonNegative, toFiniteNumber } = MP.utils;
     const rawItemsSource = Array.isArray(raw?.items)
       ? raw.items
       : (Array.isArray(raw?.assets) ? raw.assets : []);
-    const items = migrateRetiredAutoTagsInItems(
-      dedupeEntriesById(
-        rawItemsSource.filter(isPlainObject).map((it, i) => normalizeItem(it, i)),
-        'item'
-      )
+    const items = dedupeEntriesById(
+      rawItemsSource.filter(isPlainObject).map((it, i) => normalizeItem(it, i)),
+      'item'
     );
     const totals = computeTotalsFromItems(items);
 
@@ -426,11 +410,9 @@
       if (rawV1Assets) {
         const parsed = JSON.parse(rawV1Assets);
         if (Array.isArray(parsed)) {
-          state.items = migrateRetiredAutoTagsInItems(
-            dedupeEntriesById(
-              parsed.filter(isPlainObject).map((it, idx) => normalizeItem(it, idx)),
-              'item'
-            )
+          state.items = dedupeEntriesById(
+            parsed.filter(isPlainObject).map((it, idx) => normalizeItem(it, idx)),
+            'item'
           );
           state.customTags = normalizeCustomTags(state.customTags, state.items);
         }
@@ -533,9 +515,7 @@
         }
         const state = createDefaultState();
         state.items = Array.isArray(parsed.items)
-          ? migrateRetiredAutoTagsInItems(
-              dedupeEntriesById(parsed.items.filter(isPlainObject).map((it, i) => normalizeItem(it, i)), 'item')
-            )
+          ? dedupeEntriesById(parsed.items.filter(isPlainObject).map((it, i) => normalizeItem(it, i)), 'item')
           : [];
         state.snapshots = Array.isArray(parsed.snapshots)
           ? sortSnapshotsDesc(dedupeEntriesById(parsed.snapshots.filter(isPlainObject).map((s, i) => normalizeSnapshot(s, i)), 'snap'))
@@ -954,11 +934,9 @@
     });
 
     const nextState = createDefaultState();
-    nextState.items = migrateRetiredAutoTagsInItems(
-      dedupeEntriesById(
-        validRawItems.map((it, idx) => normalizeItem(it, idx)),
-        'item'
-      )
+    nextState.items = dedupeEntriesById(
+      validRawItems.map((it, idx) => normalizeItem(it, idx)),
+      'item'
     );
     nextState.snapshots = sortSnapshotsDesc(
       dedupeEntriesById(

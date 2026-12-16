@@ -458,21 +458,24 @@
     const probe = new Image();
     probe.referrerPolicy = 'no-referrer';
     probe.onload = () => {
-      const listeners = inFlightProbes.get(spec.imgUrl);
-      inFlightProbes.delete(spec.imgUrl);
-      if (myEpoch !== externalEpoch || !canUseExternalLogos(true)) return;
+      if (myEpoch !== externalEpoch) return;
+      if (inFlightProbes.get(spec.imgUrl) === waiters) {
+        inFlightProbes.delete(spec.imgUrl);
+      }
+      if (!canUseExternalLogos(true)) return;
       if (probe.naturalWidth > 16 && probe.naturalHeight > 16) {
         urlStatusCache.set(spec.imgUrl, 'ok');
-        if (listeners) {
-          listeners.forEach((cb) => cb());
-        }
+        waiters.forEach((cb) => cb());
       } else {
         urlStatusCache.set(spec.imgUrl, 'fail');
       }
     };
     probe.onerror = () => {
-      inFlightProbes.delete(spec.imgUrl);
-      if (myEpoch !== externalEpoch || !externalLogosAllowed) return;
+      if (myEpoch !== externalEpoch) return;
+      if (inFlightProbes.get(spec.imgUrl) === waiters) {
+        inFlightProbes.delete(spec.imgUrl);
+      }
+      if (!externalLogosAllowed) return;
       urlStatusCache.set(spec.imgUrl, 'fail');
     };
     probe.src = spec.imgUrl;
