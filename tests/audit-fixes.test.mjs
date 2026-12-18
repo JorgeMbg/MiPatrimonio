@@ -1515,15 +1515,20 @@ test('ai-tools.js y ai-chat.js v54: unión de texto sin cortes, negrita+cursiva,
   assert.equal(MP.aiTools.applyProposedAction(demoState, goalCall.proposal).ok, true);
   assert.equal(demoState.goal.target, 2000000);
 
-  // 7. proponer_actualizar_lote actualiza 2 activos de golpe
+  // 7. proponer_actualizar_lote despliega 2 tarjetas update individuales editables
   const batchUpd = MP.aiTools.executeToolCall('proponer_actualizar_lote', {
     cambios: [
       { itemId: 'demo_cta_bbva', updates: { value: 15500 } },
       { itemId: 'demo_cta_revolut', updates: { value: 16500 } }
     ]
   }, demoState, { allowActions: true });
-  assert.equal(batchUpd.proposal.type, 'bulk-update');
-  assert.equal(MP.aiTools.applyProposedAction(demoState, batchUpd.proposal).ok, true);
+  assert.equal(batchUpd.proposal, null);
+  assert.equal(Array.isArray(batchUpd.proposals), true);
+  assert.equal(batchUpd.proposals.length, 2);
+  assert.equal(batchUpd.proposals.every((p) => p.type === 'update'), true);
+  for (const p of batchUpd.proposals) {
+    assert.equal(MP.aiTools.applyProposedAction(demoState, p).ok, true);
+  }
   assert.equal(demoState.items.find((i) => i.id === 'demo_cta_bbva').value, 15500);
   assert.equal(demoState.items.find((i) => i.id === 'demo_cta_revolut').value, 16500);
 
@@ -1656,4 +1661,120 @@ test('ai-tools.js v55: 100% campos en crear/actualizar (notas, vivienda completa
   assert.equal(MP.aiTools.applyProposedAction(state, moveUpd.proposal).ok, true);
   assert.equal(state.items.find((i) => i.id === 'demo_oth_btc').category, 'inversiones');
   assert.equal(state.items.find((i) => i.id === 'demo_oth_btc').value, 35000);
+});
+
+test('ai-tools.js y ai-chat.js v56: lotes en tarjetas individuales editables, historial con estado de propuestas, desambiguación y búsqueda por marca', async () => {
+  let step = 0;
+  const { MP } = loadAppModules({
+    fetchImpl: async () => {
+      step += 1;
+      if (step === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{
+              content: {
+                role: 'model',
+                parts: [{
+                  functionCall: {
+                    name: 'proponer_actualizar_lote',
+                    args: {
+                      cambios: [
+                        { itemId: 'demo_cta_bbva', updates: { value: 28000 } },
+                        { itemId: 'demo_cta_revolut', updates: { value: 208 } }
+                      ]
+                    }
+                  }
+                }]
+              }
+            }]
+          })
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{
+            content: {
+              role: 'model',
+              parts: [{ text: 'He preparado las dos tarjetas individuales para revisar y aprobar.' }]
+            }
+          }]
+        })
+      };
+    }
+  });
+
+  const state = MP.demo.createDemoState({ theme: 'dark', autoLogos: true });
+
+  // 1. runAiTurn despliega proponer_actualizar_lote en 2 tarjetas update independientes (editables y aprobables juntas)
+  const turnRes = await MP.aiChat.runAiTurn({
+    userText: 'sube bbva a 28k y baja revolut a 208',
+    historyMessages: [],
+    state,
+    settings: {
+      provider: 'gemini',
+      apiKey: 'AIzaTest',
+      model: 'gemini-3.5-flash-lite',
+      fallbackModel: 'gemini-3.5-flash-lite',
+      autoFallback: false,
+      allowReadPortfolio: true,
+      allowActions: true
+    }
+  });
+  assert.equal(turnRes.actions.length, 2);
+  assert.equal(turnRes.actions[0].type, 'update');
+  assert.equal(turnRes.actions[1].type, 'update');
+  assert.equal(turnRes.actions[0].payload.nextItem.value, 28000);
+  assert.equal(turnRes.actions[1].payload.nextItem.value, 208);
+
+  // Editar una de las tarjetas del lote antes de aplicarla funciona intacto
+  MP.aiTools.rebuildActionFromEditedItem(state, turnRes.actions[1], {
+    ...turnRes.actions[1].payload.nextItem,
+    value: 2080
+  });
+  assert.equal(turnRes.actions[1].payload.nextItem.value, 2080);
+  for (const act of turnRes.actions) {
+    assert.equal(MP.aiTools.applyProposedAction(state, act).ok, true);
+  }
+  assert.equal(state.items.find((i) => i.id === 'demo_cta_bbva').value, 28000);
+  assert.equal(state.items.find((i) => i.id === 'demo_cta_revolut').value, 2080);
+
+  // 2. Memoria de estado de propuestas en el historial sin mutar el texto mostrado en pantalla
+  const originalAssistantMsg = {
+    role: 'assistant',
+    text: 'Aquí tienes las tarjetas solicitadas.',
+    actions: [
+      { id: 'a1', summary: 'Añadir Bankinter · 3.500,00 €', status: 'confirmed' },
+      { id: 'a2', summary: 'Añadir CaixaBank · 900,00 €', status: 'discarded' },
+      { id: 'a3', summary: 'Añadir Revolut Ultra · 2.000,00 €', status: 'pending' }
+    ]
+  };
+  const cleanHist = MP.aiChat.getCleanHistoryMessages([
+    { role: 'user', text: 'crea 3 cuentas' },
+    originalAssistantMsg
+  ]);
+  assert.equal(cleanHist.length, 2);
+  assert.equal(cleanHist[1].text.includes('[Estado de propuestas:'), true);
+  assert.equal(cleanHist[1].text.includes('"Añadir Bankinter · 3.500,00 €" → Confirmada'), true);
+  assert.equal(cleanHist[1].text.includes('"Añadir CaixaBank · 900,00 €" → Descartada'), true);
+  assert.equal(cleanHist[1].text.includes('"Añadir Revolut Ultra · 2.000,00 €" → Pendiente'), true);
+  // El mensaje original de la UI permanece intacto
+  assert.equal(originalAssistantMsg.text, 'Aquí tienes las tarjetas solicitadas.');
+
+  // 3. Reglas del system prompt: todo en 1 turno, desambiguación obligatoria, contexto financiero y borrado masivo
+  const sysPrompt = MP.aiTools.buildSystemInstruction({ allowReadPortfolio: true, allowActions: true });
+  assert.equal(sysPrompt.includes('MÚLTIPLES ELEMENTOS EN UN SOLO TURNO'), true);
+  assert.equal(sysPrompt.includes('DESAMBIGUACIÓN OBLIGATORIA'), true);
+  assert.equal(sysPrompt.includes('CONTEXTO FINANCIERO Y CIFRAS'), true);
+  assert.equal(sysPrompt.includes('BORRADOS MASIVOS PROHIBIDOS'), true);
+
+  // 4. buscar_activos solo con consulta "vanguard" devuelve ambos activos (ETF + Fondo indexado)
+  const vgSearch = MP.aiTools.searchPortfolioItems(state, { consulta: 'vanguard' });
+  assert.equal(vgSearch.matchedCount >= 2, true);
+  const vgTags = new Set(vgSearch.items.map((it) => it.tag));
+  assert.equal(vgTags.has('ETF'), true);
+  assert.equal(vgTags.has('Fondo indexado'), true);
 });

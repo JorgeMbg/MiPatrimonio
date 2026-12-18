@@ -942,29 +942,18 @@
       return { ok: false, error: 'Máximo 20 cambios por lote.' };
     }
 
-    const entries = [];
+    const proposals = [];
     for (const ch of rawList) {
       const single = buildUpdateProposal(state, ch || {});
       if (!single.ok) {
         return { ok: false, error: single.error };
       }
-      entries.push({
-        itemId: single.proposal.payload.itemId,
-        itemName: single.proposal.payload.itemName,
-        nextItem: single.proposal.payload.nextItem,
-        summary: single.proposal.summary
-      });
+      proposals.push(single.proposal);
     }
 
     return {
       ok: true,
-      proposal: {
-        id: MP.utils.generateId('act'),
-        type: 'bulk-update',
-        status: 'pending',
-        summary: `Actualizar ${entries.length} activo${entries.length === 1 ? '' : 's'} en bloque`,
-        payload: { entries }
-      }
+      proposals
     };
   }
 
@@ -1259,7 +1248,7 @@
         },
         {
           name: 'buscar_activos',
-          description: 'Lee únicamente los activos que coincidan con una categoría, etiqueta o búsqueda concreta (sin notas privadas ni referencias catastrales). Filtra siempre al mínimo imprescindible para respetar la privacidad.',
+          description: 'Lee únicamente los activos que coincidan con una categoría, etiqueta o búsqueda concreta (sin notas privadas ni referencias catastrales). IMPORTANTE: cuando busques por nombre, banco o marca/gestora (ej. "vanguard", "ishares", "apple", "bbva"), usa SOLO "consulta" SIN rellenar "etiqueta" para encontrar todas las posiciones de esa marca aunque estén en etiquetas o carpetas distintas (ej. ETF y Fondo indexado). Filtra siempre al mínimo imprescindible para respetar la privacidad.',
           parameters: {
             type: 'OBJECT',
             properties: {
@@ -1270,11 +1259,11 @@
               },
               etiqueta: {
                 type: 'STRING',
-                description: 'Etiqueta opcional (ej: "Oro", "ETF", "Criptomoneda", "Hipoteca")'
+                description: 'Etiqueta opcional (ej: "Oro", "ETF", "Criptomoneda", "Hipoteca"). NO la rellenes al buscar por marca o nombre.'
               },
               consulta: {
                 type: 'STRING',
-                description: 'Texto corto de búsqueda por nombre o ticker (ej: "Trade Republic", "BBVA", "Rolex")'
+                description: 'Texto corto de búsqueda por nombre, marca o ticker (ej: "vanguard", "ishares", "BBVA", "Rolex")'
               },
               actualizadoAntesDe: {
                 type: 'STRING',
@@ -1406,7 +1395,7 @@
         },
         {
           name: 'proponer_actualizar_lote',
-          description: 'Propone actualizar varios activos existentes de golpe en una sola tarjeta de confirmación (máx. 20).',
+          description: 'Propone actualizar varios activos existentes a la vez (máx. 20), desplegando una tarjeta editable individual por cada activo y un botón de aprobar todas.',
           parameters: {
             type: 'OBJECT',
             properties: {
@@ -1494,9 +1483,14 @@
       '- Si el usuario pregunta por su cartera o un activo concreto, consulta SOLO lo estrictamente necesario (totales y/o el filtro exacto en buscar_activos).',
       'Usa siempre calcular_expresion para cálculos matemáticos (porcentajes, rebalanceos donde al aportar dinero nuevo también crece el total, CAGR, interés compuesto, cuotas).',
       'REGLAS DE HERRAMIENTAS DE CAMBIO:',
+      '- MÚLTIPLES ELEMENTOS EN UN SOLO TURNO: si el usuario pide crear, actualizar o modificar varios elementos a la vez (ej. "crea 3 cuentas..."), emite TODAS las llamadas proponer_* juntas en el MISMO turno. NUNCA vayas de 1 en 1 ni digas "confirma esta y te creo las siguientes".',
+      '- DESAMBIGUACIÓN OBLIGATORIA: si el usuario hace una petición ambigua (ej. "sube mi cuenta 500 €", "actualiza vanguard a 60k", "actualiza ishares a 100k", "añade 500 € de dividendo") y existen 2 o más cuentas/activos coincidentes, NO elijas uno al azar ni emitas ninguna tarjeta todavía. Lista brevemente las opciones coincidentes con su importe actual y pregunta al usuario cuál quiere modificar.',
+      '- CONTEXTO FINANCIERO Y CIFRAS: si el usuario pregunta "¿cuánto sería al año?" o "teniendo en cuenta mis saldos" tras hablar de un bloque concreto (por ejemplo, Inversiones), mantén el foco en ESE mismo bloque sin saltar al patrimonio total ni a la meta, mostrando tanto el porcentaje (%) como el importe aproximado en euros al año.',
+      '- BORRADOS MASIVOS PROHIBIDOS: nunca propongas eliminar todo el patrimonio ni una categoría entera de golpe (ni emitas tarjetas parciales para borrar una categoría entera). Indica al usuario que puede usar Ajustes → Restablecer datos o especificar qué activos concretos desea borrar.',
       '- Si el usuario pide actualizar la fecha de activos/elementos a hoy, usa SIEMPRE proponer_actualizar_fechas (NUNCA proponer_guardar_snapshot).',
       '- Usa proponer_guardar_snapshot SOLO si pide explícitamente guardar un snapshot, foto o histórico.',
       '- Si pide cambiar su meta/objetivo de patrimonio, usa proponer_actualizar_objetivo.',
+      '- Si en el historial previo aparece [Estado de propuestas: ...], ten en cuenta qué tarjetas ya fueron confirmadas o descartadas por el usuario.',
       '- NUNCA digas al usuario que pulse «Confirmar» en una tarjeta si NO has invocado realmente una herramienta proponer_* en este mismo turno.'
     ];
     if (!allowReadPortfolio) {
@@ -1656,10 +1650,16 @@
       const res = buildBulkUpdateProposal(state, args);
       return {
         response: res.ok
-          ? { ok: true, pendingConfirmation: true, summary: res.proposal.summary }
+          ? {
+            ok: true,
+            pendingConfirmation: true,
+            count: res.proposals.length,
+            summaries: res.proposals.map((p) => p.summary)
+          }
           : { ok: false, error: res.error },
-        accessedScope: res.ok ? `${res.proposal.payload.entries.length} activos` : null,
-        proposal: res.ok ? res.proposal : null
+        accessedScope: res.ok ? `${res.proposals.length} activos` : null,
+        proposal: null,
+        proposals: res.ok ? res.proposals : null
       };
     }
 

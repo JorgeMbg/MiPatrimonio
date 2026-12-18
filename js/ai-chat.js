@@ -365,9 +365,26 @@
   // Adaptadores de llamada con herramientas (Gemini, Anthropic, OpenAI-compat)
   // =========================================================================
   function getCleanHistoryMessages(messages) {
+    const statusLabels = {
+      confirmed: 'Confirmada',
+      discarded: 'Descartada',
+      pending: 'Pendiente'
+    };
     return (Array.isArray(messages) ? messages : [])
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && m.text.trim())
-      .slice(-MAX_HISTORY_TURNS);
+      .slice(-MAX_HISTORY_TURNS)
+      .map((m) => {
+        let text = m.text;
+        if (m.role === 'assistant' && Array.isArray(m.actions) && m.actions.length > 0) {
+          const parts = m.actions
+            .filter((a) => a && typeof a.summary === 'string' && a.summary.trim())
+            .map((a) => `"${a.summary.trim()}" → ${statusLabels[a.status] || 'Pendiente'}`);
+          if (parts.length > 0) {
+            text = `${text}\n[Estado de propuestas: ${parts.join(' | ')}]`;
+          }
+        }
+        return { role: m.role, text };
+      });
   }
 
   function buildProviderErrorPayload(err, providerId) {
@@ -534,6 +551,7 @@
           accessedScopes.push(exec.accessedScope);
         }
         if (exec.proposal) proposals.push(exec.proposal);
+        if (Array.isArray(exec.proposals)) proposals.push(...exec.proposals);
         return { functionResponse: { name, response: { result: exec.response } } };
       });
       turnContents.push({ role: 'user', parts: fnResponseParts });
@@ -625,6 +643,7 @@
           accessedScopes.push(exec.accessedScope);
         }
         if (exec.proposal) proposals.push(exec.proposal);
+        if (Array.isArray(exec.proposals)) proposals.push(...exec.proposals);
         return {
           type: 'tool_result',
           tool_use_id: tu.id,
@@ -733,6 +752,7 @@
           accessedScopes.push(exec.accessedScope);
         }
         if (exec.proposal) proposals.push(exec.proposal);
+        if (Array.isArray(exec.proposals)) proposals.push(...exec.proposals);
         messages.push({
           role: 'tool',
           tool_call_id: tc.id,
@@ -1311,13 +1331,26 @@
     if (!draftItem || !host?.openAiActionEditor) return;
 
     host.openAiActionEditor(draftItem, {
-      title: action.type === 'create' ? 'Revisar nuevo elemento' : 'Revisar cambios propuestos',
-      saveLabel: 'Aplicar a tarjeta',
+      title: 'Revisar',
+      saveLabel: 'Guardar',
       onSaveDraft: async (editedItem) => {
         aiTools.rebuildActionFromEditedItem(host.getState(), action, editedItem);
         await persistCurrentConversation();
         renderChatView();
         host.showToast('Tarjeta actualizada. Pulsa Confirmar para guardarla.', 'info');
+      },
+      onSaveAndApply: async (editedItem) => {
+        aiTools.rebuildActionFromEditedItem(host.getState(), action, editedItem);
+        const res = await host.executeAiAction(action);
+        if (res?.ok) {
+          action.status = 'confirmed';
+          await persistCurrentConversation();
+          renderChatView();
+        } else {
+          await persistCurrentConversation();
+          renderChatView();
+          if (res?.error) host.showToast(res.error, 'error');
+        }
       }
     });
   }
@@ -1772,6 +1805,7 @@
     getProviderMeta,
     detectProviderFromKey,
     buildProviderErrorPayload,
+    getCleanHistoryMessages,
     init,
     bindEvents,
     onViewActivated,

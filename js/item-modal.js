@@ -12,6 +12,7 @@
   let itemModalFocusTimer = null;
   let savingItem = false;
   let draftSaveCallback = null;
+  let draftSaveAndApplyCallback = null;
   let draftProposedTag = '';
   let draftProposedCat = '';
 
@@ -54,8 +55,11 @@
     clearTimeout(itemModalFocusTimer);
     itemModalFocusTimer = null;
     draftSaveCallback = null;
+    draftSaveAndApplyCallback = null;
     draftProposedTag = '';
     draftProposedCat = '';
+    const draftWrap = $('item-draft-actions-wrap');
+    if (draftWrap) draftWrap.classList.add('hidden');
     clearLogoTimer();
     invalidateTotalsCache();
   }
@@ -572,7 +576,7 @@
     updateInvestmentMetricsPreview();
   }
 
-  function populateModalFields(item, { title, saveLabel, showDelete, fieldId = '' }) {
+  function populateModalFields(item, { title, saveLabel, showDelete, showDraftActions = false, fieldId = '' }) {
     invalidateTotalsCache();
     $('item-modal-title').textContent = title;
     $('btn-save-item').textContent = saveLabel;
@@ -603,6 +607,8 @@
     $('item-notes').value = item?.notes || '';
     updateNotesCounter();
     $('item-delete-wrap').classList.toggle('hidden', !showDelete);
+    const draftWrap = $('item-draft-actions-wrap');
+    if (draftWrap) draftWrap.classList.toggle('hidden', !showDraftActions);
     selectedManualTag = item?.tag || '';
     selectedDebtDirection = item?.direction === 'cobrar' ? 'cobrar' : 'pagar';
     dateManuallyEdited = false;
@@ -618,6 +624,7 @@
     const isEdit = Boolean(editId);
     const item = isEdit ? state.items.find((i) => i.id === editId) : null;
     draftSaveCallback = null;
+    draftSaveAndApplyCallback = null;
     draftProposedTag = '';
     draftProposedCat = '';
 
@@ -625,6 +632,7 @@
       title: isEdit ? 'Editar Elemento' : 'Nuevo Elemento',
       saveLabel: isEdit ? 'Guardar' : 'Añadir',
       showDelete: isEdit,
+      showDraftActions: false,
       fieldId: item ? item.id : ''
     });
 
@@ -640,16 +648,21 @@
     }
   }
 
-  function openDraftItemModal(draftItem, { title = 'Revisar propuesta IA', saveLabel = 'Aplicar a tarjeta', onSaveDraft } = {}) {
+  function openDraftItemModal(draftItem, { title = 'Revisar', saveLabel = 'Guardar', onSaveDraft, onSaveAndApply } = {}) {
     if (!draftItem || typeof onSaveDraft !== 'function') return;
     draftSaveCallback = onSaveDraft;
+    draftSaveAndApplyCallback = typeof onSaveAndApply === 'function' ? onSaveAndApply : null;
     draftProposedTag = typeof draftItem.tag === 'string' ? draftItem.tag.trim() : '';
     draftProposedCat = draftItem.category || 'cuentas';
+
+    const applyBtn = $('btn-draft-save-apply');
+    if (applyBtn) applyBtn.classList.toggle('hidden', !draftSaveAndApplyCallback);
 
     populateModalFields(draftItem, {
       title,
       saveLabel,
       showDelete: false,
+      showDraftActions: true,
       fieldId: draftItem.id || ''
     });
 
@@ -674,7 +687,7 @@
     return { ok: true, value: parsed };
   }
 
-  async function submitItemForm() {
+  async function submitItemForm(applyImmediately = false) {
     if (savingItem) return;
     const state = getState();
     const id = $('item-id').value;
@@ -863,12 +876,15 @@
     });
 
     if (isDraftMode) {
-      const cb = draftSaveCallback;
+      const cb = (applyImmediately === true && typeof draftSaveAndApplyCallback === 'function')
+        ? draftSaveAndApplyCallback
+        : draftSaveCallback;
       draftSaveCallback = null;
+      draftSaveAndApplyCallback = null;
       draftProposedTag = '';
       draftProposedCat = '';
       host.closeModal('modal-item');
-      cb(next);
+      await cb(next);
       return;
     }
 
@@ -1000,11 +1016,15 @@
     $('item-notes').addEventListener('input', updateNotesCounter);
     $('item-date').addEventListener('change', () => { dateManuallyEdited = true; });
     $('item-date').addEventListener('input', () => { dateManuallyEdited = true; });
-    $('btn-save-item').addEventListener('click', submitItemForm);
+    $('btn-save-item').addEventListener('click', () => submitItemForm(false));
     $('form-item').addEventListener('submit', (e) => {
       e.preventDefault();
-      submitItemForm();
+      submitItemForm(false);
     });
+    const draftSaveOnlyBtn = $('btn-draft-save-only');
+    if (draftSaveOnlyBtn) draftSaveOnlyBtn.addEventListener('click', () => submitItemForm(false));
+    const draftSaveApplyBtn = $('btn-draft-save-apply');
+    if (draftSaveApplyBtn) draftSaveApplyBtn.addEventListener('click', () => submitItemForm(true));
     $('btn-delete-item').addEventListener('click', requestDeleteCurrentItem);
   }
 
