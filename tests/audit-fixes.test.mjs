@@ -1385,43 +1385,54 @@ test('ai-chat.js y ai-tools.js v51: multi-proveedor (Gemini, Claude, OpenAI, Ope
   assert.equal(dsRes.text.includes('25,99%'), true);
 });
 
-test('ai-chat.js y storage.js v52: clasificación de modelos Gemini (gratis vs pago), filtro hidePaidGeminiModels y verificador real 0/0', async () => {
-  let mockHandler = async () => ({ ok: true, status: 200, json: async () => ({}) });
-  const { MP } = loadAppModules({
-    fetchImpl: async (url, opts) => mockHandler(url, opts)
-  });
+test('ai-chat.js v53: detección real de errores de acceso/cuota en chat con enlace oficial por proveedor (todos los proveedores)', () => {
+  const { MP } = loadAppModules();
 
-  // 1. Valor por defecto y normalización de hidePaidGeminiModels
-  assert.equal(MP.storage.createDefaultAiSettings().hidePaidGeminiModels, true);
-  assert.equal(MP.storage.normalizeAiSettings({ hidePaidGeminiModels: false }).hidePaidGeminiModels, false);
-  assert.equal(MP.storage.normalizeAiSettings({}).hidePaidGeminiModels, true);
+  // 1. Todos los 6 proveedores exponen enlace oficial HTTPS de planes/límites
+  const providerIds = ['gemini', 'anthropic', 'openai', 'openrouter', 'deepseek', 'xai'];
+  for (const id of providerIds) {
+    const meta = MP.aiChat.getProviderMeta(id);
+    assert.equal(typeof meta.limitsUrl === 'string' && meta.limitsUrl.startsWith('https://'), true);
+    assert.equal(typeof meta.limitsLabel === 'string' && meta.limitsLabel.length > 5, true);
+  }
 
-  // 2. Clasificación por tier de modelos Gemini
-  assert.equal(MP.aiChat.classifyGeminiModelTier('gemini-3.5-flash-lite'), 'free-high');
-  assert.equal(MP.aiChat.classifyGeminiModelTier('gemini-3.1-flash-lite'), 'free-high');
-  assert.equal(MP.aiChat.classifyGeminiModelTier('gemini-4-hydrogen'), 'free-limited');
-  assert.equal(MP.aiChat.classifyGeminiModelTier('gemini-3.8-flash'), 'free-limited');
-  assert.equal(MP.aiChat.classifyGeminiModelTier('gemini-4-neon'), 'paid');
-  assert.equal(MP.aiChat.classifyGeminiModelTier('gemini-4-carbon'), 'paid');
-  assert.equal(MP.aiChat.classifyGeminiModelTier('gemini-3.1-pro'), 'paid');
+  // 2. Google Gemini 429 con limit: 0 -> aviso de falta de acceso + enlace a Google AI Studio
+  const gemZero = MP.aiChat.buildProviderErrorPayload(
+    Object.assign(new Error('Quota exceeded for metric: generate_content_free_tier_requests, limit: 0'), { status: 429 }),
+    'gemini'
+  );
+  assert.equal(gemZero.text.includes('No tienes acceso o cuota disponible'), true);
+  assert.equal(gemZero.limitsUrl, 'https://aistudio.google.com/rate-limit');
+  assert.equal(gemZero.showConfigBtn, true);
 
-  // 3. Verificador real: modelo con cuota (200 OK) vs modelo 0/0 (429 limit: 0)
-  mockHandler = async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] })
-  });
-  const okCheck = await MP.aiChat.verifySelectedModel('gemini', 'AIzaTestKey', 'gemini-3.5-flash-lite');
-  assert.equal(okCheck.ok, true);
-  assert.equal(okCheck.available, true);
+  // 3. Anthropic sin crédito (400/402 credit balance) -> enlace a Anthropic Console
+  const anthCredit = MP.aiChat.buildProviderErrorPayload(
+    Object.assign(new Error('Your credit balance is too low to access the Anthropic API'), { status: 400 }),
+    'anthropic'
+  );
+  assert.equal(anthCredit.text.includes('Anthropic Claude'), true);
+  assert.equal(anthCredit.limitsUrl, 'https://console.anthropic.com/settings/limits');
+  assert.equal(anthCredit.showConfigBtn, true);
 
-  mockHandler = async () => ({
-    ok: false,
-    status: 429,
-    json: async () => ({ error: { message: 'Quota exceeded for metric: generate_content_free_tier_requests, limit: 0' } })
-  });
-  const zeroCheck = await MP.aiChat.verifySelectedModel('gemini', 'AIzaTestKey', 'gemini-4-neon');
-  assert.equal(zeroCheck.ok, false);
-  assert.equal(zeroCheck.zeroQuota, true);
-  assert.equal(zeroCheck.message.includes('0/0'), true);
+  // 4. OpenAI insufficient_quota -> enlace a OpenAI Platform
+  const oaiQuota = MP.aiChat.buildProviderErrorPayload(
+    Object.assign(new Error('You exceeded your current quota (insufficient_quota)'), { status: 429 }),
+    'openai'
+  );
+  assert.equal(oaiQuota.text.includes('No tienes acceso o cuota disponible'), true);
+  assert.equal(oaiQuota.limitsUrl, 'https://platform.openai.com/settings/organization/limits');
+  assert.equal(oaiQuota.showConfigBtn, true);
+
+  // 5. OpenRouter 402 y DeepSeek 402 -> enlaces respectivos
+  const orErr = MP.aiChat.buildProviderErrorPayload(Object.assign(new Error('Payment Required'), { status: 402 }), 'openrouter');
+  assert.equal(orErr.limitsUrl, 'https://openrouter.ai/settings/credits');
+  const dsErr = MP.aiChat.buildProviderErrorPayload(Object.assign(new Error('Insufficient Balance'), { status: 402 }), 'deepseek');
+  assert.equal(dsErr.limitsUrl, 'https://platform.deepseek.com/usage');
+  const xaiErr = MP.aiChat.buildProviderErrorPayload(Object.assign(new Error('Forbidden'), { status: 403 }), 'xai');
+  assert.equal(xaiErr.limitsUrl, 'https://console.x.ai/');
+
+  // 6. Error de red / AbortError -> sin enlaces ni botón innecesario
+  const abortErr = MP.aiChat.buildProviderErrorPayload(Object.assign(new Error('Aborted'), { name: 'AbortError' }), 'gemini');
+  assert.equal(abortErr.limitsUrl, '');
+  assert.equal(abortErr.showConfigBtn, false);
 });

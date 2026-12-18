@@ -9,15 +9,15 @@
 
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com https://assets.coincap.io; connect-src 'self' https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://openrouter.ai https://api.deepseek.com https://api.x.ai; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- PWA & iOS -->
-  <link rel="manifest" href="./manifest.json?v=52">
+  <link rel="manifest" href="./manifest.json?v=53">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="./icono.png?v=52">
-  <link rel="icon" type="image/png" href="./icono.png?v=52">
+  <link rel="apple-touch-icon" href="./icono.png?v=53">
+  <link rel="icon" type="image/png" href="./icono.png?v=53">
 
-  <link rel="stylesheet" href="./css/styles.css?v=52">
-  <script src="./js/boot.js?v=52"></script>
+  <link rel="stylesheet" href="./css/styles.css?v=53">
+  <script src="./js/boot.js?v=53"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -1046,29 +1046,11 @@
           <p class="form-helper" id="ai-test-status">Pega tu clave API y pulsa «Probar y cargar modelos».</p>
         </div>
 
-        <div class="ai-gemini-options-wrap" id="ai-gemini-options-wrap">
-          <div class="portfolio-toggle-row">
-            <div class="portfolio-toggle-text">
-              <span class="portfolio-toggle-title">Ocultar modelos de pago (Neon, Carbon, Pro)</span>
-              <span class="portfolio-toggle-desc">Muestra solo modelos con capa gratuita; desactívalo si tienes plan de pago en Google</span>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="ai-toggle-hide-paid" checked>
-              <span class="switch-slider"></span>
-            </label>
-          </div>
-          <a class="ai-limits-link" id="ai-gemini-limits-link" href="https://aistudio.google.com/rate-limit" target="_blank" rel="noopener noreferrer">Ver mis límites exactos (RPM/RPD) en Google AI Studio ↗</a>
-        </div>
-
         <div class="form-field">
           <label class="form-label" for="ai-select-model">MODELO PRINCIPAL</label>
           <select class="form-select" id="ai-select-model" disabled>
             <option value="">— Prueba tu clave para cargar modelos —</option>
           </select>
-          <div class="ai-model-verify-row">
-            <button type="button" class="btn-full-secondary ai-verify-btn" id="btn-ai-verify-model" disabled>Comprobar modelo elegido</button>
-          </div>
-          <p class="ai-verify-status hidden" id="ai-verify-status"></p>
         </div>
 
         <div class="form-field">
@@ -1169,7 +1151,7 @@
     <!-- Sub-vista 1: Face ID Protagonista -->
     <div class="lock-subview hidden" id="lock-view-faceid">
       <div class="lock-brand-avatar">
-        <img src="./icono.png?v=52" alt="MiPatrimonio" decoding="async">
+        <img src="./icono.png?v=53" alt="MiPatrimonio" decoding="async">
       </div>
       <h2 class="lock-heading">MiPatrimonio</h2>
       <p class="lock-caption" id="lock-faceid-status">Protegido con Face ID</p>
@@ -1264,7 +1246,7 @@
   <!-- CORTINA DE PRIVACIDAD EN SEGUNDO PLANO -->
   <div class="privacy-curtain" id="privacy-curtain" aria-hidden="true">
     <div class="lock-brand-avatar">
-      <img src="./icono.png?v=52" alt="" decoding="async">
+      <img src="./icono.png?v=53" alt="" decoding="async">
     </div>
     <span class="privacy-curtain-title">MiPatrimonio</span>
   </div>
@@ -1273,19 +1255,19 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=52"></script>
-  <script defer src="./js/logos.js?v=52"></script>
-  <script defer src="./js/storage.js?v=52"></script>
-  <script defer src="./js/auth.js?v=52"></script>
-  <script defer src="./js/charts.js?v=52"></script>
-  <script defer src="./js/lists.js?v=52"></script>
-  <script defer src="./js/comparator.js?v=52"></script>
-  <script defer src="./js/item-modal.js?v=52"></script>
-  <script defer src="./js/lock-ui.js?v=52"></script>
-  <script defer src="./js/demo.js?v=52"></script>
-  <script defer src="./js/ai-store.js?v=52"></script>
-  <script defer src="./js/ai-tools.js?v=52"></script>
-  <script defer src="./js/ai-chat.js?v=52"></script>
-  <script defer src="./js/app.js?v=52"></script>
+  <script defer src="./js/utils.js?v=53"></script>
+  <script defer src="./js/logos.js?v=53"></script>
+  <script defer src="./js/storage.js?v=53"></script>
+  <script defer src="./js/auth.js?v=53"></script>
+  <script defer src="./js/charts.js?v=53"></script>
+  <script defer src="./js/lists.js?v=53"></script>
+  <script defer src="./js/comparator.js?v=53"></script>
+  <script defer src="./js/item-modal.js?v=53"></script>
+  <script defer src="./js/lock-ui.js?v=53"></script>
+  <script defer src="./js/demo.js?v=53"></script>
+  <script defer src="./js/ai-store.js?v=53"></script>
+  <script defer src="./js/ai-tools.js?v=53"></script>
+  <script defer src="./js/ai-chat.js?v=53"></script>
+  <script defer src="./js/app.js?v=53"></script>
 </body>
 </html>

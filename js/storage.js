@@ -85,7 +85,6 @@
       model: '',
       fallbackModel: '',
       autoFallback: true,
-      hidePaidGeminiModels: true,
       allowReadPortfolio: true,
       allowActions: true,
       anonymizeNames: false
@@ -102,7 +101,6 @@
     out.model = typeof raw.model === 'string' ? raw.model.trim().slice(0, 120) : '';
     out.fallbackModel = typeof raw.fallbackModel === 'string' ? raw.fallbackModel.trim().slice(0, 120) : '';
     out.autoFallback = raw.autoFallback !== false;
-    out.hidePaidGeminiModels = raw.hidePaidGeminiModels !== false;
     out.allowReadPortfolio = raw.allowReadPortfolio !== false;
     out.allowActions = raw.allowActions !== false;
     out.anonymizeNames = Boolean(raw.anonymizeNames);
