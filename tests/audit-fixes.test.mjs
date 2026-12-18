@@ -1436,3 +1436,121 @@ test('ai-chat.js v53: detección real de errores de acceso/cuota en chat con enl
   assert.equal(abortErr.limitsUrl, '');
   assert.equal(abortErr.showConfigBtn, false);
 });
+
+test('ai-tools.js y ai-chat.js v54: unión de texto sin cortes, negrita+cursiva, fallback 503 + Reintentar y herramientas de fechas/meta/lote/carpetas/etiquetas', async () => {
+  let mockHandler = async () => ({ ok: true, status: 200, json: async () => ({}) });
+  const { MP } = loadAppModules({
+    fetchImpl: async (url, opts) => mockHandler(url, opts)
+  });
+
+  const demoState = MP.demo.createDemoState({ theme: 'dark', autoLogos: true });
+  const today = MP.utils.getTodayISO();
+
+  // 1. Unión de fragments Gemini sin partir palabras (ej. "(cu" + "entas)") y fallback automático en 503
+  let calls = 0;
+  mockHandler = async (url) => {
+    calls += 1;
+    if (calls === 1) {
+      return { ok: false, status: 503, json: async () => ({ error: { message: 'High demand, overloaded' } }) };
+    }
+    assert.equal(url.includes('gemini-3.5-flash-lite'), true);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{
+          content: {
+            role: 'model',
+            parts: [
+              { text: 'Como tienes decenas de activos (cu' },
+              { text: 'entas y acciones), todo listo.' }
+            ]
+          }
+        }]
+      })
+    };
+  };
+  const joinRes = await MP.aiChat.runAiTurn({
+    userText: 'Hola',
+    historyMessages: [],
+    state: demoState,
+    settings: {
+      provider: 'gemini',
+      apiKey: 'AIzaTest',
+      model: 'gemini-4-hydrogen',
+      fallbackModel: 'gemini-3.5-flash-lite',
+      autoFallback: true,
+      allowReadPortfolio: true,
+      allowActions: true
+    }
+  });
+  assert.equal(joinRes.modelUsed, 'gemini-3.5-flash-lite');
+  assert.equal(joinRes.text, 'Como tienes decenas de activos (cuentas y acciones), todo listo.');
+
+  // 2. Negrita con cursiva anidada + anti-XSS
+  const formatted = MP.aiChat.formatAiTextToHtml('**guardar un nuevo *snapshot* (foto) general** <script>x</script>');
+  assert.equal(formatted.includes('<strong>guardar un nuevo <em>snapshot</em> (foto) general</strong>'), true);
+  assert.equal(formatted.includes('<script>'), false);
+
+  // 3. Error 503 expone canRetry: true
+  const err503 = MP.aiChat.buildProviderErrorPayload(Object.assign(new Error('High demand'), { status: 503 }), 'gemini');
+  assert.equal(err503.canRetry, true);
+  assert.equal(err503.showConfigBtn, true);
+
+  // 4. buscar_activos incluye date y soporta filtro actualizadoAntesDe
+  const outdated = MP.aiTools.searchPortfolioItems(demoState, { actualizadoAntesDe: today });
+  assert.equal(outdated.matchedCount > 0, true);
+  assert.equal(outdated.items.every((it) => typeof it.date === 'string' && it.date < today), true);
+
+  // 5. proponer_actualizar_fechas actualiza en bloque todos los desactualizados a hoy
+  const datesCall = MP.aiTools.executeToolCall('proponer_actualizar_fechas', { fecha: today }, demoState, { allowActions: true });
+  assert.equal(datesCall.proposal.type, 'bulk-dates');
+  assert.equal(datesCall.proposal.payload.count, outdated.matchedCount);
+  assert.equal(MP.aiTools.applyProposedAction(demoState, datesCall.proposal).ok, true);
+  assert.equal(demoState.items.every((it) => it.date === today), true);
+
+  // 6. proponer_actualizar_objetivo cambia meta a 2.000.000 €
+  const goalCall = MP.aiTools.executeToolCall('proponer_actualizar_objetivo', { target: 2000000 }, demoState, { allowActions: true });
+  assert.equal(goalCall.proposal.type, 'goal');
+  assert.equal(MP.aiTools.applyProposedAction(demoState, goalCall.proposal).ok, true);
+  assert.equal(demoState.goal.target, 2000000);
+
+  // 7. proponer_actualizar_lote actualiza 2 activos de golpe
+  const batchUpd = MP.aiTools.executeToolCall('proponer_actualizar_lote', {
+    cambios: [
+      { itemId: 'demo_cta_bbva', updates: { value: 15500 } },
+      { itemId: 'demo_cta_revolut', updates: { value: 16500 } }
+    ]
+  }, demoState, { allowActions: true });
+  assert.equal(batchUpd.proposal.type, 'bulk-update');
+  assert.equal(MP.aiTools.applyProposedAction(demoState, batchUpd.proposal).ok, true);
+  assert.equal(demoState.items.find((i) => i.id === 'demo_cta_bbva').value, 15500);
+  assert.equal(demoState.items.find((i) => i.id === 'demo_cta_revolut').value, 16500);
+
+  // 8. proponer_personalizar_carpeta y proponer_gestionar_etiqueta
+  const folderCall = MP.aiTools.executeToolCall('proponer_personalizar_carpeta', {
+    categoria: 'inversiones',
+    etiqueta: 'Acciones',
+    nombre: 'Bolsa Directa',
+    logoQuery: 'IBKR'
+  }, demoState, { allowActions: true });
+  assert.equal(MP.aiTools.applyProposedAction(demoState, folderCall.proposal).ok, true);
+  assert.equal(demoState.groupOverrides['inversiones::acciones'].name, 'Bolsa Directa');
+  assert.equal(demoState.groupOverrides['inversiones::acciones'].logoQuery, 'IBKR');
+
+  const tagCreate = MP.aiTools.executeToolCall('proponer_gestionar_etiqueta', {
+    accion: 'crear',
+    categoria: 'inversiones',
+    etiqueta: 'Dividendos'
+  }, demoState, { allowActions: true });
+  assert.equal(MP.aiTools.applyProposedAction(demoState, tagCreate.proposal).ok, true);
+  assert.equal(demoState.customTags.inversiones.includes('Dividendos'), true);
+
+  const tagDelete = MP.aiTools.executeToolCall('proponer_gestionar_etiqueta', {
+    accion: 'eliminar',
+    categoria: 'inversiones',
+    etiqueta: 'Dividendos'
+  }, demoState, { allowActions: true });
+  assert.equal(MP.aiTools.applyProposedAction(demoState, tagDelete.proposal).ok, true);
+  assert.equal(demoState.customTags.inversiones.includes('Dividendos'), false);
+});

@@ -373,10 +373,10 @@
   function buildProviderErrorPayload(err, providerId) {
     const meta = getProviderMeta(providerId);
     if (err?.name === 'AbortError') {
-      return { text: 'Solicitud cancelada o tiempo de espera agotado.', limitsUrl: '', limitsLabel: '', showConfigBtn: false };
+      return { text: 'Solicitud cancelada o tiempo de espera agotado.', limitsUrl: '', limitsLabel: '', showConfigBtn: false, canRetry: true };
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return { text: 'No hay conexión a internet. El Asistente IA requiere conexión.', limitsUrl: '', limitsLabel: '', showConfigBtn: false };
+      return { text: 'No hay conexión a internet. El Asistente IA requiere conexión.', limitsUrl: '', limitsLabel: '', showConfigBtn: false, canRetry: true };
     }
 
     const status = Number(err?.status || 0);
@@ -387,7 +387,8 @@
         text: `Tu clave API de **${meta.label}** no es válida o ha caducado. Revísala en Ajustes.`,
         limitsUrl: meta.limitsUrl,
         limitsLabel: meta.limitsLabel,
-        showConfigBtn: true
+        showConfigBtn: true,
+        canRetry: false
       };
     }
 
@@ -402,16 +403,28 @@
         text: `No tienes acceso o cuota disponible para este modelo en **${meta.label}**. Revisa a qué planes y modelos tienes acceso en tu cuenta o cambia de modelo.`,
         limitsUrl: meta.limitsUrl,
         limitsLabel: meta.limitsLabel,
-        showConfigBtn: true
+        showConfigBtn: true,
+        canRetry: false
+      };
+    }
+
+    if (status === 503 || status === 529 || /high demand|overloaded|unavailable/i.test(rawMsg)) {
+      return {
+        text: `**${meta.label}** tiene alta demanda en este momento. Puedes volver a intentarlo ahora mismo o cambiar a otro modelo.`,
+        limitsUrl: '',
+        limitsLabel: '',
+        showConfigBtn: true,
+        canRetry: true
       };
     }
 
     if (status === 429) {
       return {
-        text: `Has alcanzado el límite de peticiones de **${meta.label}**. Espera unos segundos, cambia de modelo o revisa tus límites.`,
+        text: `Has alcanzado el límite temporal de peticiones en **${meta.label}**. Espera unos segundos, vuelve a intentarlo o revisa tus límites.`,
         limitsUrl: meta.limitsUrl,
         limitsLabel: meta.limitsLabel,
-        showConfigBtn: true
+        showConfigBtn: true,
+        canRetry: true
       };
     }
 
@@ -419,7 +432,8 @@
       text: `No se pudo contactar con **${meta.label}** (${rawMsg || 'error de red'}).`,
       limitsUrl: '',
       limitsLabel: '',
-      showConfigBtn: false
+      showConfigBtn: false,
+      canRetry: true
     };
   }
 
@@ -428,7 +442,8 @@
       const data = await callFn(primaryModel);
       return { data, modelUsed: primaryModel };
     } catch (err) {
-      if (err?.status === 429 && canFallback && fallbackModel && fallbackModel !== primaryModel) {
+      const retryable = err?.status === 429 || err?.status === 503 || err?.status === 529;
+      if (retryable && canFallback && fallbackModel && fallbackModel !== primaryModel) {
         const data = await callFn(fallbackModel);
         return { data, modelUsed: fallbackModel };
       }
@@ -503,7 +518,7 @@
       const textChunk = parts
         .filter((p) => typeof p?.text === 'string' && !p.thought)
         .map((p) => p.text)
-        .join('\n')
+        .join('')
         .trim();
 
       if (fnCalls.length === 0 || round === MAX_TOOL_ROUNDS) {
@@ -595,7 +610,7 @@
       const textChunk = blocks
         .filter((b) => b && b.type === 'text' && typeof b.text === 'string')
         .map((b) => b.text)
-        .join('\n')
+        .join('')
         .trim();
 
       if (toolUses.length === 0 || round === MAX_TOOL_ROUNDS) {
@@ -770,33 +785,51 @@
     const safe = utils.escapeHtml(String(rawText || ''));
     const lines = safe.split(/\r?\n/);
     const htmlBlocks = [];
-    let inList = false;
+    let listTag = null;
+
+    const closeList = () => {
+      if (listTag) {
+        htmlBlocks.push(`</${listTag}>`);
+        listTag = null;
+      }
+    };
 
     const formatInline = (line) => line
       .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g, '$1<em>$2</em>');
 
     for (const line of lines) {
       const bulletMatch = line.match(/^\s*[-*•]\s+(.+)$/);
+      const numMatch = line.match(/^\s*\d+\.\s+(.+)$/);
+      const headMatch = line.match(/^\s*#{1,4}\s+(.+)$/);
+
       if (bulletMatch) {
-        if (!inList) {
+        if (listTag !== 'ul') {
+          closeList();
           htmlBlocks.push('<ul>');
-          inList = true;
+          listTag = 'ul';
         }
         htmlBlocks.push(`<li>${formatInline(bulletMatch[1])}</li>`);
-      } else {
-        if (inList) {
-          htmlBlocks.push('</ul>');
-          inList = false;
+      } else if (numMatch) {
+        if (listTag !== 'ol') {
+          closeList();
+          htmlBlocks.push('<ol>');
+          listTag = 'ol';
         }
-        if (line.trim() === '') {
+        htmlBlocks.push(`<li>${formatInline(numMatch[1])}</li>`);
+      } else {
+        closeList();
+        if (headMatch) {
+          htmlBlocks.push(`<p class="ai-msg-heading"><strong>${formatInline(headMatch[1])}</strong></p>`);
+        } else if (line.trim() === '') {
           htmlBlocks.push('<div class="ai-msg-spacer"></div>');
         } else {
           htmlBlocks.push(`<p>${formatInline(line)}</p>`);
         }
       }
     }
-    if (inList) htmlBlocks.push('</ul>');
+    closeList();
     return htmlBlocks.join('');
   }
 
@@ -823,7 +856,12 @@
       create: { badge: 'Nuevo activo', cls: 'is-create', btn: 'Confirmar' },
       update: { badge: 'Actualizar', cls: 'is-update', btn: 'Aplicar cambio' },
       delete: { badge: 'Eliminar', cls: 'is-delete', btn: 'Eliminar' },
-      snapshot: { badge: 'Snapshot', cls: 'is-snapshot', btn: 'Guardar foto' }
+      snapshot: { badge: 'Snapshot', cls: 'is-snapshot', btn: 'Guardar foto' },
+      'bulk-dates': { badge: 'Fechas en bloque', cls: 'is-update', btn: 'Actualizar fechas' },
+      goal: { badge: 'Objetivo', cls: 'is-update', btn: 'Actualizar meta' },
+      'bulk-update': { badge: 'Edición en lote', cls: 'is-update', btn: 'Aplicar cambios' },
+      folder: { badge: 'Carpeta', cls: 'is-update', btn: 'Guardar carpeta' },
+      tag: { badge: 'Etiqueta', cls: action.payload?.accion === 'eliminar' ? 'is-delete' : 'is-create', btn: action.payload?.accion === 'eliminar' ? 'Eliminar' : 'Crear etiqueta' }
     }[action.type] || { badge: 'Acción', cls: 'is-create', btn: 'Confirmar' };
 
     const detailsRows = [];
@@ -838,7 +876,7 @@
           value: 'Importe', name: 'Nombre', tag: 'Etiqueta', originalCost: 'Coste original',
           ticker: 'Ticker', shares: 'Unidades', unitPrice: 'Precio ud.', location: 'Ubicación',
           monthlyRent: 'Alquiler/mes', installmentAmount: 'Cuota', interestRate: 'TAE %',
-          groupByTag: 'Agrupar', includeInPortfolio: 'En cartera'
+          date: 'Fecha', groupByTag: 'Agrupar', includeInPortfolio: 'En cartera'
         };
         const fmtVal = (v) => {
           if (field === 'value' || field === 'originalCost' || field === 'monthlyRent' || field === 'installmentAmount') {
@@ -856,6 +894,26 @@
       detailsRows.push(`<div class="ai-action-meta">${utils.escapeHtml(catLabel)} · ${utils.escapeHtml(utils.formatCurrency(action.payload.value))}</div>`);
     } else if (action.type === 'snapshot' && action.payload) {
       detailsRows.push(`<div class="ai-action-meta">Patrimonio neto: <strong class="tabular">${utils.escapeHtml(utils.formatCurrency(action.payload.totalNet))}</strong></div>`);
+    } else if (action.type === 'bulk-dates' && action.payload) {
+      const sample = Array.isArray(action.payload.sampleNames) ? action.payload.sampleNames : [];
+      const extra = action.payload.count > sample.length ? ` y ${action.payload.count - sample.length} más` : '';
+      if (sample.length > 0) {
+        detailsRows.push(`<div class="ai-action-meta">${utils.escapeHtml(sample.join(', ') + extra)}</div>`);
+      }
+    } else if (action.type === 'goal' && action.diff) {
+      if (action.diff.title) {
+        detailsRows.push(`<div class="ai-action-diff"><span>Título:</span> ${utils.escapeHtml(action.diff.title.from)} → <strong>${utils.escapeHtml(action.diff.title.to)}</strong></div>`);
+      }
+      if (action.diff.target) {
+        detailsRows.push(`<div class="ai-action-diff tabular"><span>Meta:</span> ${utils.escapeHtml(utils.formatCurrency(action.diff.target.from))} → <strong>${utils.escapeHtml(utils.formatCurrency(action.diff.target.to))}</strong></div>`);
+      }
+    } else if (action.type === 'bulk-update' && Array.isArray(action.payload?.entries)) {
+      action.payload.entries.slice(0, 6).forEach((ent) => {
+        detailsRows.push(`<div class="ai-action-diff tabular">• ${utils.escapeHtml(ent.summary)}</div>`);
+      });
+      if (action.payload.entries.length > 6) {
+        detailsRows.push(`<div class="ai-action-meta">… y ${action.payload.entries.length - 6} cambios más</div>`);
+      }
     }
 
     let footerHtml = '';
@@ -945,10 +1003,22 @@
         if (msg.role === 'user') {
           bubble.innerHTML = `<div class="ai-msg-body">${utils.escapeHtml(msg.text).replace(/\n/g, '<br>')}</div>`;
         } else {
+          const pendingActions = Array.isArray(msg.actions) ? msg.actions.filter((a) => a.status === 'pending') : [];
+          const batchBarHtml = pendingActions.length >= 2
+            ? `
+              <div class="ai-batch-actions">
+                <button type="button" class="ai-action-btn is-primary" data-ai-approve-all="${utils.escapeHtml(msg.id)}">✓ Aprobar todas (${pendingActions.length})</button>
+                <button type="button" class="ai-action-btn is-secondary" data-ai-discard-all="${utils.escapeHtml(msg.id)}">Descartar todas</button>
+              </div>
+            `
+            : '';
           const actionsHtml = Array.isArray(msg.actions) && msg.actions.length > 0
-            ? `<div class="ai-actions-stack">${msg.actions.map(buildActionCardHtml).join('')}</div>`
+            ? `<div class="ai-actions-stack">${batchBarHtml}${msg.actions.map(buildActionCardHtml).join('')}</div>`
             : '';
           const errorActionParts = [];
+          if (msg.canRetry && msg.retryPrompt) {
+            errorActionParts.push(`<button type="button" class="ai-retry-btn" data-ai-retry="${utils.escapeHtml(msg.id)}">↻ Reintentar</button>`);
+          }
           if (msg.errorLimitsUrl && msg.errorLimitsLabel) {
             errorActionParts.push(
               `<a class="ai-error-link" href="${utils.escapeHtml(msg.errorLimitsUrl)}" target="_blank" rel="noopener noreferrer">${utils.escapeHtml(msg.errorLimitsLabel)}</a>`
@@ -964,11 +1034,17 @@
           const privacyHtml = msg.privacyLabel
             ? `<div class="ai-privacy-pill ${msg.privacyUsedData ? 'is-read' : 'is-zero'}">${privacyIcon} ${utils.escapeHtml(msg.privacyLabel)}</div>`
             : '';
+          const copyHtml = msg.text && !msg.isError
+            ? `<button type="button" class="ai-copy-btn" data-ai-copy="${utils.escapeHtml(msg.id)}" title="Copiar respuesta">Copiar</button>`
+            : '';
+          const footerHtml = (privacyHtml || copyHtml)
+            ? `<div class="ai-msg-footer">${privacyHtml}${copyHtml}</div>`
+            : '';
           bubble.innerHTML = `
             <div class="ai-msg-body">${formatAiTextToHtml(msg.text)}</div>
             ${actionsHtml}
             ${errorActionsHtml}
-            ${privacyHtml}
+            ${footerHtml}
           `;
         }
         frag.appendChild(bubble);
@@ -1019,7 +1095,7 @@
     if (input) input.focus();
   }
 
-  async function handleSendPrompt(rawText) {
+  async function handleSendPrompt(rawText, { reuseLastUserMsg = false } = {}) {
     const text = String(rawText || '').trim();
     if (!text || isSending) return;
 
@@ -1035,21 +1111,27 @@
     }
 
     const conv = ensureConversation();
-    const prevHistory = conv.messages.slice();
-    if (conv.messages.length === 0) {
-      conv.title = text.slice(0, 52);
+    let prevHistory;
+    if (reuseLastUserMsg && conv.messages.length > 0 && conv.messages[conv.messages.length - 1].role === 'user') {
+      prevHistory = conv.messages.slice(0, -1).filter((m) => !m.isError);
+    } else {
+      prevHistory = conv.messages.filter((m) => !m.isError);
+      if (conv.messages.length === 0) {
+        conv.title = text.slice(0, 52);
+      }
+      conv.messages.push({
+        id: utils.generateId('msg'),
+        role: 'user',
+        text,
+        createdAt: Date.now()
+      });
     }
-    conv.messages.push({
-      id: utils.generateId('msg'),
-      role: 'user',
-      text,
-      createdAt: Date.now()
-    });
 
     const input = $('ai-input');
-    if (input) {
+    if (input && !reuseLastUserMsg) {
       input.value = '';
       input.style.height = '';
+      input.style.overflowY = 'hidden';
     }
 
     isSending = true;
@@ -1081,10 +1163,13 @@
         conv.messages.push({
           id: utils.generateId('msg'),
           role: 'assistant',
+          isError: true,
           text: errPayload.text,
           errorLimitsUrl: errPayload.limitsUrl,
           errorLimitsLabel: errPayload.limitsLabel,
           showConfigBtn: errPayload.showConfigBtn,
+          canRetry: errPayload.canRetry,
+          retryPrompt: errPayload.canRetry ? text : '',
           privacyUsedData: false,
           privacyLabel: 'Sin consultar tus datos',
           createdAt: Date.now()
@@ -1094,6 +1179,81 @@
       isSending = false;
       activeAbortController = null;
       renderChatView();
+    }
+  }
+
+  async function handleRetryMessage(errorMsgId) {
+    if (isSending || !currentConv || !Array.isArray(currentConv.messages)) return;
+    const idx = currentConv.messages.findIndex((m) => m.id === errorMsgId);
+    if (idx === -1) return;
+    const errMsg = currentConv.messages[idx];
+    const prompt = errMsg?.retryPrompt;
+    if (!prompt) return;
+    currentConv.messages.splice(idx, 1);
+    const hasTrailingSameUser = currentConv.messages.length > 0 &&
+      currentConv.messages[currentConv.messages.length - 1].role === 'user' &&
+      currentConv.messages[currentConv.messages.length - 1].text === prompt;
+    await handleSendPrompt(prompt, { reuseLastUserMsg: hasTrailingSameUser });
+  }
+
+  async function handleCopyMessage(msgId, btnEl) {
+    if (!currentConv || !Array.isArray(currentConv.messages)) return;
+    const msg = currentConv.messages.find((m) => m.id === msgId);
+    if (!msg || !msg.text) return;
+    let copied = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(msg.text);
+        copied = true;
+      }
+    } catch {}
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = msg.text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch {}
+    }
+    if (copied) {
+      if (btnEl) {
+        btnEl.textContent = 'Copiado ✓';
+        setTimeout(() => { if (btnEl.isConnected) btnEl.textContent = 'Copiar'; }, 1800);
+      }
+      host?.showToast('Respuesta copiada.', 'success');
+    } else {
+      host?.showToast('No se pudo copiar automáticamente; puedes seleccionar el texto directamente.', 'info');
+    }
+  }
+
+  async function handleBatchActionDecision(msgId, confirm) {
+    if (!currentConv || !Array.isArray(currentConv.messages)) return;
+    const msg = currentConv.messages.find((m) => m.id === msgId);
+    if (!msg || !Array.isArray(msg.actions)) return;
+    const pending = msg.actions.filter((a) => a.status === 'pending');
+    if (pending.length === 0) return;
+
+    if (!confirm) {
+      pending.forEach((a) => { a.status = 'discarded'; });
+      await persistCurrentConversation();
+      renderChatView();
+      return;
+    }
+
+    const res = host?.executeAiActionsBatch
+      ? await host.executeAiActionsBatch(pending)
+      : { ok: false, error: 'Operación en lote no disponible.' };
+
+    if (res?.ok) {
+      pending.forEach((a) => { a.status = 'confirmed'; });
+      await persistCurrentConversation();
+      renderChatView();
+    } else if (res?.error) {
+      host?.showToast(res.error, 'error');
     }
   }
 
@@ -1422,6 +1582,26 @@
 
     if (messagesEl) {
       messagesEl.addEventListener('click', (e) => {
+        const retryBtn = e.target.closest('[data-ai-retry]');
+        if (retryBtn) {
+          handleRetryMessage(retryBtn.dataset.aiRetry);
+          return;
+        }
+        const copyBtn = e.target.closest('[data-ai-copy]');
+        if (copyBtn) {
+          handleCopyMessage(copyBtn.dataset.aiCopy, copyBtn);
+          return;
+        }
+        const approveAllBtn = e.target.closest('[data-ai-approve-all]');
+        if (approveAllBtn) {
+          handleBatchActionDecision(approveAllBtn.dataset.aiApproveAll, true);
+          return;
+        }
+        const discardAllBtn = e.target.closest('[data-ai-discard-all]');
+        if (discardAllBtn) {
+          handleBatchActionDecision(discardAllBtn.dataset.aiDiscardAll, false);
+          return;
+        }
         const openSetupBtn = e.target.closest('[data-ai-open-setup]');
         if (openSetupBtn) {
           openSetupModal();

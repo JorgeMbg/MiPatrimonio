@@ -319,6 +319,7 @@
         guardNotDemoMode,
         persistState,
         executeAiAction,
+        executeAiActionsBatch,
         onAiSettingsChanged: () => {
           syncAiNavVisibility();
           renderSettingsView();
@@ -472,26 +473,53 @@
     return true;
   }
 
-  async function executeAiAction(action) {
+  async function executeAiActionsBatch(actions) {
     if (!aiTools) return { ok: false, error: 'Módulo de herramientas IA no disponible.' };
+    const list = Array.isArray(actions) ? actions.filter(Boolean) : [];
+    if (list.length === 0) return { ok: false, error: 'No hay acciones pendientes.' };
+
     const prevItems = state.items;
     const prevCustomTags = JSON.parse(JSON.stringify(state.customTags || {}));
+    const prevGroupOverrides = JSON.parse(JSON.stringify(state.groupOverrides || {}));
+    const prevGoal = state.goal ? { ...state.goal } : null;
     const prevSnapshots = state.snapshots;
 
-    const applied = aiTools.applyProposedAction(state, action);
-    if (!applied.ok) {
-      return applied;
-    }
-    if (!(await persistState())) {
+    const rollback = () => {
       state.items = prevItems;
       state.customTags = prevCustomTags;
+      state.groupOverrides = prevGroupOverrides;
+      if (prevGoal) state.goal = prevGoal;
       state.snapshots = prevSnapshots;
-      return { ok: false, error: 'No se pudo guardar el cambio en el almacenamiento local.' };
+    };
+
+    let lastToast = '';
+    for (const action of list) {
+      const applied = aiTools.applyProposedAction(state, action);
+      if (!applied.ok) {
+        rollback();
+        return applied;
+      }
+      if (applied.toast) lastToast = applied.toast;
     }
+
+    if (!(await persistState())) {
+      rollback();
+      return { ok: false, error: 'No se pudo guardar los cambios en el almacenamiento local.' };
+    }
+
     itemModal.invalidateTotalsCache();
     renderAll();
-    if (applied.toast) showToast(applied.toast, 'success');
+    showToast(
+      list.length === 1
+        ? (lastToast || 'Cambio aplicado.')
+        : `${list.length} cambios aplicados correctamente.`,
+      'success'
+    );
     return { ok: true };
+  }
+
+  async function executeAiAction(action) {
+    return executeAiActionsBatch([action]);
   }
 
   function syncAiNavVisibility() {

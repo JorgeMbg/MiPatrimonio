@@ -3333,6 +3333,13 @@ html.is-ia-view .app-main {
   border-bottom-left-radius: 5px;
 }
 
+.ai-msg-body,
+.ai-msg-body * {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 .ai-msg-body p {
   margin: 0 0 6px;
 }
@@ -3341,9 +3348,14 @@ html.is-ia-view .app-main {
   margin-bottom: 0;
 }
 
-.ai-msg-body ul {
+.ai-msg-body ul,
+.ai-msg-body ol {
   margin: 4px 0 6px;
   padding-left: 18px;
+}
+
+.ai-msg-heading {
+  margin-top: 6px;
 }
 
 .ai-msg-body li {
@@ -3363,7 +3375,6 @@ html.is-ia-view .app-main {
 }
 
 .ai-privacy-pill {
-  margin-top: 8px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -3371,6 +3382,46 @@ html.is-ia-view .app-main {
   font-weight: 600;
   padding: 3px 8px;
   border-radius: var(--radius-pill);
+}
+
+.ai-msg-footer {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ai-copy-btn {
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.ai-batch-actions {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--accent-primary-soft);
+  border: 1px solid rgba(59, 130, 246, 0.28);
+}
+
+.ai-retry-btn {
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--accent-primary);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .ai-privacy-pill.is-zero {

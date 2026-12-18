@@ -250,7 +250,8 @@
       name: anonymizeNames ? `${getCategoryLabel(item.category)} #${anonIndex}` : item.name,
       category: item.category,
       tag: effectiveTag,
-      value: item.value
+      value: item.value,
+      date: item.date || ''
     };
     if (item.category === 'pasivos') {
       out.direction = item.direction === 'cobrar' ? 'cobrar' : 'pagar';
@@ -334,6 +335,8 @@
         progressPct: goalProgressPct,
         remaining: Math.max(0, MP.utils.roundMoney(goalTarget - summary.totalNet))
       },
+      customTags: state.customTags || {},
+      groupOverrides: state.groupOverrides || {},
       snapshotsCount: (state.snapshots || []).length
     };
   }
@@ -345,6 +348,9 @@
       : '';
     const tagFilter = typeof args.etiqueta === 'string' ? MP.utils.normalizeText(args.etiqueta).trim() : '';
     const queryFilter = typeof args.consulta === 'string' ? MP.utils.normalizeText(args.consulta).trim() : '';
+    const beforeDate = (typeof args.actualizadoAntesDe === 'string' && MP.utils.isValidISODate(args.actualizadoAntesDe.trim()))
+      ? args.actualizadoAntesDe.trim()
+      : '';
 
     const items = Array.isArray(state.items) ? state.items : [];
     const matched = [];
@@ -352,6 +358,7 @@
     items.forEach((it) => {
       if (!it) return;
       if (catFilter && it.category !== catFilter) return;
+      if (beforeDate && it.date && it.date >= beforeDate) return;
       const customForCat = state.customTags?.[it.category] || [];
       const effectiveTag = MP.utils.getItemTagLabel(it, customForCat);
       const normTag = MP.utils.normalizeText(effectiveTag).trim();
@@ -365,7 +372,7 @@
       matched.push({ item: it, customForCat });
     });
 
-    const capped = matched.slice(0, 40);
+    const capped = matched.slice(0, 100);
     const sanitized = capped.map((entry, idx) =>
       sanitizeItemForAi(entry.item, entry.customForCat, { anonymizeNames, anonIndex: idx + 1 })
     );
@@ -587,6 +594,16 @@
         diff.interestRate = { from: existing.interestRate ?? '—', to: Number(updates.interestRate) };
       }
     }
+    if (typeof updates.date === 'string' && updates.date.trim()) {
+      const nextDate = updates.date.trim();
+      if (!MP.utils.isValidISODate(nextDate) || nextDate > MP.utils.getTodayISO()) {
+        return { ok: false, error: 'La nueva fecha debe ser YYYY-MM-DD válida y no futura.' };
+      }
+      if (nextDate !== (existing.date || '')) {
+        mergedRaw.date = nextDate;
+        diff.date = { from: existing.date ? MP.utils.formatDateES(existing.date) : '—', to: MP.utils.formatDateES(nextDate) };
+      }
+    }
 
     if (Object.keys(diff).length === 0) {
       return { ok: false, error: 'No hay cambios distintos respecto al valor actual del activo.' };
@@ -669,6 +686,204 @@
           replaceExisting: existingSameDate,
           totalNet: totals.totalNet
         }
+      }
+    };
+  }
+
+  function buildBulkDatesProposal(state, args = {}) {
+    const today = MP.utils.getTodayISO();
+    const targetDate = (typeof args.fecha === 'string' && args.fecha.trim()) ? args.fecha.trim() : today;
+    if (!MP.utils.isValidISODate(targetDate) || targetDate > today) {
+      return { ok: false, error: 'La fecha destino debe tener formato YYYY-MM-DD válido y no puede ser futura.' };
+    }
+    const catFilter = (typeof args.categoria === 'string' && VALID_CATEGORIES.includes(args.categoria.trim().toLowerCase()))
+      ? args.categoria.trim().toLowerCase()
+      : '';
+    const explicitIds = Array.isArray(args.itemIds)
+      ? new Set(args.itemIds.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()))
+      : null;
+    const onlyBefore = (typeof args.soloAnterioresA === 'string' && MP.utils.isValidISODate(args.soloAnterioresA.trim()))
+      ? args.soloAnterioresA.trim()
+      : targetDate;
+
+    const items = Array.isArray(state.items) ? state.items : [];
+    const matched = items.filter((it) => {
+      if (!it) return false;
+      if (explicitIds && explicitIds.size > 0 && !explicitIds.has(it.id)) return false;
+      if (catFilter && it.category !== catFilter) return false;
+      if (!explicitIds || explicitIds.size === 0) {
+        return !it.date || it.date < onlyBefore;
+      }
+      return it.date !== targetDate;
+    });
+
+    if (matched.length === 0) {
+      return { ok: false, error: `Todos los activos seleccionados ya están actualizados a ${MP.utils.formatDateES(targetDate)}.` };
+    }
+
+    return {
+      ok: true,
+      proposal: {
+        id: MP.utils.generateId('act'),
+        type: 'bulk-dates',
+        status: 'pending',
+        summary: `Actualizar fecha a ${MP.utils.formatDateES(targetDate)} en ${matched.length} activo${matched.length === 1 ? '' : 's'}`,
+        payload: {
+          date: targetDate,
+          itemIds: matched.map((it) => it.id),
+          sampleNames: matched.slice(0, 6).map((it) => it.name),
+          count: matched.length,
+          categoria: catFilter || ''
+        }
+      }
+    };
+  }
+
+  function buildGoalProposal(state, args = {}) {
+    const prevGoal = state.goal || { title: 'Objetivo de Patrimonio', target: 60000 };
+    const nextTitle = (typeof args.title === 'string' && args.title.trim())
+      ? args.title.trim().slice(0, 60)
+      : prevGoal.title;
+    let nextTarget = prevGoal.target;
+    if (args.target !== undefined && args.target !== null) {
+      const num = Number(args.target);
+      if (!Number.isFinite(num) || num <= 0 || num > 1e12) {
+        return { ok: false, error: 'El importe objetivo debe ser un número mayor que 0.' };
+      }
+      nextTarget = MP.utils.roundMoney(num);
+    }
+
+    const diff = {};
+    if (nextTitle !== prevGoal.title) diff.title = { from: prevGoal.title, to: nextTitle };
+    if (nextTarget !== prevGoal.target) diff.target = { from: prevGoal.target, to: nextTarget };
+    if (Object.keys(diff).length === 0) {
+      return { ok: false, error: 'El objetivo ya tiene ese mismo título e importe.' };
+    }
+
+    const summary = diff.target
+      ? `Cambiar objetivo: ${MP.utils.formatCurrency(diff.target.from)} → ${MP.utils.formatCurrency(diff.target.to)}`
+      : `Renombrar objetivo a «${nextTitle}»`;
+
+    return {
+      ok: true,
+      proposal: {
+        id: MP.utils.generateId('act'),
+        type: 'goal',
+        status: 'pending',
+        summary,
+        payload: { title: nextTitle, target: nextTarget },
+        diff
+      }
+    };
+  }
+
+  function buildBulkUpdateProposal(state, args = {}) {
+    const rawList = Array.isArray(args.cambios) ? args.cambios : [];
+    if (rawList.length === 0) {
+      return { ok: false, error: 'Debes indicar al menos un cambio en el lote.' };
+    }
+    if (rawList.length > 20) {
+      return { ok: false, error: 'Máximo 20 cambios por lote.' };
+    }
+
+    const entries = [];
+    for (const ch of rawList) {
+      const single = buildUpdateProposal(state, ch || {});
+      if (!single.ok) {
+        return { ok: false, error: single.error };
+      }
+      entries.push({
+        itemId: single.proposal.payload.itemId,
+        itemName: single.proposal.payload.itemName,
+        nextItem: single.proposal.payload.nextItem,
+        summary: single.proposal.summary
+      });
+    }
+
+    return {
+      ok: true,
+      proposal: {
+        id: MP.utils.generateId('act'),
+        type: 'bulk-update',
+        status: 'pending',
+        summary: `Actualizar ${entries.length} activo${entries.length === 1 ? '' : 's'} en bloque`,
+        payload: { entries }
+      }
+    };
+  }
+
+  function buildFolderProposal(state, args = {}) {
+    const category = typeof args.categoria === 'string' ? args.categoria.trim().toLowerCase() : '';
+    const tagRaw = typeof args.etiqueta === 'string' ? args.etiqueta.trim() : '';
+    if (!VALID_CATEGORIES.includes(category)) {
+      return { ok: false, error: `Categoría inválida. Usa: ${VALID_CATEGORIES.join(', ')}.` };
+    }
+    if (!tagRaw) {
+      return { ok: false, error: 'Indica la etiqueta original de la carpeta (ej: "ETF", "Fondo indexado", "Oro").' };
+    }
+    const normTag = MP.utils.normalizeText(tagRaw).trim();
+    const groupKey = `${category}::${normTag}`;
+    const reset = Boolean(args.restablecer);
+    const name = typeof args.nombre === 'string' ? args.nombre.trim().slice(0, 40) : '';
+    const logoQuery = typeof args.logoQuery === 'string' ? args.logoQuery.trim().slice(0, 40) : '';
+
+    if (!reset && !name && !logoQuery) {
+      return { ok: false, error: 'Indica un nuevo nombre, un logoQuery o restablecer: true.' };
+    }
+
+    const parts = [];
+    if (reset) parts.push('restablecer a valores automáticos');
+    else {
+      if (name) parts.push(`nombre «${name}»`);
+      if (logoQuery) parts.push(`logo «${logoQuery}»`);
+    }
+
+    return {
+      ok: true,
+      proposal: {
+        id: MP.utils.generateId('act'),
+        type: 'folder',
+        status: 'pending',
+        summary: `Carpeta «${tagRaw}» (${getCategoryLabel(category)}): ${parts.join(' · ')}`,
+        payload: { groupKey, category, tagRaw, name, logoQuery, reset }
+      }
+    };
+  }
+
+  function buildTagProposal(state, args = {}) {
+    const accion = args.accion === 'eliminar' ? 'eliminar' : (args.accion === 'crear' ? 'crear' : '');
+    const category = typeof args.categoria === 'string' ? args.categoria.trim().toLowerCase() : '';
+    const tag = typeof args.etiqueta === 'string' ? args.etiqueta.trim().slice(0, 30) : '';
+    if (!accion) return { ok: false, error: 'La acción debe ser "crear" o "eliminar".' };
+    if (!VALID_CATEGORIES.includes(category)) {
+      return { ok: false, error: `Categoría inválida. Usa: ${VALID_CATEGORIES.join(', ')}.` };
+    }
+    if (!tag) return { ok: false, error: 'Indica el nombre de la etiqueta.' };
+
+    const norm = MP.utils.normalizeText(tag).trim();
+    const builtIns = new Set((MP.utils.TAG_PRESETS[category] || []).map((t) => MP.utils.normalizeText(t).trim()));
+    if (builtIns.has(norm)) {
+      return { ok: false, error: `«${tag}» es una etiqueta integrada de ${getCategoryLabel(category)} y no se puede crear ni eliminar manualmente.` };
+    }
+
+    const existing = (state.customTags?.[category] || []).some((t) => MP.utils.normalizeText(t).trim() === norm);
+    if (accion === 'crear' && existing) {
+      return { ok: false, error: `La etiqueta «${tag}» ya existe en ${getCategoryLabel(category)}.` };
+    }
+    if (accion === 'eliminar' && !existing) {
+      return { ok: false, error: `La etiqueta personalizada «${tag}» no existe en ${getCategoryLabel(category)}.` };
+    }
+
+    return {
+      ok: true,
+      proposal: {
+        id: MP.utils.generateId('act'),
+        type: 'tag',
+        status: 'pending',
+        summary: accion === 'crear'
+          ? `Crear etiqueta «${tag}» en ${getCategoryLabel(category)}`
+          : `Eliminar etiqueta «${tag}» de ${getCategoryLabel(category)}`,
+        payload: { accion, category, tag }
       }
     };
   }
@@ -760,6 +975,84 @@
       return { ok: true, toast: `Snapshot del ${MP.utils.formatDateES(date)} guardado.` };
     }
 
+    if (proposal.type === 'bulk-dates') {
+      const targetDate = proposal.payload?.date;
+      const idSet = new Set(Array.isArray(proposal.payload?.itemIds) ? proposal.payload.itemIds : []);
+      if (!MP.utils.isValidISODate(targetDate) || targetDate > MP.utils.getTodayISO() || idSet.size === 0) {
+        return { ok: false, error: 'Datos de actualización de fechas no válidos.' };
+      }
+      let updatedCount = 0;
+      state.items = (state.items || []).map((it) => {
+        if (!it || !idSet.has(it.id)) return it;
+        updatedCount += 1;
+        return MP.storage.normalizeItem({ ...it, date: targetDate });
+      });
+      if (updatedCount === 0) {
+        return { ok: false, error: 'Ninguno de los activos seleccionados sigue existiendo.' };
+      }
+      return { ok: true, toast: `Fecha actualizada a ${MP.utils.formatDateES(targetDate)} en ${updatedCount} activo${updatedCount === 1 ? '' : 's'}.` };
+    }
+
+    if (proposal.type === 'goal') {
+      const title = typeof proposal.payload?.title === 'string' && proposal.payload.title.trim()
+        ? proposal.payload.title.trim().slice(0, 60)
+        : (state.goal?.title || 'Objetivo de Patrimonio');
+      const target = Number(proposal.payload?.target);
+      if (!Number.isFinite(target) || target <= 0 || target > 1e12) {
+        return { ok: false, error: 'Importe objetivo no válido.' };
+      }
+      state.goal = { title, target: MP.utils.roundMoney(target) };
+      return { ok: true, toast: `Objetivo actualizado: ${MP.utils.formatCurrency(state.goal.target)}.` };
+    }
+
+    if (proposal.type === 'bulk-update') {
+      const entries = Array.isArray(proposal.payload?.entries) ? proposal.payload.entries : [];
+      if (entries.length === 0) return { ok: false, error: 'Lote de cambios vacío.' };
+      const byId = new Map(entries.map((e) => [e.itemId, e.nextItem]));
+      let updatedCount = 0;
+      state.items = (state.items || []).map((it) => {
+        if (!it || !byId.has(it.id)) return it;
+        updatedCount += 1;
+        return MP.storage.normalizeItem({ ...it, ...byId.get(it.id), id: it.id, createdAt: it.createdAt });
+      });
+      if (updatedCount === 0) return { ok: false, error: 'No se encontraron los activos del lote.' };
+      return { ok: true, toast: `${updatedCount} activo${updatedCount === 1 ? '' : 's'} actualizado${updatedCount === 1 ? '' : 's'}.` };
+    }
+
+    if (proposal.type === 'folder') {
+      const { groupKey, name, logoQuery, reset } = proposal.payload || {};
+      if (!groupKey) return { ok: false, error: 'Carpeta inválida.' };
+      if (!state.groupOverrides) state.groupOverrides = {};
+      if (reset) {
+        delete state.groupOverrides[groupKey];
+        return { ok: true, toast: 'Carpeta restablecida a valores automáticos.' };
+      }
+      const prev = state.groupOverrides[groupKey] || {};
+      const next = {};
+      const finalName = name || prev.name || '';
+      const finalLogo = logoQuery || prev.logoQuery || '';
+      if (finalName) next.name = finalName;
+      if (finalLogo) next.logoQuery = finalLogo;
+      state.groupOverrides[groupKey] = next;
+      return { ok: true, toast: 'Carpeta personalizada.' };
+    }
+
+    if (proposal.type === 'tag') {
+      const { accion, category, tag } = proposal.payload || {};
+      if (!VALID_CATEGORIES.includes(category) || !tag) return { ok: false, error: 'Etiqueta inválida.' };
+      if (!state.customTags) state.customTags = MP.storage.createEmptyCustomTags();
+      const norm = MP.utils.normalizeText(tag).trim();
+      const list = Array.isArray(state.customTags[category]) ? state.customTags[category] : [];
+      if (accion === 'crear') {
+        if (!list.some((t) => MP.utils.normalizeText(t).trim() === norm)) {
+          state.customTags[category] = [...list, tag];
+        }
+        return { ok: true, toast: `Etiqueta «${tag}» creada.` };
+      }
+      state.customTags[category] = list.filter((t) => MP.utils.normalizeText(t).trim() !== norm);
+      return { ok: true, toast: `Etiqueta «${tag}» eliminada.` };
+    }
+
     return { ok: false, error: 'Tipo de acción no soportado.' };
   }
 
@@ -816,6 +1109,10 @@
               consulta: {
                 type: 'STRING',
                 description: 'Texto corto de búsqueda por nombre o ticker (ej: "Trade Republic", "BBVA", "Rolex")'
+              },
+              actualizadoAntesDe: {
+                type: 'STRING',
+                description: 'Fecha ISO YYYY-MM-DD opcional para filtrar solo activos cuya última fecha de actualización sea anterior a esa fecha'
               }
             }
           }
@@ -887,12 +1184,97 @@
                   monthlyRent: { type: 'NUMBER' },
                   installmentAmount: { type: 'NUMBER' },
                   interestRate: { type: 'NUMBER' },
+                  date: { type: 'STRING', description: 'Nueva fecha YYYY-MM-DD (<= hoy)' },
                   groupByTag: { type: 'BOOLEAN' },
                   includeInPortfolio: { type: 'BOOLEAN' }
                 }
               }
             },
             required: ['updates']
+          }
+        },
+        {
+          name: 'proponer_actualizar_fechas',
+          description: 'Actualiza en bloque la fecha de última actualización de varios o todos los activos desactualizados (sin crear snapshot). Úsala SIEMPRE que el usuario pida poner los elementos/activos a fecha de hoy o actualizar fechas antiguas.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              fecha: { type: 'STRING', description: 'Fecha destino YYYY-MM-DD (por defecto hoy)' },
+              soloAnterioresA: { type: 'STRING', description: 'Fecha YYYY-MM-DD límite (por defecto igual a fecha: solo actualiza los que tengan fecha anterior)' },
+              categoria: { type: 'STRING', enum: VALID_CATEGORIES, description: 'Categoría opcional si solo quiere una categoría' },
+              itemIds: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Lista opcional de IDs concretos' }
+            }
+          }
+        },
+        {
+          name: 'proponer_actualizar_objetivo',
+          description: 'Propone cambiar la meta/objetivo de patrimonio (título y/o importe objetivo en euros).',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              title: { type: 'STRING', description: 'Nuevo título del objetivo (opcional)' },
+              target: { type: 'NUMBER', description: 'Nuevo importe objetivo en euros (> 0)' }
+            }
+          }
+        },
+        {
+          name: 'proponer_actualizar_lote',
+          description: 'Propone actualizar varios activos existentes de golpe en una sola tarjeta de confirmación (máx. 20).',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              cambios: {
+                type: 'ARRAY',
+                items: {
+                  type: 'OBJECT',
+                  properties: {
+                    itemId: { type: 'STRING' },
+                    nameMatch: { type: 'STRING' },
+                    updates: {
+                      type: 'OBJECT',
+                      properties: {
+                        name: { type: 'STRING' },
+                        value: { type: 'NUMBER' },
+                        tag: { type: 'STRING' },
+                        date: { type: 'STRING' },
+                        groupByTag: { type: 'BOOLEAN' },
+                        includeInPortfolio: { type: 'BOOLEAN' }
+                      }
+                    }
+                  },
+                  required: ['updates']
+                }
+              }
+            },
+            required: ['cambios']
+          }
+        },
+        {
+          name: 'proponer_personalizar_carpeta',
+          description: 'Propone renombrar una carpeta de agrupación, cambiarle el logo (ej: "Trade Republic", "MyInvestor", "Oro") o restablecerla.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              categoria: { type: 'STRING', enum: VALID_CATEGORIES },
+              etiqueta: { type: 'STRING', description: 'Etiqueta original de la carpeta (ej: "ETF", "Fondo indexado")' },
+              nombre: { type: 'STRING', description: 'Nombre visible nuevo (opcional)' },
+              logoQuery: { type: 'STRING', description: 'Marca o palabra clave para el logo (opcional)' },
+              restablecer: { type: 'BOOLEAN', description: 'true para volver a nombre y logo automáticos' }
+            },
+            required: ['categoria', 'etiqueta']
+          }
+        },
+        {
+          name: 'proponer_gestionar_etiqueta',
+          description: 'Propone crear o eliminar una etiqueta personalizada en una categoría.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              accion: { type: 'STRING', enum: ['crear', 'eliminar'] },
+              categoria: { type: 'STRING', enum: VALID_CATEGORIES },
+              etiqueta: { type: 'STRING' }
+            },
+            required: ['accion', 'categoria', 'etiqueta']
           }
         },
         {
@@ -908,7 +1290,7 @@
         },
         {
           name: 'proponer_guardar_snapshot',
-          description: 'Propone guardar una foto (snapshot) del patrimonio actual en el histórico.',
+          description: 'Propone guardar una foto (snapshot) del patrimonio en el histórico. Úsala SOLO cuando el usuario pida explícitamente guardar un snapshot, foto o registro histórico (NUNCA para actualizar fechas de activos).',
           parameters: {
             type: 'OBJECT',
             properties: {
@@ -931,7 +1313,11 @@
       '- Si el usuario pide una fórmula pura (ej. "rentabilidad para duplicar en 3 años"), usa solo calcular_expresion SIN leer su patrimonio.',
       '- Si el usuario pregunta por su cartera o un activo concreto, consulta SOLO lo estrictamente necesario (totales y/o el filtro exacto en buscar_activos).',
       'Usa siempre calcular_expresion para cálculos matemáticos (porcentajes, rebalanceos donde al aportar dinero nuevo también crece el total, CAGR, interés compuesto, cuotas).',
-      'Al proponer un cambio (crear, actualizar, eliminar o snapshot), recuerda brevemente al usuario que revise y pulse «Confirmar» en la tarjeta.'
+      'REGLAS DE HERRAMIENTAS DE CAMBIO:',
+      '- Si el usuario pide actualizar la fecha de activos/elementos a hoy, usa SIEMPRE proponer_actualizar_fechas (NUNCA proponer_guardar_snapshot).',
+      '- Usa proponer_guardar_snapshot SOLO si pide explícitamente guardar un snapshot, foto o histórico.',
+      '- Si pide cambiar su meta/objetivo de patrimonio, usa proponer_actualizar_objetivo.',
+      '- NUNCA digas al usuario que pulse «Confirmar» en una tarjeta si NO has invocado realmente una herramienta proponer_* en este mismo turno.'
     ];
     if (!allowReadPortfolio) {
       rules.push('El usuario ha desactivado el permiso de lectura de su patrimonio: no puedes consultar sus datos actuales, indícaselo amablemente si te los pide.');
@@ -1051,6 +1437,76 @@
           ? { ok: true, pendingConfirmation: true, summary: res.proposal.summary }
           : { ok: false, error: res.error },
         accessedScope: 'Totales',
+        proposal: res.ok ? res.proposal : null
+      };
+    }
+
+    if (name === 'proponer_actualizar_fechas') {
+      if (!allowActions) {
+        return { response: { ok: false, error: 'Permiso para proponer cambios desactivado en Ajustes.' }, accessedScope: null, proposal: null };
+      }
+      const res = buildBulkDatesProposal(state, args);
+      return {
+        response: res.ok
+          ? { ok: true, pendingConfirmation: true, summary: res.proposal.summary, count: res.proposal.payload.count }
+          : { ok: false, error: res.error },
+        accessedScope: res.ok ? `${res.proposal.payload.count} activos (fechas)` : null,
+        proposal: res.ok ? res.proposal : null
+      };
+    }
+
+    if (name === 'proponer_actualizar_objetivo') {
+      if (!allowActions) {
+        return { response: { ok: false, error: 'Permiso para proponer cambios desactivado en Ajustes.' }, accessedScope: null, proposal: null };
+      }
+      const res = buildGoalProposal(state, args);
+      return {
+        response: res.ok
+          ? { ok: true, pendingConfirmation: true, summary: res.proposal.summary }
+          : { ok: false, error: res.error },
+        accessedScope: 'Objetivo',
+        proposal: res.ok ? res.proposal : null
+      };
+    }
+
+    if (name === 'proponer_actualizar_lote') {
+      if (!allowActions) {
+        return { response: { ok: false, error: 'Permiso para proponer cambios desactivado en Ajustes.' }, accessedScope: null, proposal: null };
+      }
+      const res = buildBulkUpdateProposal(state, args);
+      return {
+        response: res.ok
+          ? { ok: true, pendingConfirmation: true, summary: res.proposal.summary }
+          : { ok: false, error: res.error },
+        accessedScope: res.ok ? `${res.proposal.payload.entries.length} activos` : null,
+        proposal: res.ok ? res.proposal : null
+      };
+    }
+
+    if (name === 'proponer_personalizar_carpeta') {
+      if (!allowActions) {
+        return { response: { ok: false, error: 'Permiso para proponer cambios desactivado en Ajustes.' }, accessedScope: null, proposal: null };
+      }
+      const res = buildFolderProposal(state, args);
+      return {
+        response: res.ok
+          ? { ok: true, pendingConfirmation: true, summary: res.proposal.summary }
+          : { ok: false, error: res.error },
+        accessedScope: null,
+        proposal: res.ok ? res.proposal : null
+      };
+    }
+
+    if (name === 'proponer_gestionar_etiqueta') {
+      if (!allowActions) {
+        return { response: { ok: false, error: 'Permiso para proponer cambios desactivado en Ajustes.' }, accessedScope: null, proposal: null };
+      }
+      const res = buildTagProposal(state, args);
+      return {
+        response: res.ok
+          ? { ok: true, pendingConfirmation: true, summary: res.proposal.summary }
+          : { ok: false, error: res.error },
+        accessedScope: null,
         proposal: res.ok ? res.proposal : null
       };
     }
