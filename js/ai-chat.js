@@ -84,6 +84,21 @@
   let activeAbortController = null;
   let cachedModels = [];
   let cachedModelsProvider = '';
+  const zeroQuotaModels = new Set();
+
+  function classifyGeminiModelTier(id) {
+    const lower = String(id || '').toLowerCase();
+    if (lower.includes('flash-lite')) return 'free-high';
+    if ((lower.includes('flash') || lower.includes('hydrogen')) && !/(pro|neon|carbon|ultra)/i.test(lower)) {
+      return 'free-limited';
+    }
+    return 'paid';
+  }
+
+  function isZeroQuotaErrorMessage(msg) {
+    const text = String(msg || '').toLowerCase();
+    return /limit:\s*0\b/.test(text) || text.includes('quota exceeded for metric') && text.includes('limit: 0');
+  }
 
   function init(hostApi) {
     host = hostApi;
@@ -117,6 +132,7 @@
       model: typeof raw.model === 'string' ? raw.model.trim() : '',
       fallbackModel: typeof raw.fallbackModel === 'string' ? raw.fallbackModel.trim() : '',
       autoFallback: raw.autoFallback !== false,
+      hidePaidGeminiModels: raw.hidePaidGeminiModels !== false,
       allowReadPortfolio: raw.allowReadPortfolio !== false,
       allowActions: raw.allowActions !== false,
       anonymizeNames: Boolean(raw.anonymizeNames)
@@ -426,7 +442,11 @@
       );
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        const err = new Error(data?.error?.message || `Error HTTP ${resp.status}`);
+        const msg = data?.error?.message || `Error HTTP ${resp.status}`;
+        if (resp.status === 429 && isZeroQuotaErrorMessage(msg)) {
+          zeroQuotaModels.add(modelId);
+        }
+        const err = new Error(msg);
         err.status = resp.status;
         throw err;
       }
@@ -519,7 +539,11 @@
       );
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        const err = new Error(data?.error?.message || `Error HTTP ${resp.status}`);
+        const msg = data?.error?.message || `Error HTTP ${resp.status}`;
+        if (resp.status === 429 && isZeroQuotaErrorMessage(msg)) {
+          zeroQuotaModels.add(modelId);
+        }
+        const err = new Error(msg);
         err.status = resp.status;
         throw err;
       }
@@ -624,7 +648,11 @@
       );
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        const err = new Error(data?.error?.message || `Error HTTP ${resp.status}`);
+        const msg = data?.error?.message || `Error HTTP ${resp.status}`;
+        if (resp.status === 429 && isZeroQuotaErrorMessage(msg)) {
+          zeroQuotaModels.add(modelId);
+        }
+        const err = new Error(msg);
         err.status = resp.status;
         throw err;
       }
@@ -701,6 +729,107 @@
     if (meta.protocol === 'anthropic') return runAnthropicProtocol(params);
     if (meta.protocol === 'openai') return runOpenAiCompatibleProtocol(params);
     return runGeminiProtocol(params);
+  }
+
+  async function verifySelectedModel(providerId, apiKey, modelId, externalSignal = null) {
+    const cleanKey = String(apiKey || '').trim();
+    const cleanModel = String(modelId || '').trim();
+    const meta = getProviderMeta(providerId);
+    if (!cleanKey) {
+      return { ok: false, status: 0, message: 'Introduce primero tu clave API.' };
+    }
+    if (!cleanModel) {
+      return { ok: false, status: 0, message: 'Selecciona primero un modelo.' };
+    }
+
+    try {
+      let resp;
+      if (meta.protocol === 'gemini') {
+        resp = await fetchWithSignal(
+          `${PROVIDERS.gemini.chatBaseUrl}/models/${encodeURIComponent(cleanModel)}:generateContent`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cleanKey },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: 'ok' }] }],
+              generationConfig: { maxOutputTokens: 1 }
+            })
+          },
+          15000,
+          externalSignal
+        );
+      } else if (meta.protocol === 'anthropic') {
+        resp = await fetchWithSignal(
+          PROVIDERS.anthropic.chatUrl,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...buildAuthHeaders('anthropic', cleanKey) },
+            body: JSON.stringify({
+              model: cleanModel,
+              max_tokens: 1,
+              messages: [{ role: 'user', content: 'ok' }]
+            })
+          },
+          15000,
+          externalSignal
+        );
+      } else {
+        const isOpenAiReasoning = meta.id === 'openai' && /^(o[1-9]|gpt-5)/i.test(cleanModel);
+        const body = {
+          model: cleanModel,
+          messages: [{ role: 'user', content: 'ok' }]
+        };
+        if (isOpenAiReasoning) body.max_completion_tokens = 16;
+        else body.max_tokens = 1;
+        resp = await fetchWithSignal(
+          meta.chatUrl,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...buildAuthHeaders(meta.id, cleanKey) },
+            body: JSON.stringify(body)
+          },
+          15000,
+          externalSignal
+        );
+      }
+
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok) {
+        zeroQuotaModels.delete(cleanModel);
+        return { ok: true, available: true, status: resp.status, message: `Modelo disponible en tu clave (${meta.shortLabel}) ✓` };
+      }
+
+      const errMsg = data?.error?.message || '';
+      if (resp.status === 429) {
+        if (isZeroQuotaErrorMessage(errMsg)) {
+          zeroQuotaModels.add(cleanModel);
+          return {
+            ok: false,
+            zeroQuota: true,
+            status: 429,
+            message: 'Sin cuota disponible (0/0) en tu clave actual. Elige un modelo Flash Lite o Flash.'
+          };
+        }
+        return {
+          ok: false,
+          zeroQuota: false,
+          status: 429,
+          message: 'Cuota agotada o límite por minuto alcanzado (429). Prueba con otro modelo o espera unos segundos.'
+        };
+      }
+      if (resp.status === 401 || resp.status === 403) {
+        return { ok: false, status: resp.status, message: `Tu clave de ${meta.label} no tiene acceso a este modelo.` };
+      }
+      if (resp.status === 404) {
+        return { ok: false, status: 404, message: `El modelo «${cleanModel}» no está disponible en tu cuenta.` };
+      }
+      return { ok: false, status: resp.status, message: errMsg || `Error HTTP ${resp.status} al comprobar el modelo.` };
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        return { ok: false, status: 0, message: 'Tiempo de espera agotado al comprobar el modelo.' };
+      }
+      return { ok: false, status: 0, message: err?.message || 'Error de red al comprobar el modelo.' };
+    }
   }
 
   // =========================================================================
@@ -1102,11 +1231,39 @@
     el.textContent = `Tu clave se guarda en este dispositivo (cifrada con AES-256 si activas bloqueo con PIN) y nunca entra en copias de seguridad. ${meta.privacyNote}`;
   }
 
-  function populateModelSelects(providerId, models, selectedPrimary, selectedFallback) {
+  function setVerifyStatus(message, tone = '') {
+    const el = $('ai-verify-status');
+    if (!el) return;
+    el.textContent = message || '';
+    el.classList.remove('is-ok', 'is-err', 'hidden');
+    if (!message) {
+      el.classList.add('hidden');
+      return;
+    }
+    if (tone === 'ok') el.classList.add('is-ok');
+    else if (tone === 'err') el.classList.add('is-err');
+  }
+
+  function updateProviderUiExtras(providerId) {
+    const isGemini = providerId === 'gemini';
+    $('ai-gemini-options-wrap')?.classList.toggle('hidden', !isGemini);
+    updatePrivacyNoticeForProvider(providerId);
+  }
+
+  function formatModelOptionHtml(m, selected) {
+    const zeroTag = zeroQuotaModels.has(m.id) ? ' [Sin cuota 0/0]' : '';
+    const extraTag = m.tag ? ` (${m.tag})` : '';
+    const baseLabel = m.displayName === m.id ? `${m.id}${extraTag}` : `${m.displayName} (${m.id})${extraTag}`;
+    return `<option value="${utils.escapeHtml(m.id)}"${m.id === selected ? ' selected' : ''}>${utils.escapeHtml(baseLabel + zeroTag)}</option>`;
+  }
+
+  function populateModelSelects(providerId, models, selectedPrimary, selectedFallback, options = {}) {
     const selPrimary = $('ai-select-model');
     const selFallback = $('ai-select-fallback');
+    const verifyBtn = $('btn-ai-verify-model');
     if (!selPrimary || !selFallback) return;
 
+    const hidePaidGemini = providerId === 'gemini' && options.hidePaidGemini !== false;
     const list = Array.isArray(models) ? models.slice() : [];
     const ensurePresent = (id) => {
       if (id && !list.some((m) => m.id === id)) {
@@ -1122,20 +1279,48 @@
       selFallback.innerHTML = emptyOpt;
       selPrimary.disabled = true;
       selFallback.disabled = true;
+      if (verifyBtn) verifyBtn.disabled = true;
       return;
     }
 
     selPrimary.disabled = false;
     selFallback.disabled = false;
-    const buildOptions = (selected) => list.map((m) => {
-      const tag = m.tag ? ` (${m.tag})` : '';
-      const label = m.displayName === m.id ? `${m.id}${tag}` : `${m.displayName} (${m.id})${tag}`;
-      return `<option value="${utils.escapeHtml(m.id)}"${m.id === selected ? ' selected' : ''}>${utils.escapeHtml(label)}</option>`;
-    }).join('');
+    if (verifyBtn) verifyBtn.disabled = false;
 
-    const defaults = pickDefaultModels(providerId, list);
-    selPrimary.innerHTML = buildOptions(selectedPrimary || defaults.primary);
-    selFallback.innerHTML = buildOptions(selectedFallback || defaults.fallback);
+    const buildSelectHtml = (selected) => {
+      if (providerId !== 'gemini') {
+        return list.map((m) => formatModelOptionHtml(m, selected)).join('');
+      }
+      const freeHigh = [];
+      const freeLimited = [];
+      const paid = [];
+      list.forEach((m) => {
+        const tier = classifyGeminiModelTier(m.id);
+        if (tier === 'free-high') freeHigh.push(m);
+        else if (tier === 'free-limited') freeLimited.push(m);
+        else paid.push(m);
+      });
+
+      const showPaid = !hidePaidGemini || paid.some((m) => m.id === selected) || (freeHigh.length === 0 && freeLimited.length === 0);
+      const groups = [];
+      if (freeHigh.length > 0) {
+        groups.push(`<optgroup label="★ Alta cuota gratis (Flash Lite)">${freeHigh.map((m) => formatModelOptionHtml(m, selected)).join('')}</optgroup>`);
+      }
+      if (freeLimited.length > 0) {
+        groups.push(`<optgroup label="⚡ Cuota limitada gratis (Flash / Hydrogen)">${freeLimited.map((m) => formatModelOptionHtml(m, selected)).join('')}</optgroup>`);
+      }
+      if (showPaid && paid.length > 0) {
+        groups.push(`<optgroup label="💎 Plan de pago (0/0 en capa gratuita)">${paid.map((m) => formatModelOptionHtml(m, selected)).join('')}</optgroup>`);
+      }
+      return groups.join('');
+    };
+
+    const visiblePool = (providerId === 'gemini' && hidePaidGemini)
+      ? list.filter((m) => classifyGeminiModelTier(m.id) !== 'paid')
+      : list;
+    const defaults = pickDefaultModels(providerId, visiblePool.length > 0 ? visiblePool : list);
+    selPrimary.innerHTML = buildSelectHtml(selectedPrimary || defaults.primary);
+    selFallback.innerHTML = buildSelectHtml(selectedFallback || defaults.fallback);
   }
 
   function openSetupModal() {
@@ -1152,6 +1337,9 @@
     const toggleVis = $('btn-ai-toggle-key');
     if (toggleVis) toggleVis.textContent = 'Mostrar';
 
+    const hidePaidEl = $('ai-toggle-hide-paid');
+    if (hidePaidEl) hidePaidEl.checked = settings.hidePaidGeminiModels;
+
     $('ai-toggle-autofallback').checked = settings.autoFallback;
     $('ai-toggle-allow-read').checked = settings.allowReadPortfolio;
     $('ai-toggle-allow-actions').checked = settings.allowActions;
@@ -1159,11 +1347,14 @@
     $('ai-test-status').textContent = settings.apiKey
       ? 'Pulsa «Probar y cargar modelos» para refrescar la lista de tu cuenta.'
       : 'Pega tu clave API y pulsa «Probar y cargar modelos».';
+    setVerifyStatus('');
     $('ai-disconnect-wrap')?.classList.toggle('hidden', !settings.apiKey);
 
-    updatePrivacyNoticeForProvider(settings.provider);
+    updateProviderUiExtras(settings.provider);
     const modelsForProv = cachedModelsProvider === settings.provider ? cachedModels : [];
-    populateModelSelects(settings.provider, modelsForProv, settings.model, settings.fallbackModel);
+    populateModelSelects(settings.provider, modelsForProv, settings.model, settings.fallbackModel, {
+      hidePaidGemini: settings.hidePaidGeminiModels
+    });
     host?.openModal('modal-ai-setup');
   }
 
@@ -1181,19 +1372,24 @@
 
     const detected = detectProviderFromKey(apiKey, provSelect?.value || 'gemini');
     if (provSelect) provSelect.value = detected;
-    updatePrivacyNoticeForProvider(detected);
+    updateProviderUiExtras(detected);
+    setVerifyStatus('');
 
+    const hidePaidGemini = Boolean($('ai-toggle-hide-paid')?.checked);
     const meta = getProviderMeta(detected);
     if (testBtn) testBtn.disabled = true;
     if (statusEl) statusEl.textContent = `Conectando con ${meta.label}...`;
     try {
       const models = await fetchAvailableModels(detected, apiKey);
       if (models.length === 0) {
-        populateModelSelects(detected, [], '', '');
+        populateModelSelects(detected, [], '', '', { hidePaidGemini });
         if (statusEl) statusEl.textContent = `Conexión correcta, pero no se detectaron modelos de texto en ${meta.label}.`;
         return [];
       }
-      const defaults = pickDefaultModels(detected, models);
+      const visibleModels = (detected === 'gemini' && hidePaidGemini)
+        ? models.filter((m) => classifyGeminiModelTier(m.id) !== 'paid')
+        : models;
+      const defaults = pickDefaultModels(detected, visibleModels.length > 0 ? visibleModels : models);
       const currentSettings = getAiSettings();
       const sameProv = currentSettings.provider === detected;
       const preferredPrimary = sameProv && models.some((m) => m.id === currentSettings.model)
@@ -1202,17 +1398,47 @@
       const preferredFallback = sameProv && models.some((m) => m.id === currentSettings.fallbackModel)
         ? currentSettings.fallbackModel
         : defaults.fallback;
-      populateModelSelects(detected, models, preferredPrimary, preferredFallback);
+      populateModelSelects(detected, models, preferredPrimary, preferredFallback, { hidePaidGemini });
       if (statusEl) {
-        statusEl.textContent = `Conexión correcta con ${meta.label} ✓ · ${models.length} modelos cargados.`;
+        const shownCount = (detected === 'gemini' && hidePaidGemini) ? visibleModels.length : models.length;
+        statusEl.textContent = `Conexión correcta con ${meta.label} ✓ · ${shownCount} modelos mostrados.`;
       }
       return models;
     } catch (err) {
-      populateModelSelects(detected, [], '', '');
+      populateModelSelects(detected, [], '', '', { hidePaidGemini });
       if (statusEl) statusEl.textContent = err?.message || 'Error al probar la conexión.';
       return null;
     } finally {
       if (testBtn) testBtn.disabled = false;
+    }
+  }
+
+  async function handleVerifyModel() {
+    const provSelect = $('ai-select-provider');
+    const keyInput = $('ai-input-key');
+    const modelSel = $('ai-select-model');
+    const verifyBtn = $('btn-ai-verify-model');
+    const apiKey = String(keyInput?.value || '').trim();
+    const modelId = String(modelSel?.value || '').trim();
+    const providerId = detectProviderFromKey(apiKey, provSelect?.value || 'gemini');
+
+    if (!apiKey || !modelId) {
+      setVerifyStatus('Prueba primero tu clave para elegir un modelo.', 'err');
+      return;
+    }
+    if (verifyBtn) verifyBtn.disabled = true;
+    setVerifyStatus(`Comprobando ${modelId}...`);
+    try {
+      const res = await verifySelectedModel(providerId, apiKey, modelId);
+      setVerifyStatus(res.message, res.ok ? 'ok' : 'err');
+      if (res.zeroQuota && cachedModelsProvider === providerId) {
+        const fallbackId = String($('ai-select-fallback')?.value || '').trim();
+        populateModelSelects(providerId, cachedModels, modelId, fallbackId, {
+          hidePaidGemini: Boolean($('ai-toggle-hide-paid')?.checked)
+        });
+      }
+    } finally {
+      if (verifyBtn) verifyBtn.disabled = false;
     }
   }
 
@@ -1235,6 +1461,7 @@
     }
 
     const autoFallback = Boolean($('ai-toggle-autofallback')?.checked);
+    const hidePaidGeminiModels = $('ai-toggle-hide-paid') ? Boolean($('ai-toggle-hide-paid').checked) : true;
     const allowReadPortfolio = Boolean($('ai-toggle-allow-read')?.checked);
     const allowActions = Boolean($('ai-toggle-allow-actions')?.checked);
     const anonymizeNames = Boolean($('ai-toggle-anonymize')?.checked);
@@ -1248,6 +1475,7 @@
       model: apiKey ? model : '',
       fallbackModel: apiKey ? fallbackModel : '',
       autoFallback,
+      hidePaidGeminiModels,
       allowReadPortfolio,
       allowActions,
       anonymizeNames
@@ -1316,7 +1544,9 @@
     if (input) {
       input.addEventListener('input', () => {
         input.style.height = 'auto';
-        input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
+        const nextHeight = Math.min(input.scrollHeight, 110);
+        input.style.height = `${nextHeight}px`;
+        input.style.overflowY = input.scrollHeight > 110 ? 'auto' : 'hidden';
       });
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -1405,21 +1635,41 @@
       const detected = detectProviderFromKey(e.target.value, prevProv);
       if (detected !== prevProv) {
         provSelect.value = detected;
-        updatePrivacyNoticeForProvider(detected);
-        populateModelSelects(detected, [], '', '');
+        updateProviderUiExtras(detected);
+        setVerifyStatus('');
+        populateModelSelects(detected, [], '', '', {
+          hidePaidGemini: Boolean($('ai-toggle-hide-paid')?.checked)
+        });
       }
     });
 
     $('ai-select-provider')?.addEventListener('change', (e) => {
       const nextProv = e.target.value;
-      updatePrivacyNoticeForProvider(nextProv);
+      updateProviderUiExtras(nextProv);
+      setVerifyStatus('');
       const cachedForProv = cachedModelsProvider === nextProv ? cachedModels : [];
-      populateModelSelects(nextProv, cachedForProv, '', '');
+      populateModelSelects(nextProv, cachedForProv, '', '', {
+        hidePaidGemini: Boolean($('ai-toggle-hide-paid')?.checked)
+      });
       const statusEl = $('ai-test-status');
       if (statusEl) {
         statusEl.textContent = `Pulsa «Probar y cargar modelos» para cargar los modelos de ${getProviderMeta(nextProv).label}.`;
       }
     });
+
+    $('ai-toggle-hide-paid')?.addEventListener('change', (e) => {
+      const prov = $('ai-select-provider')?.value || 'gemini';
+      if (prov !== 'gemini') return;
+      const curPrimary = $('ai-select-model')?.value || '';
+      const curFallback = $('ai-select-fallback')?.value || '';
+      const modelsForProv = cachedModelsProvider === 'gemini' ? cachedModels : [];
+      populateModelSelects('gemini', modelsForProv, curPrimary, curFallback, {
+        hidePaidGemini: Boolean(e.target.checked)
+      });
+    });
+
+    $('ai-select-model')?.addEventListener('change', () => setVerifyStatus(''));
+    $('btn-ai-verify-model')?.addEventListener('click', handleVerifyModel);
 
     $('btn-ai-toggle-key')?.addEventListener('click', () => {
       const keyInput = $('ai-input-key');
@@ -1442,6 +1692,8 @@
     PROVIDERS,
     getProviderMeta,
     detectProviderFromKey,
+    classifyGeminiModelTier,
+    verifySelectedModel,
     init,
     bindEvents,
     onViewActivated,

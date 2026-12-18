@@ -1384,3 +1384,44 @@ test('ai-chat.js y ai-tools.js v51: multi-proveedor (Gemini, Claude, OpenAI, Ope
   assert.equal(dsRes.privacyUsedData, false);
   assert.equal(dsRes.text.includes('25,99%'), true);
 });
+
+test('ai-chat.js y storage.js v52: clasificación de modelos Gemini (gratis vs pago), filtro hidePaidGeminiModels y verificador real 0/0', async () => {
+  let mockHandler = async () => ({ ok: true, status: 200, json: async () => ({}) });
+  const { MP } = loadAppModules({
+    fetchImpl: async (url, opts) => mockHandler(url, opts)
+  });
+
+  // 1. Valor por defecto y normalización de hidePaidGeminiModels
+  assert.equal(MP.storage.createDefaultAiSettings().hidePaidGeminiModels, true);
+  assert.equal(MP.storage.normalizeAiSettings({ hidePaidGeminiModels: false }).hidePaidGeminiModels, false);
+  assert.equal(MP.storage.normalizeAiSettings({}).hidePaidGeminiModels, true);
+
+  // 2. Clasificación por tier de modelos Gemini
+  assert.equal(MP.aiChat.classifyGeminiModelTier('gemini-3.5-flash-lite'), 'free-high');
+  assert.equal(MP.aiChat.classifyGeminiModelTier('gemini-3.1-flash-lite'), 'free-high');
+  assert.equal(MP.aiChat.classifyGeminiModelTier('gemini-4-hydrogen'), 'free-limited');
+  assert.equal(MP.aiChat.classifyGeminiModelTier('gemini-3.8-flash'), 'free-limited');
+  assert.equal(MP.aiChat.classifyGeminiModelTier('gemini-4-neon'), 'paid');
+  assert.equal(MP.aiChat.classifyGeminiModelTier('gemini-4-carbon'), 'paid');
+  assert.equal(MP.aiChat.classifyGeminiModelTier('gemini-3.1-pro'), 'paid');
+
+  // 3. Verificador real: modelo con cuota (200 OK) vs modelo 0/0 (429 limit: 0)
+  mockHandler = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] })
+  });
+  const okCheck = await MP.aiChat.verifySelectedModel('gemini', 'AIzaTestKey', 'gemini-3.5-flash-lite');
+  assert.equal(okCheck.ok, true);
+  assert.equal(okCheck.available, true);
+
+  mockHandler = async () => ({
+    ok: false,
+    status: 429,
+    json: async () => ({ error: { message: 'Quota exceeded for metric: generate_content_free_tier_requests, limit: 0' } })
+  });
+  const zeroCheck = await MP.aiChat.verifySelectedModel('gemini', 'AIzaTestKey', 'gemini-4-neon');
+  assert.equal(zeroCheck.ok, false);
+  assert.equal(zeroCheck.zeroQuota, true);
+  assert.equal(zeroCheck.message.includes('0/0'), true);
+});

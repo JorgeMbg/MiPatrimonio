@@ -3116,10 +3116,32 @@ html.is-privacy-curtain .privacy-curtain {
 }
 
 /* ==================== VISTA ASISTENTE IA (V3) ==================== */
-.ai-view-panel.is-active {
+html.is-ia-view,
+html.is-ia-view body {
+  height: 100%;
+  overflow: hidden;
+}
+
+html.is-ia-view .app-shell {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+}
+
+html.is-ia-view .app-main {
   display: flex;
   flex-direction: column;
-  min-height: calc(100dvh - 160px);
+  min-height: 0;
+  overflow: hidden;
+  padding: 10px 14px 8px;
+}
+
+.ai-view-panel.is-active {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .ai-setup-empty {
@@ -3170,22 +3192,23 @@ html.is-privacy-curtain .privacy-curtain {
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  gap: 10px;
+  gap: 8px;
 }
 
 .ai-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .ai-topbar-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+  flex: 1;
 }
 
 .ai-pill-btn {
@@ -3226,10 +3249,15 @@ html.is-privacy-curtain .privacy-curtain {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  max-width: 190px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ai-model-chip span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ai-model-dot {
@@ -3241,22 +3269,24 @@ html.is-privacy-curtain .privacy-curtain {
 }
 
 .ai-demo-note {
+  flex-shrink: 0;
   font-size: 12px;
   color: var(--color-otros);
   background: var(--color-otros-soft);
   border: 1px solid rgba(245, 158, 11, 0.25);
   border-radius: var(--radius-sm);
-  padding: 8px 11px;
+  padding: 7px 10px;
 }
 
 .ai-messages {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   overflow-y: auto;
-  padding: 6px 2px 12px;
-  min-height: 220px;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 2px 6px;
 }
 
 .ai-welcome-box {
@@ -3265,8 +3295,8 @@ html.is-privacy-curtain .privacy-curtain {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 10px;
-  padding: 20px 12px;
+  gap: 9px;
+  padding: 8px 10px;
 }
 
 .ai-perm-strip {
@@ -3484,34 +3514,35 @@ html.is-privacy-curtain .privacy-curtain {
 }
 
 .ai-suggestions {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
 .ai-suggestion-chip {
-  padding: 7px 11px;
+  padding: 6px 11px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   text-align: left;
 }
 
 .ai-composer {
-  position: sticky;
-  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  flex-shrink: 0;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 8px;
-  padding: 8px 8px 8px 12px;
+  min-height: 50px;
+  padding: 6px 6px 6px 14px;
   border-radius: 18px;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
 }
 
 .ai-input {
@@ -3521,10 +3552,13 @@ html.is-privacy-curtain .privacy-curtain {
   color: var(--text-primary);
   font: inherit;
   font-size: 14.5px;
-  line-height: 1.4;
+  line-height: 22px;
+  height: 22px;
+  max-height: 110px;
   resize: none;
-  max-height: 120px;
-  padding: 6px 0;
+  overflow-y: hidden;
+  padding: 0;
+  margin: 0;
   outline: none;
 }
 
@@ -3585,6 +3619,52 @@ html.is-privacy-curtain .privacy-curtain {
 .form-select:disabled {
   opacity: 0.58;
   cursor: not-allowed;
+}
+
+.ai-model-verify-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.ai-verify-btn {
+  width: auto;
+  padding: 7px 12px;
+  font-size: 12.5px;
+}
+
+.ai-verify-status {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ai-verify-status.is-ok {
+  color: var(--positive);
+}
+
+.ai-verify-status.is-err {
+  color: var(--negative);
+}
+
+.ai-gemini-options-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.ai-limits-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent-primary);
+  text-decoration: none;
 }
 
 .ai-key-input-row {

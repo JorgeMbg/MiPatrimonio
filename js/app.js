@@ -114,12 +114,16 @@
 
   function applyActiveViewDom(viewName) {
     activeView = viewName;
+    document.documentElement.classList.toggle('is-ia-view', viewName === 'ia');
     document.querySelectorAll('.view-panel').forEach((p) => {
       p.classList.toggle('is-active', p.dataset.view === viewName);
     });
     document.querySelectorAll('[data-nav]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.nav === viewName);
     });
+    if (viewName === 'ia') {
+      window.scrollTo(0, 0);
+    }
   }
 
   function enterDemoMode({ silent = false } = {}) {
