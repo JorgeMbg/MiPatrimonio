@@ -1970,6 +1970,7 @@ button:focus:not(:focus-visible),
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
   gap: 6px;
   padding: 6px;
   border-radius: var(--radius-pill);
@@ -1986,11 +1987,13 @@ button:focus:not(:focus-visible),
   color: var(--text-secondary);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
   padding: 9px 16px;
   border-radius: var(--radius-pill);
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 0.18s ease, color 0.18s ease;
 }
@@ -1998,11 +2001,41 @@ button:focus:not(:focus-visible),
 .nav-pill-btn svg {
   width: 18px;
   height: 18px;
+  flex-shrink: 0;
 }
 
 .nav-pill-btn.is-active {
   background: var(--accent-primary);
   color: #ffffff;
+}
+
+@media (max-width: 480px) {
+  .floating-nav-wrap {
+    padding: 0 10px;
+  }
+
+  .floating-nav.has-4-tabs {
+    width: 100%;
+    max-width: 390px;
+    justify-content: space-between;
+    gap: 2px;
+    padding: 5px;
+  }
+
+  .floating-nav.has-4-tabs .nav-pill-btn {
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    gap: 3px;
+    padding: 7px 6px;
+    font-size: 11px;
+    line-height: 1.1;
+  }
+
+  .floating-nav.has-4-tabs .nav-pill-btn svg {
+    width: 19px;
+    height: 19px;
+  }
 }
 
 /* ==========================================================================
@@ -3541,6 +3574,17 @@ html.is-privacy-curtain .privacy-curtain {
 .ai-guide-box a {
   color: var(--accent-primary);
   font-weight: 600;
+}
+
+.ai-guide-extra {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.form-select:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
 }
 
 .ai-key-input-row {

@@ -75,9 +75,12 @@
     return out;
   }
 
+  const VALID_AI_PROVIDERS = new Set(['gemini', 'anthropic', 'openai', 'openrouter', 'deepseek', 'xai']);
+
   function createDefaultAiSettings() {
     return {
       enabled: false,
+      provider: 'gemini',
       apiKey: '',
       model: '',
       fallbackModel: '',
@@ -92,9 +95,11 @@
     const out = createDefaultAiSettings();
     if (!isPlainObject(raw)) return out;
     out.enabled = Boolean(raw.enabled);
-    out.apiKey = typeof raw.apiKey === 'string' ? raw.apiKey.trim().slice(0, 120) : '';
-    out.model = typeof raw.model === 'string' ? raw.model.trim().slice(0, 80) : '';
-    out.fallbackModel = typeof raw.fallbackModel === 'string' ? raw.fallbackModel.trim().slice(0, 80) : '';
+    const prov = typeof raw.provider === 'string' ? raw.provider.trim().toLowerCase() : 'gemini';
+    out.provider = VALID_AI_PROVIDERS.has(prov) ? prov : 'gemini';
+    out.apiKey = typeof raw.apiKey === 'string' ? raw.apiKey.trim().slice(0, 200) : '';
+    out.model = typeof raw.model === 'string' ? raw.model.trim().slice(0, 120) : '';
+    out.fallbackModel = typeof raw.fallbackModel === 'string' ? raw.fallbackModel.trim().slice(0, 120) : '';
     out.autoFallback = raw.autoFallback !== false;
     out.allowReadPortfolio = raw.allowReadPortfolio !== false;
     out.allowActions = raw.allowActions !== false;

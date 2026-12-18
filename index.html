@@ -7,17 +7,17 @@
   <meta name="description" content="Controla tu patrimonio neto, inversiones, pasivos y objetivos 100% offline">
   <meta name="theme-color" content="#0b0d12">
 
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com https://assets.coincap.io; connect-src 'self' https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com https://assets.coincap.io; connect-src 'self' https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://openrouter.ai https://api.deepseek.com https://api.x.ai; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- PWA & iOS -->
-  <link rel="manifest" href="./manifest.json?v=50">
+  <link rel="manifest" href="./manifest.json?v=51">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="./icono.png?v=50">
-  <link rel="icon" type="image/png" href="./icono.png?v=50">
+  <link rel="apple-touch-icon" href="./icono.png?v=51">
+  <link rel="icon" type="image/png" href="./icono.png?v=51">
 
-  <link rel="stylesheet" href="./css/styles.css?v=50">
-  <script src="./js/boot.js?v=50"></script>
+  <link rel="stylesheet" href="./css/styles.css?v=51">
+  <script src="./js/boot.js?v=51"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -339,8 +339,8 @@
               <path d="M12 2c.7 5.2 4.8 9.3 10 10-5.2.7-9.3 4.8-10 10-.7-5.2-4.8-9.3-10-10 5.2-.7 9.3-4.8 10-10z"></path>
             </svg>
           </div>
-          <h3>Conecta tu clave gratis de Gemini</h3>
-          <p>El Asistente IA funciona directamente desde tu móvil con Google AI Studio (hasta 500 consultas/día gratis). Por defecto no comparte tus datos y siempre pide confirmación antes de guardar cambios.</p>
+          <h3>Conecta tu clave de IA</h3>
+          <p>Compatible con Google Gemini (gratis), Claude, ChatGPT, DeepSeek, Grok y OpenRouter. Por defecto no comparte tus datos y siempre pide confirmación antes de guardar cambios.</p>
           <button type="button" class="btn-primary-pill" id="btn-ai-open-setup-empty">Configurar Asistente IA</button>
         </div>
 
@@ -356,7 +356,7 @@
               </button>
               <button type="button" class="ai-model-chip" id="btn-ai-open-setup-top" title="Configurar modelo y privacidad">
                 <span class="ai-model-dot" aria-hidden="true"></span>
-                <span id="ai-active-model-pill">gemini-3.5-flash-lite</span>
+                <span id="ai-active-model-pill">Sin modelo</span>
               </button>
             </div>
             <button type="button" class="ai-pill-btn is-accent" id="btn-ai-new-chat" title="Empezar nueva conversación">+ Nueva</button>
@@ -443,7 +443,7 @@
             <div class="settings-row">
               <div class="settings-label-wrap">
                 <span class="settings-label">Activar pestaña IA</span>
-                <span class="settings-desc" id="ai-enabled-desc">Oculto por defecto · Actívalo para usar Gemini</span>
+                <span class="settings-desc" id="ai-enabled-desc">Oculto por defecto · Actívalo para usar tu IA (Gemini, Claude, ChatGPT...)</span>
               </div>
               <label class="switch">
                 <input type="checkbox" id="toggle-ai-enabled">
@@ -453,8 +453,8 @@
 
             <button type="button" class="settings-row is-clickable" id="btn-configure-ai">
               <div class="settings-label-wrap">
-                <span class="settings-label">Configurar Gemini y privacidad</span>
-                <span class="settings-desc" id="ai-config-desc">Sin clave API · Configura Google AI Studio gratis</span>
+                <span class="settings-label">Configurar IA y privacidad</span>
+                <span class="settings-desc" id="ai-config-desc">Sin clave API · Gemini (gratis), Claude, ChatGPT, DeepSeek...</span>
               </div>
               <span class="chevron">›</span>
             </button>
@@ -573,7 +573,7 @@
 
     <!-- BARRA DE NAVEGACIÓN FLOTANTE (Estilo B) -->
     <div class="floating-nav-wrap">
-      <nav class="floating-nav" aria-label="Navegación principal">
+      <nav class="floating-nav" id="floating-nav" aria-label="Navegación principal">
         <button type="button" class="nav-pill-btn is-active" data-nav="resumen">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path>
@@ -1008,7 +1008,7 @@
     <div class="modal-sheet">
       <div class="modal-header">
         <button type="button" class="modal-action-btn is-muted" data-close-modal="modal-ai-setup">Cancelar</button>
-        <span class="modal-title" id="ai-setup-modal-title">Asistente IA (Gemini)</span>
+        <span class="modal-title" id="ai-setup-modal-title">Asistente IA</span>
         <button type="button" class="modal-action-btn" id="btn-save-ai-setup">Guardar</button>
       </div>
       <form class="modal-body" id="form-ai-setup" autocomplete="off" novalidate>
@@ -1019,34 +1019,51 @@
             <li>Pulsa <em>Create API key</em> y cópiala.</li>
             <li>Pégala aquí abajo y pulsa <em>Probar y cargar modelos</em>.</li>
           </ol>
+          <p class="ai-guide-extra">¿Prefieres otra IA? Pega tu clave de Claude, ChatGPT, DeepSeek, Grok u OpenRouter y se detecta automáticamente.</p>
         </div>
 
         <div class="form-field">
-          <label class="form-label" for="ai-input-key">CLAVE API DE GOOGLE AI STUDIO</label>
+          <label class="form-label" for="ai-select-provider">PROVEEDOR IA</label>
+          <select class="form-select" id="ai-select-provider">
+            <option value="gemini">Google Gemini (Gratis en AI Studio)</option>
+            <option value="anthropic">Anthropic Claude</option>
+            <option value="openai">OpenAI (ChatGPT)</option>
+            <option value="openrouter">OpenRouter (Multi-modelo)</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="xai">xAI (Grok)</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="ai-input-key">CLAVE API</label>
           <div class="ai-key-input-row">
-            <input type="password" class="form-input" id="ai-input-key" maxlength="120" autocomplete="off" spellcheck="false" placeholder="AIza...">
+            <input type="password" class="form-input" id="ai-input-key" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Pega aquí tu clave API (AIza..., sk-ant-..., sk-...)">
             <button type="button" class="btn-full-secondary ai-key-toggle-btn" id="btn-ai-toggle-key">Mostrar</button>
           </div>
           <div class="ai-test-row">
             <button type="button" class="btn-primary-pill" id="btn-ai-test-key">Probar y cargar modelos</button>
           </div>
-          <p class="form-helper" id="ai-test-status">Consigue tu clave gratuita en Google AI Studio y pégala arriba.</p>
+          <p class="form-helper" id="ai-test-status">Pega tu clave API y pulsa «Probar y cargar modelos».</p>
         </div>
 
         <div class="form-field">
           <label class="form-label" for="ai-select-model">MODELO PRINCIPAL</label>
-          <select class="form-select" id="ai-select-model"></select>
+          <select class="form-select" id="ai-select-model" disabled>
+            <option value="">— Prueba tu clave para cargar modelos —</option>
+          </select>
         </div>
 
         <div class="form-field">
           <label class="form-label" for="ai-select-fallback">MODELO DE RESPALDO (SI SE AGOTA LA CUOTA)</label>
-          <select class="form-select" id="ai-select-fallback"></select>
+          <select class="form-select" id="ai-select-fallback" disabled>
+            <option value="">— Prueba tu clave para cargar modelos —</option>
+          </select>
         </div>
 
         <div class="portfolio-toggle-row">
           <div class="portfolio-toggle-text">
-            <span class="portfolio-toggle-title">Respaldo automático a Flash Lite</span>
-            <span class="portfolio-toggle-desc">Si agotas el límite diario de tu modelo principal, reintenta con Flash Lite</span>
+            <span class="portfolio-toggle-title">Respaldo automático si se agota la cuota</span>
+            <span class="portfolio-toggle-desc">Si alcanzas el límite del modelo principal, reintenta con el modelo de respaldo</span>
           </div>
           <label class="switch">
             <input type="checkbox" id="ai-toggle-autofallback" checked>
@@ -1088,7 +1105,7 @@
         </div>
 
         <div class="ai-privacy-notice">
-          <strong>Privacidad transparente:</strong> tu clave se guarda en este dispositivo (cifrada con AES-256 si activas bloqueo con PIN) y nunca entra en copias de seguridad. Al usar el nivel <strong>gratuito</strong> de Google AI Studio, Google puede usar los mensajes enviados para mejorar sus modelos.
+          <strong>Privacidad transparente:</strong> <span id="ai-privacy-notice-text">Tu clave se guarda en este dispositivo (cifrada con AES-256 si activas bloqueo con PIN) y nunca entra en copias de seguridad.</span>
         </div>
 
         <div class="hidden" id="ai-disconnect-wrap">
@@ -1134,7 +1151,7 @@
     <!-- Sub-vista 1: Face ID Protagonista -->
     <div class="lock-subview hidden" id="lock-view-faceid">
       <div class="lock-brand-avatar">
-        <img src="./icono.png?v=50" alt="MiPatrimonio" decoding="async">
+        <img src="./icono.png?v=51" alt="MiPatrimonio" decoding="async">
       </div>
       <h2 class="lock-heading">MiPatrimonio</h2>
       <p class="lock-caption" id="lock-faceid-status">Protegido con Face ID</p>
@@ -1229,7 +1246,7 @@
   <!-- CORTINA DE PRIVACIDAD EN SEGUNDO PLANO -->
   <div class="privacy-curtain" id="privacy-curtain" aria-hidden="true">
     <div class="lock-brand-avatar">
-      <img src="./icono.png?v=50" alt="" decoding="async">
+      <img src="./icono.png?v=51" alt="" decoding="async">
     </div>
     <span class="privacy-curtain-title">MiPatrimonio</span>
   </div>
@@ -1238,19 +1255,19 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=50"></script>
-  <script defer src="./js/logos.js?v=50"></script>
-  <script defer src="./js/storage.js?v=50"></script>
-  <script defer src="./js/auth.js?v=50"></script>
-  <script defer src="./js/charts.js?v=50"></script>
-  <script defer src="./js/lists.js?v=50"></script>
-  <script defer src="./js/comparator.js?v=50"></script>
-  <script defer src="./js/item-modal.js?v=50"></script>
-  <script defer src="./js/lock-ui.js?v=50"></script>
-  <script defer src="./js/demo.js?v=50"></script>
-  <script defer src="./js/ai-store.js?v=50"></script>
-  <script defer src="./js/ai-tools.js?v=50"></script>
-  <script defer src="./js/ai-chat.js?v=50"></script>
-  <script defer src="./js/app.js?v=50"></script>
+  <script defer src="./js/utils.js?v=51"></script>
+  <script defer src="./js/logos.js?v=51"></script>
+  <script defer src="./js/storage.js?v=51"></script>
+  <script defer src="./js/auth.js?v=51"></script>
+  <script defer src="./js/charts.js?v=51"></script>
+  <script defer src="./js/lists.js?v=51"></script>
+  <script defer src="./js/comparator.js?v=51"></script>
+  <script defer src="./js/item-modal.js?v=51"></script>
+  <script defer src="./js/lock-ui.js?v=51"></script>
+  <script defer src="./js/demo.js?v=51"></script>
+  <script defer src="./js/ai-store.js?v=51"></script>
+  <script defer src="./js/ai-tools.js?v=51"></script>
+  <script defer src="./js/ai-chat.js?v=51"></script>
+  <script defer src="./js/app.js?v=51"></script>
 </body>
 </html>

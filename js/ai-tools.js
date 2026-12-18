@@ -1062,6 +1062,53 @@
     };
   }
 
+  // Conversor de esquemas Gemini (UPPERCASE) -> JSON Schema estándar (Anthropic / OpenAI)
+  function toStandardJsonSchema(schema) {
+    if (!schema || typeof schema !== 'object') return { type: 'object', properties: {} };
+    const out = {};
+    if (typeof schema.type === 'string') {
+      out.type = schema.type.toLowerCase();
+    }
+    if (typeof schema.description === 'string') {
+      out.description = schema.description;
+    }
+    if (Array.isArray(schema.enum)) {
+      out.enum = schema.enum.slice();
+    }
+    if (schema.properties && typeof schema.properties === 'object') {
+      out.properties = {};
+      Object.keys(schema.properties).forEach((k) => {
+        out.properties[k] = toStandardJsonSchema(schema.properties[k]);
+      });
+    }
+    if (Array.isArray(schema.required)) {
+      out.required = schema.required.slice();
+    }
+    if (schema.items && typeof schema.items === 'object') {
+      out.items = toStandardJsonSchema(schema.items);
+    }
+    return out;
+  }
+
+  function getAnthropicTools(opts = {}) {
+    return getToolDeclarations(opts).map((decl) => ({
+      name: decl.name,
+      description: decl.description,
+      input_schema: toStandardJsonSchema(decl.parameters)
+    }));
+  }
+
+  function getOpenAiTools(opts = {}) {
+    return getToolDeclarations(opts).map((decl) => ({
+      type: 'function',
+      function: {
+        name: decl.name,
+        description: decl.description,
+        parameters: toStandardJsonSchema(decl.parameters)
+      }
+    }));
+  }
+
   MP.aiTools = {
     VALID_CATEGORIES,
     evaluateMathExpression,
@@ -1069,6 +1116,9 @@
     searchPortfolioItems,
     readHistorySnapshots,
     getToolDeclarations,
+    toStandardJsonSchema,
+    getAnthropicTools,
+    getOpenAiTools,
     buildSystemInstruction,
     executeToolCall,
     applyProposedAction

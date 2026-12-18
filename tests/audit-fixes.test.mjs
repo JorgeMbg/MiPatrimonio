@@ -1216,3 +1216,171 @@ test('ai-tools.js, ai-store.js y ai-chat.js v50 (3.0): calculadora segura, priva
   assert.equal(safeHtml.includes('<img'), false);
   assert.equal(safeHtml.includes('<strong>ok</strong>'), true);
 });
+
+test('ai-chat.js y ai-tools.js v51: multi-proveedor (Gemini, Claude, OpenAI, OpenRouter, DeepSeek, xAI), auto-detección y modelos solo reales', async () => {
+  let mockHandler = async () => ({ ok: true, status: 200, json: async () => ({}) });
+  const { MP } = loadAppModules({
+    fetchImpl: async (url, opts) => mockHandler(url, opts)
+  });
+
+  // 1. Auto-detección de proveedor por prefijo de clave (y respeto a DeepSeek manual)
+  assert.equal(MP.aiChat.detectProviderFromKey('AIzaSyTest123', 'openai'), 'gemini');
+  assert.equal(MP.aiChat.detectProviderFromKey('sk-ant-api03-xyz', 'gemini'), 'anthropic');
+  assert.equal(MP.aiChat.detectProviderFromKey('sk-or-v1-xyz', 'gemini'), 'openrouter');
+  assert.equal(MP.aiChat.detectProviderFromKey('xai-abc123', 'gemini'), 'xai');
+  assert.equal(MP.aiChat.detectProviderFromKey('sk-proj-abc123', 'gemini'), 'openai');
+  assert.equal(MP.aiChat.detectProviderFromKey('sk-deepseek-123', 'deepseek'), 'deepseek');
+
+  // Solo 6 proveedores válidos (sin Groq) y normalización segura en storage.js
+  assert.equal(MP.storage.normalizeAiSettings({ provider: 'anthropic' }).provider, 'anthropic');
+  assert.equal(MP.storage.normalizeAiSettings({ provider: 'groq' }).provider, 'gemini');
+
+  // 2. Conversión de esquemas de herramientas a formato Anthropic y OpenAI
+  const anthTools = MP.aiTools.getAnthropicTools({ allowReadPortfolio: true, allowActions: true });
+  assert.equal(anthTools.some((t) => t.name === 'calcular_expresion' && t.input_schema.type === 'object'), true);
+  const oaiTools = MP.aiTools.getOpenAiTools({ allowReadPortfolio: false, allowActions: true });
+  assert.equal(oaiTools.some((t) => t.type === 'function' && t.function.name === 'proponer_crear_activo'), true);
+  assert.equal(oaiTools.some((t) => t.function.name === 'consultar_resumen_totales'), false);
+
+  // 3. Descubrimiento en vivo de modelos Anthropic y OpenAI (filtrando no-texto)
+  mockHandler = async (url, opts) => {
+    assert.equal(url.includes('api.anthropic.com/v1/models'), true);
+    assert.equal(opts.headers['x-api-key'], 'sk-ant-test');
+    assert.equal(opts.headers['anthropic-dangerous-direct-browser-access'], 'true');
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: [
+          { id: 'claude-haiku-4-5', display_name: 'Claude Haiku 4.5' },
+          { id: 'claude-sonnet-4-5', display_name: 'Claude Sonnet 4.5' }
+        ]
+      })
+    };
+  };
+  const anthModels = await MP.aiChat.fetchAvailableModels('anthropic', 'sk-ant-test');
+  assert.equal(anthModels.length, 2);
+  assert.equal(anthModels[0].id, 'claude-sonnet-4-5');
+
+  mockHandler = async (url, opts) => {
+    assert.equal(url.includes('api.openai.com/v1/models'), true);
+    assert.equal(opts.headers.Authorization, 'Bearer sk-proj-test');
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: [
+          { id: 'whisper-1' },
+          { id: 'dall-e-3' },
+          { id: 'text-embedding-3-large' },
+          { id: 'gpt-4o-mini' },
+          { id: 'gpt-4.1' }
+        ]
+      })
+    };
+  };
+  const oaiModels = await MP.aiChat.fetchAvailableModels('openai', 'sk-proj-test');
+  assert.deepEqual(JSON.parse(JSON.stringify(oaiModels.map((m) => m.id))), ['gpt-4o-mini', 'gpt-4.1']);
+
+  // 4. Flujo completo Anthropic Claude (tool_use -> tool_result sin leer patrimonio)
+  const demoState = MP.demo.createDemoState({ theme: 'dark', autoLogos: true });
+  let anthStep = 0;
+  mockHandler = async (url, opts) => {
+    assert.equal(url, 'https://api.anthropic.com/v1/messages');
+    assert.equal(opts.headers['anthropic-dangerous-direct-browser-access'], 'true');
+    anthStep += 1;
+    if (anthStep === 1) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          content: [{ type: 'tool_use', id: 'tu_1', name: 'proponer_crear_activo', input: { name: 'Sabadell', category: 'cuentas', value: 1200 } }]
+        })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        content: [{ type: 'text', text: 'Tarjeta lista para añadir **Sabadell** con 1.200,00 €.' }]
+      })
+    };
+  };
+  const anthRes = await MP.aiChat.runAiTurn({
+    userText: 'Añádeme cuenta Sabadell con 1200 €',
+    historyMessages: [],
+    state: demoState,
+    settings: {
+      provider: 'anthropic',
+      apiKey: 'sk-ant-test',
+      model: 'claude-sonnet-4-5',
+      fallbackModel: 'claude-haiku-4-5',
+      autoFallback: true,
+      allowReadPortfolio: true,
+      allowActions: true,
+      anonymizeNames: false
+    }
+  });
+  assert.equal(anthRes.privacyUsedData, false);
+  assert.equal(anthRes.actions.length, 1);
+  assert.equal(anthRes.actions[0].payload.item.name, 'Sabadell');
+
+  // 5. Flujo completo OpenAI-compatible (OpenRouter / DeepSeek / OpenAI) con calculadora + fallback 429
+  let oaiStep = 0;
+  mockHandler = async (url, opts) => {
+    assert.equal(url, 'https://api.deepseek.com/chat/completions');
+    assert.equal(opts.headers.Authorization, 'Bearer sk-ds-test');
+    const body = JSON.parse(opts.body);
+    oaiStep += 1;
+    if (oaiStep === 1) {
+      return { ok: false, status: 429, json: async () => ({ error: { message: 'Rate limit' } }) };
+    }
+    if (oaiStep === 2) {
+      assert.equal(body.model, 'deepseek-chat');
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{
+                id: 'call_1',
+                type: 'function',
+                function: { name: 'calcular_expresion', arguments: JSON.stringify({ expresion: '(2^(1/3)-1)*100' }) }
+              }]
+            }
+          }]
+        })
+      };
+    }
+    const toolMsg = body.messages.find((m) => m.role === 'tool');
+    assert.equal(JSON.parse(toolMsg.content).rounded2, 25.99);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { role: 'assistant', content: 'Necesitas una rentabilidad anual del **25,99%**.' } }]
+      })
+    };
+  };
+  const dsRes = await MP.aiChat.runAiTurn({
+    userText: '¿Rentabilidad para duplicar en 3 años?',
+    historyMessages: [],
+    state: demoState,
+    settings: {
+      provider: 'deepseek',
+      apiKey: 'sk-ds-test',
+      model: 'deepseek-reasoner',
+      fallbackModel: 'deepseek-chat',
+      autoFallback: true,
+      allowReadPortfolio: true,
+      allowActions: true,
+      anonymizeNames: false
+    }
+  });
+  assert.equal(dsRes.modelUsed, 'deepseek-chat');
+  assert.equal(dsRes.privacyUsedData, false);
+  assert.equal(dsRes.text.includes('25,99%'), true);
+});

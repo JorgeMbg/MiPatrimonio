@@ -492,9 +492,13 @@
 
   function syncAiNavVisibility() {
     const navBtn = $('nav-btn-ia');
+    const navBar = $('floating-nav');
     const enabled = Boolean(state?.settings?.ai?.enabled);
     if (navBtn) {
       navBtn.classList.toggle('hidden', !enabled);
+    }
+    if (navBar) {
+      navBar.classList.toggle('has-4-tabs', enabled);
     }
     if (!enabled && activeView === 'ia') {
       applyActiveViewDom('resumen');
@@ -1003,15 +1007,18 @@
     if (aiEnabledDesc) {
       aiEnabledDesc.textContent = aiCfg.enabled
         ? 'Pestaña IA visible en la barra inferior'
-        : 'Oculto por defecto · Actívalo para usar Gemini';
+        : 'Oculto por defecto · Actívalo para usar tu IA (Gemini, Claude, ChatGPT...)';
     }
     const aiConfigDesc = $('ai-config-desc');
     if (aiConfigDesc) {
-      if (aiCfg.apiKey) {
+      if (aiCfg.apiKey && aiCfg.model) {
+        const provMeta = aiChat?.getProviderMeta ? aiChat.getProviderMeta(aiCfg.provider) : { shortLabel: 'IA' };
         const modeLabel = aiCfg.allowReadPortfolio ? 'lectura bajo demanda' : 'sin lectura de cartera';
-        aiConfigDesc.textContent = `Conectado · ${aiCfg.model || 'gemini-3.5-flash-lite'} (${modeLabel})`;
+        aiConfigDesc.textContent = `Conectado · ${provMeta.shortLabel} (${aiCfg.model}) · ${modeLabel}`;
+      } else if (aiCfg.apiKey) {
+        aiConfigDesc.textContent = 'Clave guardada · Falta probar y cargar modelos';
       } else {
-        aiConfigDesc.textContent = 'Sin clave API · Configura Google AI Studio gratis';
+        aiConfigDesc.textContent = 'Sin clave API · Gemini (gratis), Claude, ChatGPT, DeepSeek...';
       }
     }
 
