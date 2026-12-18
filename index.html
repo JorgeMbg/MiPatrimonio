@@ -3,21 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>MiPatrimonio V2 — Patrimonio Neto</title>
+  <title>MiPatrimonio V3 — Patrimonio Neto</title>
   <meta name="description" content="Controla tu patrimonio neto, inversiones, pasivos y objetivos 100% offline">
   <meta name="theme-color" content="#0b0d12">
 
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com https://assets.coincap.io; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com https://assets.coincap.io; connect-src 'self' https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- PWA & iOS -->
-  <link rel="manifest" href="./manifest.json?v=49">
+  <link rel="manifest" href="./manifest.json?v=50">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="./icono.png?v=49">
-  <link rel="icon" type="image/png" href="./icono.png?v=49">
+  <link rel="apple-touch-icon" href="./icono.png?v=50">
+  <link rel="icon" type="image/png" href="./icono.png?v=50">
 
-  <link rel="stylesheet" href="./css/styles.css?v=49">
-  <script src="./js/boot.js?v=49"></script>
+  <link rel="stylesheet" href="./css/styles.css?v=50">
+  <script src="./js/boot.js?v=50"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -331,7 +331,61 @@
         <div class="snapshot-grid" id="snapshot-list"></div>
       </section>
 
-      <!-- ==================== VISTA 3: AJUSTES ==================== -->
+      <!-- ==================== VISTA 3: ASISTENTE IA ==================== -->
+      <section class="view-panel ai-view-panel" data-view="ia">
+        <div class="ai-setup-empty card hidden" id="ai-setup-empty">
+          <div class="ai-welcome-star" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2c.7 5.2 4.8 9.3 10 10-5.2.7-9.3 4.8-10 10-.7-5.2-4.8-9.3-10-10 5.2-.7 9.3-4.8 10-10z"></path>
+            </svg>
+          </div>
+          <h3>Conecta tu clave gratis de Gemini</h3>
+          <p>El Asistente IA funciona directamente desde tu móvil con Google AI Studio (hasta 500 consultas/día gratis). Por defecto no comparte tus datos y siempre pide confirmación antes de guardar cambios.</p>
+          <button type="button" class="btn-primary-pill" id="btn-ai-open-setup-empty">Configurar Asistente IA</button>
+        </div>
+
+        <div class="ai-chat-shell" id="ai-chat-shell">
+          <div class="ai-topbar">
+            <div class="ai-topbar-left">
+              <button type="button" class="ai-pill-btn" id="btn-ai-open-history" title="Ver historial de chats">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9"></circle>
+                  <polyline points="12 7 12 12 15 14"></polyline>
+                </svg>
+                <span>Historial</span>
+              </button>
+              <button type="button" class="ai-model-chip" id="btn-ai-open-setup-top" title="Configurar modelo y privacidad">
+                <span class="ai-model-dot" aria-hidden="true"></span>
+                <span id="ai-active-model-pill">gemini-3.5-flash-lite</span>
+              </button>
+            </div>
+            <button type="button" class="ai-pill-btn is-accent" id="btn-ai-new-chat" title="Empezar nueva conversación">+ Nueva</button>
+          </div>
+
+          <div class="ai-demo-note hidden" id="ai-demo-note">Modo Demo · Las charlas aquí son temporales y los cambios solo afectan al patrimonio de ejemplo.</div>
+
+          <div class="ai-messages" id="ai-messages" role="log" aria-live="polite"></div>
+
+          <div class="ai-suggestions" id="ai-suggestions">
+            <button type="button" class="ai-suggestion-chip" data-ai-prompt="Añádeme una cuenta del Sabadell con 1.200 euros">Añadir cuenta Sabadell 1.200 €</button>
+            <button type="button" class="ai-suggestion-chip" data-ai-prompt="¿Cuánto oro tendría que comprar para que sea el 7% de mi cartera?">¿Cuánto oro para llegar al 7%?</button>
+            <button type="button" class="ai-suggestion-chip" data-ai-prompt="¿Qué rentabilidad anual necesitaría para duplicar un activo en 3 años?">Rentabilidad para duplicar en 3 años</button>
+            <button type="button" class="ai-suggestion-chip" data-ai-prompt="Hazme un resumen rápido de cómo está distribuido mi patrimonio">Resumen de mi patrimonio</button>
+          </div>
+
+          <form class="ai-composer" id="form-ai-composer" autocomplete="off">
+            <textarea class="ai-input" id="ai-input" rows="1" maxlength="2000" placeholder="Pregunta o pide un cambio (ej: añade cuenta Sabadell 1200 €)..." aria-label="Mensaje para el Asistente IA"></textarea>
+            <button type="submit" class="ai-send-btn" id="btn-ai-send" aria-label="Enviar mensaje">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="22" y1="2" x2="11" y2="13"></line>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+              </svg>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- ==================== VISTA 4: AJUSTES ==================== -->
       <section class="view-panel" data-view="ajustes">
         <div class="view-header">
           <h2 class="view-title">Ajustes</h2>
@@ -380,6 +434,38 @@
               </div>
               <input type="text" class="settings-inline-input" id="input-user-name" maxlength="24" placeholder="Tu apodo" autocomplete="off">
             </div>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-group-title">Asistente IA</div>
+          <div class="settings-list">
+            <div class="settings-row">
+              <div class="settings-label-wrap">
+                <span class="settings-label">Activar pestaña IA</span>
+                <span class="settings-desc" id="ai-enabled-desc">Oculto por defecto · Actívalo para usar Gemini</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="toggle-ai-enabled">
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+
+            <button type="button" class="settings-row is-clickable" id="btn-configure-ai">
+              <div class="settings-label-wrap">
+                <span class="settings-label">Configurar Gemini y privacidad</span>
+                <span class="settings-desc" id="ai-config-desc">Sin clave API · Configura Google AI Studio gratis</span>
+              </div>
+              <span class="chevron">›</span>
+            </button>
+
+            <button type="button" class="settings-row is-clickable" id="btn-clear-ai-history-settings">
+              <div class="settings-label-wrap">
+                <span class="settings-label">Borrar historial de chats</span>
+                <span class="settings-desc">Guardado en IndexedDB (cifrado si tienes bloqueo por PIN)</span>
+              </div>
+              <span class="chevron">›</span>
+            </button>
           </div>
         </div>
 
@@ -500,6 +586,13 @@
             <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
           </svg>
           <span>Histórico</span>
+        </button>
+
+        <button type="button" class="nav-pill-btn hidden" id="nav-btn-ia" data-nav="ia">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3c.6 4.6 4.4 8.4 9 9-4.6.6-8.4 4.4-9 9-.6-4.6-4.4-8.4-9-9 4.6-.6 8.4-4.4 9-9z"></path>
+          </svg>
+          <span>IA</span>
         </button>
 
         <button type="button" class="nav-pill-btn" data-nav="ajustes">
@@ -910,6 +1003,116 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: CONFIGURACIÓN ASISTENTE IA ==================== -->
+  <div class="modal-overlay" id="modal-ai-setup" role="dialog" aria-modal="true" aria-labelledby="ai-setup-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <button type="button" class="modal-action-btn is-muted" data-close-modal="modal-ai-setup">Cancelar</button>
+        <span class="modal-title" id="ai-setup-modal-title">Asistente IA (Gemini)</span>
+        <button type="button" class="modal-action-btn" id="btn-save-ai-setup">Guardar</button>
+      </div>
+      <form class="modal-body" id="form-ai-setup" autocomplete="off" novalidate>
+        <div class="ai-guide-box">
+          <strong>Cómo conseguir tu clave gratis (1 min):</strong>
+          <ol>
+            <li>Abre <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> con tu cuenta de Google.</li>
+            <li>Pulsa <em>Create API key</em> y cópiala.</li>
+            <li>Pégala aquí abajo y pulsa <em>Probar y cargar modelos</em>.</li>
+          </ol>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="ai-input-key">CLAVE API DE GOOGLE AI STUDIO</label>
+          <div class="ai-key-input-row">
+            <input type="password" class="form-input" id="ai-input-key" maxlength="120" autocomplete="off" spellcheck="false" placeholder="AIza...">
+            <button type="button" class="btn-full-secondary ai-key-toggle-btn" id="btn-ai-toggle-key">Mostrar</button>
+          </div>
+          <div class="ai-test-row">
+            <button type="button" class="btn-primary-pill" id="btn-ai-test-key">Probar y cargar modelos</button>
+          </div>
+          <p class="form-helper" id="ai-test-status">Consigue tu clave gratuita en Google AI Studio y pégala arriba.</p>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="ai-select-model">MODELO PRINCIPAL</label>
+          <select class="form-select" id="ai-select-model"></select>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="ai-select-fallback">MODELO DE RESPALDO (SI SE AGOTA LA CUOTA)</label>
+          <select class="form-select" id="ai-select-fallback"></select>
+        </div>
+
+        <div class="portfolio-toggle-row">
+          <div class="portfolio-toggle-text">
+            <span class="portfolio-toggle-title">Respaldo automático a Flash Lite</span>
+            <span class="portfolio-toggle-desc">Si agotas el límite diario de tu modelo principal, reintenta con Flash Lite</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="ai-toggle-autofallback" checked>
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+
+        <div class="portfolio-toggle-row">
+          <div class="portfolio-toggle-text">
+            <span class="portfolio-toggle-title">Leer mi patrimonio bajo demanda</span>
+            <span class="portfolio-toggle-desc">Solo consulta totales o el activo concreto cuando lo pides; nunca notas ni catastro</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="ai-toggle-allow-read" checked>
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+
+        <div class="portfolio-toggle-row">
+          <div class="portfolio-toggle-text">
+            <span class="portfolio-toggle-title">Permitir proponer cambios</span>
+            <span class="portfolio-toggle-desc">Añadir, actualizar o borrar activos siempre con tarjeta de confirmación previa</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="ai-toggle-allow-actions" checked>
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+
+        <div class="portfolio-toggle-row">
+          <div class="portfolio-toggle-text">
+            <span class="portfolio-toggle-title">Anonimizar nombres en consultas</span>
+            <span class="portfolio-toggle-desc">Sustituye nombres de bancos, activos y ubicaciones por etiquetas genéricas</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="ai-toggle-anonymize">
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+
+        <div class="ai-privacy-notice">
+          <strong>Privacidad transparente:</strong> tu clave se guarda en este dispositivo (cifrada con AES-256 si activas bloqueo con PIN) y nunca entra en copias de seguridad. Al usar el nivel <strong>gratuito</strong> de Google AI Studio, Google puede usar los mensajes enviados para mejorar sus modelos.
+        </div>
+
+        <div class="hidden" id="ai-disconnect-wrap">
+          <button type="button" class="btn-full-danger" id="btn-ai-disconnect">Borrar clave y desactivar IA</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: HISTORIAL DE CHATS IA ==================== -->
+  <div class="modal-overlay" id="modal-ai-history" role="dialog" aria-modal="true" aria-labelledby="ai-history-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <button type="button" class="modal-action-btn is-muted" data-close-modal="modal-ai-history">Cerrar</button>
+        <span class="modal-title" id="ai-history-modal-title">Historial de chats</span>
+        <span style="width: 52px;"></span>
+      </div>
+      <div class="modal-body">
+        <div class="ai-history-list" id="ai-history-list"></div>
+        <button type="button" class="btn-full-danger hidden" id="btn-ai-clear-history">Vaciar todo el historial</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: RECUPERACIÓN DE DATOS DAÑADOS ==================== -->
   <div class="modal-overlay" id="modal-corrupt-recovery" role="dialog" aria-modal="true" aria-labelledby="corrupt-modal-title">
     <div class="modal-sheet">
@@ -931,7 +1134,7 @@
     <!-- Sub-vista 1: Face ID Protagonista -->
     <div class="lock-subview hidden" id="lock-view-faceid">
       <div class="lock-brand-avatar">
-        <img src="./icono.png?v=49" alt="MiPatrimonio" decoding="async">
+        <img src="./icono.png?v=50" alt="MiPatrimonio" decoding="async">
       </div>
       <h2 class="lock-heading">MiPatrimonio</h2>
       <p class="lock-caption" id="lock-faceid-status">Protegido con Face ID</p>
@@ -1026,7 +1229,7 @@
   <!-- CORTINA DE PRIVACIDAD EN SEGUNDO PLANO -->
   <div class="privacy-curtain" id="privacy-curtain" aria-hidden="true">
     <div class="lock-brand-avatar">
-      <img src="./icono.png?v=49" alt="" decoding="async">
+      <img src="./icono.png?v=50" alt="" decoding="async">
     </div>
     <span class="privacy-curtain-title">MiPatrimonio</span>
   </div>
@@ -1035,16 +1238,19 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=49"></script>
-  <script defer src="./js/logos.js?v=49"></script>
-  <script defer src="./js/storage.js?v=49"></script>
-  <script defer src="./js/auth.js?v=49"></script>
-  <script defer src="./js/charts.js?v=49"></script>
-  <script defer src="./js/lists.js?v=49"></script>
-  <script defer src="./js/comparator.js?v=49"></script>
-  <script defer src="./js/item-modal.js?v=49"></script>
-  <script defer src="./js/lock-ui.js?v=49"></script>
-  <script defer src="./js/demo.js?v=49"></script>
-  <script defer src="./js/app.js?v=49"></script>
+  <script defer src="./js/utils.js?v=50"></script>
+  <script defer src="./js/logos.js?v=50"></script>
+  <script defer src="./js/storage.js?v=50"></script>
+  <script defer src="./js/auth.js?v=50"></script>
+  <script defer src="./js/charts.js?v=50"></script>
+  <script defer src="./js/lists.js?v=50"></script>
+  <script defer src="./js/comparator.js?v=50"></script>
+  <script defer src="./js/item-modal.js?v=50"></script>
+  <script defer src="./js/lock-ui.js?v=50"></script>
+  <script defer src="./js/demo.js?v=50"></script>
+  <script defer src="./js/ai-store.js?v=50"></script>
+  <script defer src="./js/ai-tools.js?v=50"></script>
+  <script defer src="./js/ai-chat.js?v=50"></script>
+  <script defer src="./js/app.js?v=50"></script>
 </body>
 </html>

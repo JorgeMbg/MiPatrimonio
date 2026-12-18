@@ -75,6 +75,33 @@
     return out;
   }
 
+  function createDefaultAiSettings() {
+    return {
+      enabled: false,
+      apiKey: '',
+      model: '',
+      fallbackModel: '',
+      autoFallback: true,
+      allowReadPortfolio: true,
+      allowActions: true,
+      anonymizeNames: false
+    };
+  }
+
+  function normalizeAiSettings(raw) {
+    const out = createDefaultAiSettings();
+    if (!isPlainObject(raw)) return out;
+    out.enabled = Boolean(raw.enabled);
+    out.apiKey = typeof raw.apiKey === 'string' ? raw.apiKey.trim().slice(0, 120) : '';
+    out.model = typeof raw.model === 'string' ? raw.model.trim().slice(0, 80) : '';
+    out.fallbackModel = typeof raw.fallbackModel === 'string' ? raw.fallbackModel.trim().slice(0, 80) : '';
+    out.autoFallback = raw.autoFallback !== false;
+    out.allowReadPortfolio = raw.allowReadPortfolio !== false;
+    out.allowActions = raw.allowActions !== false;
+    out.anonymizeNames = Boolean(raw.anonymizeNames);
+    return out;
+  }
+
   function createDefaultState() {
     return {
       version: '2.0',
@@ -92,7 +119,8 @@
         autoLogos: true,
         hideOnBackground: true,
         userName: '',
-        categorySorts: createDefaultCategorySorts()
+        categorySorts: createDefaultCategorySorts(),
+        ai: createDefaultAiSettings()
       }
     };
   }
@@ -546,6 +574,7 @@
         ? parsed.settings.userName.trim().slice(0, 24)
         : '';
       state.settings.categorySorts = normalizeCategorySorts(parsed.settings.categorySorts);
+      state.settings.ai = normalizeAiSettings(parsed.settings.ai);
     }
     try { localStorage.setItem(THEME_KEY, state.settings.theme); } catch {}
     cleanupLegacySecurityKeys();
@@ -1177,6 +1206,8 @@
     isPortfolioCategory,
     createDefaultState,
     createDefaultCategorySorts,
+    createDefaultAiSettings,
+    normalizeAiSettings,
     normalizeCategorySorts,
     normalizeGroupOverrides,
     createEmptyCustomTags,
@@ -1200,6 +1231,7 @@
     encryptBackupPayload,
     isEncryptedBackupJson,
     decryptBackupPayload,
+    buildBackupPayload,
     exportBackupJson,
     parseBackupJson
   };

@@ -33,7 +33,7 @@ function createMockLocalStorage() {
   };
 }
 
-function loadAppModules({ locked = false, withCryptoSubtle = true, credentials = null, origin = 'https://example.test' } = {}) {
+function loadAppModules({ locked = false, withCryptoSubtle = true, credentials = null, origin = 'https://example.test', fetchImpl = null } = {}) {
   const localStorage = createMockLocalStorage();
   const classSet = new Set(locked ? ['is-app-locked'] : []);
   const attrs = new Map();
@@ -127,13 +127,15 @@ function loadAppModules({ locked = false, withCryptoSubtle = true, credentials =
       createElement: (tag) => new MockElement(tag)
     },
     setTimeout,
-    clearTimeout
+    clearTimeout,
+    AbortController,
+    fetch: fetchImpl || undefined
   };
   sandbox.window = sandbox;
   sandbox.isSecureContext = withCryptoSubtle;
 
   const ctx = vm.createContext(sandbox);
-  for (const rel of ['js/utils.js', 'js/logos.js', 'js/storage.js', 'js/auth.js', 'js/charts.js', 'js/lists.js', 'js/comparator.js', 'js/demo.js']) {
+  for (const rel of ['js/utils.js', 'js/logos.js', 'js/storage.js', 'js/auth.js', 'js/charts.js', 'js/lists.js', 'js/comparator.js', 'js/demo.js', 'js/ai-store.js', 'js/ai-tools.js', 'js/ai-chat.js']) {
     const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     vm.runInContext(code, ctx, { filename: rel });
   }
@@ -162,6 +164,9 @@ test('Sintaxis válida en todos los scripts del proyecto', () => {
     'js/item-modal.js',
     'js/lock-ui.js',
     'js/demo.js',
+    'js/ai-store.js',
+    'js/ai-tools.js',
+    'js/ai-chat.js',
     'js/app.js',
     'sw.js'
   ];
@@ -1041,4 +1046,173 @@ test('demo.js y logos.js v49: Trade Republic 100k, logos de carpetas, relojes se
   assert.equal(ahorroGroupSpec.customIconClass, undefined);
   const etoroGroupSpec = MP.logos.resolveGroupLogoSpec('eToro', [], 'inversiones', { autoLogos: true });
   assert.equal(etoroGroupSpec.imgUrl.includes('etoro.com'), true);
+});
+
+test('ai-tools.js, ai-store.js y ai-chat.js v50 (3.0): calculadora segura, privacidad bajo demanda, bóveda cifrada y cliente Gemini con fallback 429', async () => {
+  const fetchCalls = [];
+  let mockHandler = async () => ({ ok: true, status: 200, json: async () => ({}) });
+  const { MP, localStorage } = loadAppModules({
+    fetchImpl: async (url, opts) => {
+      fetchCalls.push({ url, opts });
+      return mockHandler(url, opts);
+    }
+  });
+
+  // 1. Calculadora segura sin eval (CAGR 3 años, rebalanceo 7% y rechazo de inyección)
+  const cagr = MP.aiTools.evaluateMathExpression('(2^(1/3) - 1) * 100');
+  assert.equal(cagr.ok, true);
+  assert.equal(cagr.rounded2, 25.99);
+
+  const rebal = MP.aiTools.evaluateMathExpression('(0.07 * 100000 - 2000) / (1 - 0.07)');
+  assert.equal(rebal.ok, true);
+  assert.equal(rebal.rounded2, 5376.34);
+
+  const fnCalc = MP.aiTools.evaluateMathExpression('round(sqrt(144) + pow(2, 3), 2)');
+  assert.equal(fnCalc.ok, true);
+  assert.equal(fnCalc.result, 20);
+
+  assert.equal(MP.aiTools.evaluateMathExpression('10 / 0').ok, false);
+  assert.equal(MP.aiTools.evaluateMathExpression('process.exit(1)').ok, false);
+  assert.equal(MP.aiTools.evaluateMathExpression('window.location').ok, false);
+
+  // 2. Privacidad bajo demanda: sin notes ni cadastralRef + anonimización + permisos
+  const demoState = MP.demo.createDemoState({ theme: 'dark', autoLogos: true });
+  const goldSearch = MP.aiTools.searchPortfolioItems(demoState, { etiqueta: 'Oro' }, { anonymizeNames: false });
+  assert.equal(goldSearch.matchedCount, 2);
+  assert.equal(goldSearch.items.every((it) => it.notes === undefined && it.cadastralRef === undefined), true);
+
+  const vivSearch = MP.aiTools.searchPortfolioItems(demoState, { categoria: 'vivienda' }, { anonymizeNames: true });
+  assert.equal(vivSearch.items.every((it) => it.cadastralRef === undefined && it.notes === undefined && it.location === undefined), true);
+  assert.equal(vivSearch.items.some((it) => it.name.includes('Begur') || it.name.includes('Costa Brava')), false);
+
+  const noReadTools = MP.aiTools.getToolDeclarations({ allowReadPortfolio: false, allowActions: true });
+  assert.equal(noReadTools.some((d) => d.name === 'consultar_resumen_totales'), false);
+  assert.equal(noReadTools.some((d) => d.name === 'proponer_crear_activo'), true);
+
+  const noActionTools = MP.aiTools.getToolDeclarations({ allowReadPortfolio: true, allowActions: false });
+  assert.equal(noActionTools.some((d) => d.name === 'proponer_crear_activo'), false);
+  assert.equal(noActionTools.some((d) => d.name === 'consultar_resumen_totales'), true);
+
+  // 3. Propuestas y aplicación atómica (crear, actualizar, eliminar, snapshot)
+  const createCall = MP.aiTools.executeToolCall('proponer_crear_activo', {
+    name: 'Sabadell Cuenta',
+    category: 'cuentas',
+    value: 1200
+  }, demoState, { allowReadPortfolio: true, allowActions: true });
+  assert.equal(createCall.accessedScope, null);
+  assert.equal(createCall.proposal.type, 'create');
+  assert.equal(MP.aiTools.applyProposedAction(demoState, createCall.proposal).ok, true);
+  const createdItem = demoState.items.find((it) => it.name === 'Sabadell Cuenta');
+  assert.equal(createdItem.value, 1200);
+
+  const updateCall = MP.aiTools.executeToolCall('proponer_actualizar_activo', {
+    itemId: createdItem.id,
+    updates: { value: 1500 }
+  }, demoState, { allowReadPortfolio: true, allowActions: true });
+  assert.equal(updateCall.proposal.diff.value.from, 1200);
+  assert.equal(updateCall.proposal.diff.value.to, 1500);
+  assert.equal(MP.aiTools.applyProposedAction(demoState, updateCall.proposal).ok, true);
+  assert.equal(demoState.items.find((it) => it.id === createdItem.id).value, 1500);
+
+  const delCall = MP.aiTools.executeToolCall('proponer_eliminar_activo', {
+    itemId: createdItem.id
+  }, demoState, { allowReadPortfolio: true, allowActions: true });
+  assert.equal(MP.aiTools.applyProposedAction(demoState, delCall.proposal).ok, true);
+  assert.equal(demoState.items.some((it) => it.id === createdItem.id), false);
+
+  // 4. settings.ai viene OFF por defecto, se cifra en la bóveda y NO entra en backups JSON
+  const st = MP.storage.createDefaultState();
+  assert.equal(st.settings.ai.enabled, false);
+  st.settings.ai.enabled = true;
+  st.settings.ai.apiKey = 'AIzaSecretTestKey12345';
+  const backupJson = JSON.stringify(MP.storage.buildBackupPayload(st));
+  assert.equal(backupJson.includes('AIzaSecretTestKey12345'), false);
+
+  await MP.auth.setupPin('246810');
+  const vaultKey = MP.auth.getVaultKey();
+  assert.equal(await MP.storage.saveStateAsync(st, vaultKey), true);
+  assert.equal(localStorage.getItem(MP.storage.STORAGE_KEY).includes('AIzaSecretTestKey12345'), false);
+
+  // 5. aiStore cifra conversaciones con AES-256-GCM sin tocar localStorage
+  const lsBefore = localStorage.length;
+  await MP.aiStore.saveConversation({
+    id: 'chat_1',
+    title: 'Plan de Oro secreto',
+    messages: [{ role: 'user', text: 'Tengo 27.700 € en oro' }]
+  }, vaultKey);
+  assert.equal(localStorage.length, lsBefore);
+  const encRec = await MP.aiStore.encryptRecordPayload({
+    id: 'chat_2',
+    title: 'Secreto',
+    messages: [{ role: 'user', text: '100.000 € en Trade Republic' }]
+  }, vaultKey);
+  assert.equal(MP.aiStore.isEncryptedRecord(encRec), true);
+  assert.equal(JSON.stringify(encRec).includes('Trade Republic'), false);
+  assert.equal(await MP.aiStore.decryptRecordPayload(encRec, null), null);
+  const decRec = await MP.aiStore.decryptRecordPayload(encRec, vaultKey);
+  assert.equal(decRec.messages[0].text, '100.000 € en Trade Republic');
+
+  // 6. Cliente Gemini: cabecera x-goog-api-key (nunca en URL), creación sin leer patrimonio y fallback 429
+  let step = 0;
+  mockHandler = async (url, opts) => {
+    assert.equal(url.includes('AIzaSecretTestKey12345'), false);
+    assert.equal(opts.headers['x-goog-api-key'], 'AIzaSecretTestKey12345');
+    step += 1;
+    if (step === 1) {
+      // Simular 429 en modelo principal -> debe reintentar con fallbackModel
+      return { ok: false, status: 429, json: async () => ({ error: { message: 'Quota exceeded' } }) };
+    }
+    if (step === 2) {
+      assert.equal(url.includes('gemini-3.5-flash-lite'), true);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{
+            content: {
+              role: 'model',
+              parts: [{ functionCall: { name: 'proponer_crear_activo', args: { name: 'Sabadell', category: 'cuentas', value: 1200 } } }]
+            }
+          }]
+        })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{
+          content: {
+            role: 'model',
+            parts: [{ text: 'Listo, pulsa **Confirmar** para añadir tu cuenta del Sabadell.' }]
+          }
+        }]
+      })
+    };
+  };
+
+  const turnRes = await MP.aiChat.runGeminiTurn({
+    userText: 'Añádeme cuenta de Sabadell con 1200 euros',
+    historyMessages: [],
+    state: demoState,
+    settings: {
+      apiKey: 'AIzaSecretTestKey12345',
+      model: 'gemini-4-hydrogen',
+      fallbackModel: 'gemini-3.5-flash-lite',
+      autoFallback: true,
+      allowReadPortfolio: true,
+      allowActions: true,
+      anonymizeNames: false
+    }
+  });
+  assert.equal(turnRes.modelUsed, 'gemini-3.5-flash-lite');
+  assert.equal(turnRes.privacyUsedData, false);
+  assert.equal(turnRes.privacyLabel, 'Sin consultar tus datos');
+  assert.equal(turnRes.actions.length, 1);
+  assert.equal(turnRes.actions[0].payload.item.value, 1200);
+
+  // Anti-XSS en formateador de respuestas
+  const safeHtml = MP.aiChat.formatAiTextToHtml('<img src=x onerror=alert(1)> **ok**');
+  assert.equal(safeHtml.includes('<img'), false);
+  assert.equal(safeHtml.includes('<strong>ok</strong>'), true);
 });

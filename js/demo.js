@@ -539,7 +539,8 @@
       autoLogos: baseSettings?.autoLogos !== false,
       hideOnBackground: false,
       userName: 'Demo',
-      categorySorts: storage.createDefaultCategorySorts()
+      categorySorts: storage.createDefaultCategorySorts(),
+      ai: storage.normalizeAiSettings(baseSettings?.ai)
     };
 
     return state;

@@ -1,6 +1,6 @@
 (() => {
   const MP = window.MiPatrimonio;
-  const { utils, logos, storage, auth, charts, lists, comparator, itemModal, lockUI, demo } = MP;
+  const { utils, logos, storage, auth, charts, lists, comparator, itemModal, lockUI, demo, aiStore, aiTools, aiChat } = MP;
 
   let state = storage.createDefaultState();
   let demoMode = false;
@@ -41,6 +41,7 @@
   const dirtyViews = {
     resumen: true,
     historico: true,
+    ia: true,
     ajustes: true
   };
 
@@ -127,10 +128,12 @@
     demoMode = true;
     appHydrated = true;
     resetTransientUiState();
+    if (aiChat) aiChat.clearTransientSession({ resetHistoryFlag: false });
     state = demo.createDemoState(state.settings);
     logos.setExternalEnabled(state.settings.autoLogos !== false);
     applyTheme(state.settings.theme);
     syncDemoUI();
+    syncAiNavVisibility();
     applyActiveViewDom('resumen');
     renderAll();
     window.scrollTo(0, 0);
@@ -145,6 +148,7 @@
     demoMode = false;
     clearDemoUrlParam();
     resetTransientUiState();
+    if (aiChat) aiChat.clearTransientSession({ resetHistoryFlag: true });
     syncDemoUI();
     applyActiveViewDom('resumen');
     hydrateAppFromStorage({ skipUrlDemo: true });
@@ -179,6 +183,7 @@
     }
 
     syncDemoUI();
+    syncAiNavVisibility();
     logos.setExternalEnabled(state.settings.autoLogos !== false);
     applyTheme(state.settings.theme);
     renderAll();
@@ -213,6 +218,7 @@
   function clearSensitiveDomAndMemory() {
     itemModal.cleanup();
     lockUI.clearTimersAndState();
+    if (aiChat) aiChat.clearTransientSession({ resetHistoryFlag: true });
     auth.clearVaultKey();
     comparator.reset();
     clearTimeout(folderLogoPreviewTimer);
@@ -227,9 +233,11 @@
     syncDemoUI();
     logos.setExternalEnabled(false);
     state = storage.createDefaultState();
+    syncAiNavVisibility();
     appHydrated = false;
     dirtyViews.resumen = true;
     dirtyViews.historico = true;
+    dirtyViews.ia = true;
     dirtyViews.ajustes = true;
     expandedGroups.clear();
     activeFolderEdit = null;
@@ -298,6 +306,25 @@
       showToast,
       checkPendingSwReload
     });
+
+    if (aiChat) {
+      aiChat.init({
+        getState: () => state,
+        isDemoMode: () => demoMode,
+        getVaultKey: () => (auth.isLockEnabled() ? auth.getVaultKey() : null),
+        guardNotDemoMode,
+        persistState,
+        executeAiAction,
+        onAiSettingsChanged: () => {
+          syncAiNavVisibility();
+          renderSettingsView();
+        },
+        openModal,
+        closeModal,
+        openConfirm,
+        showToast
+      });
+    }
 
     bindEvents();
     initHeaderScrollObserver();
@@ -419,19 +446,60 @@
     const ok = await storage.saveStateAsync(state, vaultKey);
     if (ok) {
       storage.clearLegacyV1Data();
+      if (aiStore) {
+        await aiStore.encryptAllPlaintext(vaultKey).catch(() => {});
+      }
     }
     return ok;
   }
 
   async function decryptAndDisableLock() {
     if (demoMode) return false;
+    const vaultKey = auth.getVaultKey();
     const ok = await storage.saveStateAsync(state, null);
     if (!ok) {
       showSaveErrorToast();
       return false;
     }
+    if (aiStore && vaultKey) {
+      await aiStore.decryptAllToPlaintext(vaultKey).catch(() => {});
+    }
     auth.disableLock();
     return true;
+  }
+
+  async function executeAiAction(action) {
+    if (!aiTools) return { ok: false, error: 'Módulo de herramientas IA no disponible.' };
+    const prevItems = state.items;
+    const prevCustomTags = JSON.parse(JSON.stringify(state.customTags || {}));
+    const prevSnapshots = state.snapshots;
+
+    const applied = aiTools.applyProposedAction(state, action);
+    if (!applied.ok) {
+      return applied;
+    }
+    if (!(await persistState())) {
+      state.items = prevItems;
+      state.customTags = prevCustomTags;
+      state.snapshots = prevSnapshots;
+      return { ok: false, error: 'No se pudo guardar el cambio en el almacenamiento local.' };
+    }
+    itemModal.invalidateTotalsCache();
+    renderAll();
+    if (applied.toast) showToast(applied.toast, 'success');
+    return { ok: true };
+  }
+
+  function syncAiNavVisibility() {
+    const navBtn = $('nav-btn-ia');
+    const enabled = Boolean(state?.settings?.ai?.enabled);
+    if (navBtn) {
+      navBtn.classList.toggle('hidden', !enabled);
+    }
+    if (!enabled && activeView === 'ia') {
+      applyActiveViewDom('resumen');
+      if (dirtyViews.resumen) renderSummaryView();
+    }
   }
 
   function syncModalBodyLock() {
@@ -592,10 +660,14 @@
   function renderActiveView() {
     if (activeView === 'resumen') renderSummaryView();
     else if (activeView === 'historico') renderHistoryView();
-    else if (activeView === 'ajustes') renderSettingsView();
+    else if (activeView === 'ia') {
+      dirtyViews.ia = false;
+      if (aiChat) aiChat.onViewActivated();
+    } else if (activeView === 'ajustes') renderSettingsView();
   }
 
   function switchView(viewName) {
+    if (viewName === 'ia' && !state?.settings?.ai?.enabled) return;
     if (viewName === activeView && !dirtyViews[viewName]) return;
     applyActiveViewDom(viewName);
 
@@ -608,8 +680,10 @@
   function renderAll() {
     updateHeaderDiscreetButton();
     updateBrandGreeting();
+    syncAiNavVisibility();
     dirtyViews.resumen = true;
     dirtyViews.historico = true;
+    dirtyViews.ia = true;
     dirtyViews.ajustes = true;
     renderActiveView();
   }
@@ -920,6 +994,26 @@
     }
 
     $('goal-settings-desc').textContent = `${state.goal.title} · ${utils.formatCurrency(state.goal.target, discreet)}`;
+
+    // Sección Asistente IA en Ajustes
+    const aiCfg = state.settings.ai || storage.createDefaultAiSettings();
+    const aiEnabledToggle = $('toggle-ai-enabled');
+    if (aiEnabledToggle) aiEnabledToggle.checked = Boolean(aiCfg.enabled);
+    const aiEnabledDesc = $('ai-enabled-desc');
+    if (aiEnabledDesc) {
+      aiEnabledDesc.textContent = aiCfg.enabled
+        ? 'Pestaña IA visible en la barra inferior'
+        : 'Oculto por defecto · Actívalo para usar Gemini';
+    }
+    const aiConfigDesc = $('ai-config-desc');
+    if (aiConfigDesc) {
+      if (aiCfg.apiKey) {
+        const modeLabel = aiCfg.allowReadPortfolio ? 'lectura bajo demanda' : 'sin lectura de cartera';
+        aiConfigDesc.textContent = `Conectado · ${aiCfg.model || 'gemini-3.5-flash-lite'} (${modeLabel})`;
+      } else {
+        aiConfigDesc.textContent = 'Sin clave API · Configura Google AI Studio gratis';
+      }
+    }
 
     const usage = storage.getStorageUsage();
     const usageDesc = $('storage-usage-desc');
@@ -1669,6 +1763,49 @@
       updateBrandGreeting();
     });
 
+    // Ajustes -> Asistente IA
+    $('toggle-ai-enabled')?.addEventListener('change', async (e) => {
+      if (guardNotDemoMode()) {
+        e.target.checked = Boolean(state.settings.ai?.enabled);
+        return;
+      }
+      if (!state.settings.ai) state.settings.ai = storage.createDefaultAiSettings();
+      const prev = Boolean(state.settings.ai.enabled);
+      const next = Boolean(e.target.checked);
+      state.settings.ai.enabled = next;
+      if (!(await persistState())) {
+        state.settings.ai.enabled = prev;
+        e.target.checked = prev;
+        return;
+      }
+      syncAiNavVisibility();
+      renderSettingsView();
+      if (next && !state.settings.ai.apiKey && aiChat) {
+        aiChat.openSetupModal();
+      } else {
+        showToast(next ? 'Pestaña IA activada en la barra inferior.' : 'Pestaña IA ocultada.', 'info');
+      }
+    });
+
+    $('btn-configure-ai')?.addEventListener('click', () => {
+      if (aiChat) aiChat.openSetupModal();
+    });
+
+    $('btn-clear-ai-history-settings')?.addEventListener('click', () => {
+      if (guardNotDemoMode()) return;
+      openConfirm({
+        title: 'Borrar historial de chats',
+        message: 'Se eliminarán todas las conversaciones guardadas en este dispositivo (tus activos no se ven afectados).',
+        confirmText: 'Borrar historial',
+        danger: true,
+        onConfirm: async () => {
+          if (aiStore) await aiStore.clearAll();
+          if (aiChat) aiChat.clearTransientSession({ resetHistoryFlag: true });
+          showToast('Historial de chats eliminado.', 'info');
+        }
+      });
+    });
+
     // Ajustes -> Seguridad
     $('toggle-app-lock').addEventListener('change', async (e) => {
       if (guardNotDemoMode()) {
@@ -1813,6 +1950,8 @@
           }
           storage.clearLegacyV1Data();
           storage.clearCorruptBackup();
+          if (aiStore) await aiStore.clearAll();
+          if (aiChat) aiChat.clearTransientSession({ resetHistoryFlag: true });
           logos.clearCache();
           itemModal.invalidateTotalsCache();
           comparator.reset();
@@ -1826,6 +1965,7 @@
     // Eventos de módulos especializados
     itemModal.bindEvents();
     lockUI.bindEvents();
+    if (aiChat) aiChat.bindEvents();
 
     // Modal Personalizar Carpeta
     $('folder-input-logo').addEventListener('input', () => updateFolderModalLogoPreview(false));
