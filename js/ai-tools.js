@@ -240,7 +240,7 @@
   // Lectura mínima bajo demanda (sin notes ni cadastralRef)
   // =========================================================================
   function getCategoryLabel(catKey) {
-    return MP.utils.CATEGORIES?.[catKey]?.label || catKey;
+    return MP.utils.CATEGORIES?.[catKey]?.title || catKey;
   }
 
   function sanitizeItemForAi(item, customTagsForCat, { anonymizeNames = false, anonIndex = 1 } = {}) {
@@ -426,7 +426,14 @@
   function buildCreateProposal(state, args = {}) {
     const name = typeof args.name === 'string' ? args.name.trim().slice(0, 100) : '';
     const category = typeof args.category === 'string' ? args.category.trim().toLowerCase() : '';
-    const rawValue = Number(args.value);
+    let rawValue = Number(args.value);
+    if ((!Number.isFinite(rawValue) || rawValue <= 0) && category === 'inversiones') {
+      const sh = Number(args.shares);
+      const up = Number(args.unitPrice);
+      if (Number.isFinite(sh) && sh > 0 && Number.isFinite(up) && up > 0) {
+        rawValue = sh * up;
+      }
+    }
 
     if (!name) return { ok: false, error: 'Falta el nombre del activo.' };
     if (!VALID_CATEGORIES.includes(category)) {
@@ -436,16 +443,23 @@
       return { ok: false, error: 'El importe debe ser un número mayor que 0.' };
     }
 
+    const today = MP.utils.getTodayISO();
+    const customDate = (typeof args.date === 'string' && args.date.trim()) ? args.date.trim() : today;
+    if (!MP.utils.isValidISODate(customDate) || customDate > today) {
+      return { ok: false, error: 'La fecha debe tener formato YYYY-MM-DD válido y no puede ser futura.' };
+    }
+
     const rawItem = {
       id: MP.utils.generateId('item'),
       name,
       category,
       value: rawValue,
-      date: MP.utils.getTodayISO(),
+      date: customDate,
       createdAt: Date.now()
     };
 
     if (typeof args.tag === 'string' && args.tag.trim()) rawItem.tag = args.tag.trim().slice(0, 30);
+    if (typeof args.notes === 'string' && args.notes.trim()) rawItem.notes = args.notes.trim().slice(0, 300);
     if (typeof args.groupByTag === 'boolean') rawItem.groupByTag = args.groupByTag;
     if (typeof args.includeInPortfolio === 'boolean') rawItem.includeInPortfolio = args.includeInPortfolio;
 
@@ -480,8 +494,16 @@
 
     if (category === 'vivienda') {
       if (typeof args.location === 'string' && args.location.trim()) rawItem.location = args.location.trim();
+      if (typeof args.cadastralRef === 'string' && args.cadastralRef.trim()) rawItem.cadastralRef = args.cadastralRef.trim();
+      if (Number.isFinite(Number(args.areaSqm)) && Number(args.areaSqm) > 0) rawItem.areaSqm = Number(args.areaSqm);
+      if (Number.isFinite(Number(args.ownershipPct)) && Number(args.ownershipPct) > 0) rawItem.ownershipPct = Number(args.ownershipPct);
       if (Number.isFinite(Number(args.monthlyRent)) && Number(args.monthlyRent) > 0) rawItem.monthlyRent = Number(args.monthlyRent);
-      if (Number.isFinite(Number(args.annualExpenses)) && Number(args.annualExpenses) >= 0) rawItem.annualExpenses = Number(args.annualExpenses);
+      if (args.annualExpenses !== undefined && args.annualExpenses !== null && Number.isFinite(Number(args.annualExpenses)) && Number(args.annualExpenses) >= 0) {
+        rawItem.annualExpenses = Number(args.annualExpenses);
+      }
+      if (Number.isFinite(Number(args.purchaseYear)) && Number(args.purchaseYear) >= 1900) {
+        rawItem.purchaseYear = Math.round(Number(args.purchaseYear));
+      }
     }
 
     const normalized = MP.storage.normalizeItem(rawItem);
@@ -503,6 +525,62 @@
     };
   }
 
+  function computeItemDiff(existing, next) {
+    const diff = {};
+    if (next.name !== existing.name) diff.name = { from: existing.name, to: next.name };
+    if (next.category !== existing.category) {
+      diff.category = { from: getCategoryLabel(existing.category), to: getCategoryLabel(next.category) };
+    }
+    if (next.value !== existing.value) diff.value = { from: existing.value, to: next.value };
+    if ((next.tag || '') !== (existing.tag || '')) diff.tag = { from: existing.tag || 'Auto', to: next.tag || 'Auto' };
+    if ((next.notes || '') !== (existing.notes || '')) diff.notes = { from: existing.notes || '—', to: next.notes || '—' };
+    if ((next.date || '') !== (existing.date || '')) {
+      diff.date = {
+        from: existing.date ? MP.utils.formatDateES(existing.date) : '—',
+        to: next.date ? MP.utils.formatDateES(next.date) : '—'
+      };
+    }
+    if ((next.groupByTag !== false) !== (existing.groupByTag !== false)) {
+      diff.groupByTag = { from: existing.groupByTag !== false, to: next.groupByTag !== false };
+    }
+    if (MP.storage.isPortfolioCategory(next.category) && (next.includeInPortfolio !== false) !== (existing.includeInPortfolio !== false)) {
+      diff.includeInPortfolio = { from: existing.includeInPortfolio !== false, to: next.includeInPortfolio !== false };
+    }
+    if ((next.originalCost || 0) !== (existing.originalCost || 0)) {
+      diff.originalCost = { from: existing.originalCost || 0, to: next.originalCost || 0 };
+    }
+    if (next.category === 'inversiones') {
+      if ((next.ticker || '') !== (existing.ticker || '')) diff.ticker = { from: existing.ticker || '—', to: next.ticker || '—' };
+      if ((next.shares || 0) !== (existing.shares || 0)) diff.shares = { from: existing.shares || 0, to: next.shares || 0 };
+      if ((next.unitPrice || 0) !== (existing.unitPrice || 0)) diff.unitPrice = { from: existing.unitPrice || 0, to: next.unitPrice || 0 };
+    }
+    if (next.category === 'vivienda') {
+      if ((next.location || '') !== (existing.location || '')) diff.location = { from: existing.location || '—', to: next.location || '—' };
+      if ((next.cadastralRef || '') !== (existing.cadastralRef || '')) diff.cadastralRef = { from: existing.cadastralRef || '—', to: next.cadastralRef || '—' };
+      if ((next.areaSqm || 0) !== (existing.areaSqm || 0)) diff.areaSqm = { from: existing.areaSqm || 0, to: next.areaSqm || 0 };
+      if ((next.ownershipPct || 0) !== (existing.ownershipPct || 0)) diff.ownershipPct = { from: existing.ownershipPct || 0, to: next.ownershipPct || 0 };
+      if ((next.monthlyRent || 0) !== (existing.monthlyRent || 0)) diff.monthlyRent = { from: existing.monthlyRent || 0, to: next.monthlyRent || 0 };
+      if ((next.annualExpenses ?? '') !== (existing.annualExpenses ?? '')) {
+        diff.annualExpenses = { from: existing.annualExpenses ?? 0, to: next.annualExpenses ?? 0 };
+      }
+      if ((next.purchaseYear || 0) !== (existing.purchaseYear || 0)) diff.purchaseYear = { from: existing.purchaseYear || '—', to: next.purchaseYear || '—' };
+    }
+    if (next.category === 'pasivos') {
+      if ((next.direction || 'pagar') !== (existing.direction || 'pagar')) diff.direction = { from: existing.direction || 'pagar', to: next.direction || 'pagar' };
+      if ((next.paymentFrequency || '') !== (existing.paymentFrequency || '')) diff.paymentFrequency = { from: existing.paymentFrequency || '—', to: next.paymentFrequency || '—' };
+      if ((next.installmentAmount || 0) !== (existing.installmentAmount || 0)) diff.installmentAmount = { from: existing.installmentAmount || 0, to: next.installmentAmount || 0 };
+      if ((next.interestRate ?? '') !== (existing.interestRate ?? '')) diff.interestRate = { from: existing.interestRate ?? '—', to: next.interestRate ?? '—' };
+      if ((next.originalDebt || 0) !== (existing.originalDebt || 0)) diff.originalDebt = { from: existing.originalDebt || 0, to: next.originalDebt || 0 };
+      if ((next.dueDate || '') !== (existing.dueDate || '')) {
+        diff.dueDate = {
+          from: existing.dueDate ? MP.utils.formatDateES(existing.dueDate) : '—',
+          to: next.dueDate ? MP.utils.formatDateES(next.dueDate) : '—'
+        };
+      }
+    }
+    return diff;
+  }
+
   function buildUpdateProposal(state, args = {}) {
     const matches = findMatchingItems(state, args.itemId, args.nameMatch);
     if (matches.length === 0) {
@@ -517,99 +595,143 @@
 
     const existing = matches[0];
     const updates = args.updates && typeof args.updates === 'object' ? args.updates : {};
-    const mergedRaw = { ...existing, date: MP.utils.getTodayISO() };
-    const diff = {};
+    const nextCategory = (typeof updates.category === 'string' && VALID_CATEGORIES.includes(updates.category.trim().toLowerCase()))
+      ? updates.category.trim().toLowerCase()
+      : existing.category;
+    const mergedRaw = { ...existing, category: nextCategory, date: existing.date || MP.utils.getTodayISO() };
+    let touchedNonDate = false;
 
     if (typeof updates.name === 'string' && updates.name.trim()) {
-      const nextName = updates.name.trim().slice(0, 100);
-      if (nextName !== existing.name) {
-        mergedRaw.name = nextName;
-        diff.name = { from: existing.name, to: nextName };
-      }
+      mergedRaw.name = updates.name.trim().slice(0, 100);
+      touchedNonDate = true;
+    }
+    if (updates.category !== undefined && nextCategory !== existing.category) {
+      touchedNonDate = true;
     }
     if (updates.value !== undefined && updates.value !== null) {
       const nextVal = Number(updates.value);
       if (!Number.isFinite(nextVal) || nextVal < 0 || nextVal > 1e12) {
         return { ok: false, error: 'El nuevo importe no es válido.' };
       }
-      const rounded = MP.utils.roundMoney(nextVal);
-      if (rounded !== existing.value) {
-        mergedRaw.value = rounded;
-        diff.value = { from: existing.value, to: rounded };
-      }
+      mergedRaw.value = MP.utils.roundMoney(nextVal);
+      touchedNonDate = true;
     }
     if (typeof updates.tag === 'string') {
       const nextTag = updates.tag.trim().slice(0, 30);
       mergedRaw.tag = nextTag || undefined;
-      if ((existing.tag || '') !== nextTag) {
-        diff.tag = { from: existing.tag || 'Auto', to: nextTag || 'Auto' };
-      }
+      touchedNonDate = true;
     }
-    if (updates.originalCost !== undefined && updates.originalCost !== null && existing.category !== 'cuentas' && existing.category !== 'pasivos') {
+    if (typeof updates.notes === 'string') {
+      const nextNotes = updates.notes.trim().slice(0, 300);
+      mergedRaw.notes = nextNotes || undefined;
+      touchedNonDate = true;
+    }
+    if (updates.originalCost !== undefined && updates.originalCost !== null && nextCategory !== 'cuentas' && nextCategory !== 'pasivos') {
       const nextCost = Number(updates.originalCost);
       if (Number.isFinite(nextCost) && nextCost >= 0) {
         mergedRaw.originalCost = nextCost > 0 ? nextCost : undefined;
-        diff.originalCost = { from: existing.originalCost || 0, to: MP.utils.roundMoney(nextCost) };
+        touchedNonDate = true;
       }
     }
-    if (typeof updates.groupByTag === 'boolean' && updates.groupByTag !== existing.groupByTag) {
+    if (typeof updates.groupByTag === 'boolean') {
       mergedRaw.groupByTag = updates.groupByTag;
-      diff.groupByTag = { from: existing.groupByTag !== false, to: updates.groupByTag };
+      touchedNonDate = true;
     }
-    if (typeof updates.includeInPortfolio === 'boolean' && MP.storage.isPortfolioCategory(existing.category)) {
+    if (typeof updates.includeInPortfolio === 'boolean' && MP.storage.isPortfolioCategory(nextCategory)) {
       mergedRaw.includeInPortfolio = updates.includeInPortfolio;
-      diff.includeInPortfolio = { from: existing.includeInPortfolio !== false, to: updates.includeInPortfolio };
+      touchedNonDate = true;
     }
-    if (existing.category === 'inversiones') {
+    if (nextCategory === 'inversiones') {
       if (typeof updates.ticker === 'string') {
-        mergedRaw.ticker = updates.ticker.trim();
-        diff.ticker = { from: existing.ticker || '—', to: MP.utils.normalizeTicker(updates.ticker) || '—' };
+        mergedRaw.ticker = updates.ticker.trim() || undefined;
+        touchedNonDate = true;
       }
-      if (updates.shares !== undefined && Number.isFinite(Number(updates.shares)) && Number(updates.shares) > 0) {
-        mergedRaw.shares = Number(updates.shares);
-        diff.shares = { from: existing.shares || 0, to: Number(updates.shares) };
+      if (updates.shares !== undefined && Number.isFinite(Number(updates.shares)) && Number(updates.shares) >= 0) {
+        mergedRaw.shares = Number(updates.shares) > 0 ? Number(updates.shares) : undefined;
+        touchedNonDate = true;
       }
-      if (updates.unitPrice !== undefined && Number.isFinite(Number(updates.unitPrice)) && Number(updates.unitPrice) > 0) {
-        mergedRaw.unitPrice = Number(updates.unitPrice);
-        diff.unitPrice = { from: existing.unitPrice || 0, to: Number(updates.unitPrice) };
+      if (updates.unitPrice !== undefined && Number.isFinite(Number(updates.unitPrice)) && Number(updates.unitPrice) >= 0) {
+        mergedRaw.unitPrice = Number(updates.unitPrice) > 0 ? Number(updates.unitPrice) : undefined;
+        touchedNonDate = true;
       }
     }
-    if (existing.category === 'vivienda') {
+    if (nextCategory === 'vivienda') {
       if (typeof updates.location === 'string') {
-        mergedRaw.location = updates.location.trim();
-        diff.location = { from: existing.location || '—', to: updates.location.trim() || '—' };
+        mergedRaw.location = updates.location.trim() || undefined;
+        touchedNonDate = true;
+      }
+      if (typeof updates.cadastralRef === 'string') {
+        mergedRaw.cadastralRef = updates.cadastralRef.trim() || undefined;
+        touchedNonDate = true;
+      }
+      if (updates.areaSqm !== undefined && Number.isFinite(Number(updates.areaSqm)) && Number(updates.areaSqm) >= 0) {
+        mergedRaw.areaSqm = Number(updates.areaSqm) > 0 ? Number(updates.areaSqm) : undefined;
+        touchedNonDate = true;
+      }
+      if (updates.ownershipPct !== undefined && Number.isFinite(Number(updates.ownershipPct)) && Number(updates.ownershipPct) >= 0) {
+        mergedRaw.ownershipPct = Number(updates.ownershipPct) > 0 ? Number(updates.ownershipPct) : undefined;
+        touchedNonDate = true;
       }
       if (updates.monthlyRent !== undefined && Number.isFinite(Number(updates.monthlyRent)) && Number(updates.monthlyRent) >= 0) {
-        mergedRaw.monthlyRent = Number(updates.monthlyRent);
-        diff.monthlyRent = { from: existing.monthlyRent || 0, to: MP.utils.roundMoney(updates.monthlyRent) };
+        mergedRaw.monthlyRent = Number(updates.monthlyRent) > 0 ? Number(updates.monthlyRent) : undefined;
+        touchedNonDate = true;
+      }
+      if (updates.annualExpenses !== undefined && updates.annualExpenses !== null && Number.isFinite(Number(updates.annualExpenses)) && Number(updates.annualExpenses) >= 0) {
+        mergedRaw.annualExpenses = Number(updates.annualExpenses);
+        touchedNonDate = true;
+      }
+      if (updates.purchaseYear !== undefined && Number.isFinite(Number(updates.purchaseYear)) && Number(updates.purchaseYear) >= 1900) {
+        mergedRaw.purchaseYear = Math.round(Number(updates.purchaseYear));
+        touchedNonDate = true;
       }
     }
-    if (existing.category === 'pasivos') {
+    if (nextCategory === 'pasivos') {
+      if (updates.direction === 'pagar' || updates.direction === 'cobrar') {
+        mergedRaw.direction = updates.direction;
+        touchedNonDate = true;
+      }
+      if (typeof updates.paymentFrequency === 'string') {
+        mergedRaw.paymentFrequency = VALID_FREQS.has(updates.paymentFrequency) ? updates.paymentFrequency : undefined;
+        touchedNonDate = true;
+      }
       if (updates.installmentAmount !== undefined && Number.isFinite(Number(updates.installmentAmount)) && Number(updates.installmentAmount) >= 0) {
-        mergedRaw.installmentAmount = Number(updates.installmentAmount);
-        diff.installmentAmount = { from: existing.installmentAmount || 0, to: MP.utils.roundMoney(updates.installmentAmount) };
+        mergedRaw.installmentAmount = Number(updates.installmentAmount) > 0 ? Number(updates.installmentAmount) : undefined;
+        touchedNonDate = true;
       }
-      if (updates.interestRate !== undefined && Number.isFinite(Number(updates.interestRate)) && Number(updates.interestRate) >= 0) {
+      if (updates.interestRate !== undefined && updates.interestRate !== null && Number.isFinite(Number(updates.interestRate)) && Number(updates.interestRate) >= 0) {
         mergedRaw.interestRate = Number(updates.interestRate);
-        diff.interestRate = { from: existing.interestRate ?? '—', to: Number(updates.interestRate) };
+        touchedNonDate = true;
+      }
+      if (updates.originalDebt !== undefined && Number.isFinite(Number(updates.originalDebt)) && Number(updates.originalDebt) >= 0) {
+        mergedRaw.originalDebt = Number(updates.originalDebt) > 0 ? Number(updates.originalDebt) : undefined;
+        touchedNonDate = true;
+      }
+      if (typeof updates.dueDate === 'string') {
+        const cleanDue = updates.dueDate.trim();
+        if (cleanDue && !MP.utils.isValidISODate(cleanDue)) {
+          return { ok: false, error: 'La fecha de vencimiento debe tener formato YYYY-MM-DD válido.' };
+        }
+        mergedRaw.dueDate = cleanDue || undefined;
+        touchedNonDate = true;
       }
     }
+
     if (typeof updates.date === 'string' && updates.date.trim()) {
       const nextDate = updates.date.trim();
       if (!MP.utils.isValidISODate(nextDate) || nextDate > MP.utils.getTodayISO()) {
         return { ok: false, error: 'La nueva fecha debe ser YYYY-MM-DD válida y no futura.' };
       }
-      if (nextDate !== (existing.date || '')) {
-        mergedRaw.date = nextDate;
-        diff.date = { from: existing.date ? MP.utils.formatDateES(existing.date) : '—', to: MP.utils.formatDateES(nextDate) };
-      }
+      mergedRaw.date = nextDate;
+    } else if (touchedNonDate) {
+      mergedRaw.date = MP.utils.getTodayISO();
     }
 
+    const normalized = MP.storage.normalizeItem(mergedRaw);
+    const diff = computeItemDiff(existing, normalized);
     if (Object.keys(diff).length === 0) {
       return { ok: false, error: 'No hay cambios distintos respecto al valor actual del activo.' };
     }
 
-    const normalized = MP.storage.normalizeItem(mergedRaw);
     const valDesc = diff.value
       ? `${MP.utils.formatCurrency(diff.value.from)} → ${MP.utils.formatCurrency(diff.value.to)}`
       : `${Object.keys(diff).length} campo(s) actualizado(s)`;
@@ -624,12 +746,46 @@
         payload: {
           itemId: existing.id,
           itemName: existing.name,
-          category: existing.category,
+          category: normalized.category,
           nextItem: normalized
         },
         diff
       }
     };
+  }
+
+  function rebuildActionFromEditedItem(state, action, editedItem) {
+    if (!action || !editedItem) return action;
+    const normalized = MP.storage.normalizeItem(editedItem);
+
+    if (action.type === 'create') {
+      const customTagsForCat = state.customTags?.[normalized.category] || [];
+      const effectiveTag = MP.utils.getItemTagLabel(normalized, customTagsForCat);
+      action.payload = {
+        item: normalized,
+        effectiveTag
+      };
+      action.summary = `Añadir ${normalized.name} (${getCategoryLabel(normalized.category)}) · ${MP.utils.formatCurrency(normalized.value)}`;
+      return action;
+    }
+
+    if (action.type === 'update') {
+      const existing = (state.items || []).find((it) => it.id === action.payload?.itemId);
+      const nextDiff = existing ? computeItemDiff(existing, normalized) : (action.diff || {});
+      const valDesc = nextDiff.value
+        ? `${MP.utils.formatCurrency(nextDiff.value.from)} → ${MP.utils.formatCurrency(nextDiff.value.to)}`
+        : `${Math.max(1, Object.keys(nextDiff).length)} campo(s) actualizado(s)`;
+      action.payload = {
+        ...action.payload,
+        category: normalized.category,
+        nextItem: normalized
+      };
+      action.diff = nextDiff;
+      action.summary = `Actualizar ${existing?.name || normalized.name}: ${valDesc}`;
+      return action;
+    }
+
+    return action;
   }
 
   function buildDeleteProposal(state, args = {}) {
@@ -924,7 +1080,6 @@
         return { ok: false, error: 'El activo ya no existe en tu patrimonio.' };
       }
       const normalized = MP.storage.normalizeItem({
-        ...state.items[idx],
         ...nextItem,
         id: state.items[idx].id,
         createdAt: state.items[idx].createdAt
@@ -932,6 +1087,17 @@
       const copy = state.items.slice();
       copy[idx] = normalized;
       state.items = copy;
+      if (normalized.tag) {
+        const builtIns = new Set((MP.utils.TAG_PRESETS[normalized.category] || []).map((t) => MP.utils.normalizeText(t).trim()));
+        const normTag = MP.utils.normalizeText(normalized.tag).trim();
+        if (!builtIns.has(normTag)) {
+          if (!state.customTags) state.customTags = MP.storage.createEmptyCustomTags();
+          const list = Array.isArray(state.customTags[normalized.category]) ? state.customTags[normalized.category] : [];
+          if (!list.some((t) => MP.utils.normalizeText(t).trim() === normTag)) {
+            state.customTags[normalized.category] = [...list, normalized.tag];
+          }
+        }
+      }
       return { ok: true, toast: `Actualizado: ${normalized.name}` };
     }
 
@@ -1134,37 +1300,73 @@
     }
 
     if (allowActions) {
+      const ITEM_UPDATE_PROPS = {
+        name: { type: 'STRING', description: 'Nuevo nombre' },
+        category: { type: 'STRING', enum: VALID_CATEGORIES, description: 'Cambiar de categoría' },
+        value: { type: 'NUMBER', description: 'Nuevo importe actual en euros' },
+        tag: { type: 'STRING', description: 'Nueva etiqueta ("" para volver a Auto)' },
+        notes: { type: 'STRING', description: 'Nota del activo hasta 300 caracteres ("" para borrar)' },
+        date: { type: 'STRING', description: 'Nueva fecha YYYY-MM-DD (<= hoy)' },
+        originalCost: { type: 'NUMBER', description: 'Coste / importe original invertido (no en cuentas/pasivos)' },
+        ticker: { type: 'STRING', description: 'Ticker bursátil (solo inversiones)' },
+        shares: { type: 'NUMBER', description: 'Acciones / unidades (solo inversiones)' },
+        unitPrice: { type: 'NUMBER', description: 'Precio unitario en euros (solo inversiones)' },
+        direction: { type: 'STRING', enum: ['pagar', 'cobrar'], description: 'Dirección deuda (solo pasivos)' },
+        paymentFrequency: { type: 'STRING', enum: ['semanal', 'quincenal', 'mensual', 'trimestral', 'semestral', 'anual', 'unico'], description: 'Periodicidad cuota (solo pasivos)' },
+        installmentAmount: { type: 'NUMBER', description: 'Importe cuota periódica (solo pasivos)' },
+        interestRate: { type: 'NUMBER', description: 'Interés TAE % (solo pasivos)' },
+        originalDebt: { type: 'NUMBER', description: 'Importe original de la deuda (solo pasivos)' },
+        dueDate: { type: 'STRING', description: 'Fecha vencimiento YYYY-MM-DD (solo pasivos)' },
+        location: { type: 'STRING', description: 'Ubicación / ciudad (solo vivienda)' },
+        cadastralRef: { type: 'STRING', description: 'Referencia catastral (solo vivienda)' },
+        areaSqm: { type: 'NUMBER', description: 'Superficie en m² (solo vivienda)' },
+        ownershipPct: { type: 'NUMBER', description: 'Porcentaje de propiedad 1-100 (solo vivienda)' },
+        monthlyRent: { type: 'NUMBER', description: 'Alquiler mensual en euros (solo vivienda)' },
+        annualExpenses: { type: 'NUMBER', description: 'Gastos anuales IBI/comunidad en euros (solo vivienda)' },
+        purchaseYear: { type: 'INTEGER', description: 'Año de compra 1900-2100 (solo vivienda)' },
+        groupByTag: { type: 'BOOLEAN', description: 'Agrupar por etiqueta en carpeta' },
+        includeInPortfolio: { type: 'BOOLEAN', description: 'Incluir en el peso de cartera' }
+      };
+
       declarations.push(
         {
           name: 'proponer_crear_activo',
-          description: 'Propone añadir un nuevo activo o deuda (el usuario verá una tarjeta para confirmarlo antes de guardarlo). Si el usuario ya te dio los datos para crear uno nuevo, llama directamente a esta función SIN consultar su patrimonio.',
+          description: 'Propone añadir un nuevo activo o deuda con todos sus campos opcionales (notas, vivienda, inversión o pasivos). El usuario verá una tarjeta editable para confirmarlo antes de guardarlo. Si ya te dio los datos, llama directamente SIN leer su patrimonio.',
           parameters: {
             type: 'OBJECT',
             properties: {
               name: { type: 'STRING', description: 'Nombre del activo o cuenta (ej: "Sabadell Cuenta")' },
               category: { type: 'STRING', enum: VALID_CATEGORIES, description: 'Categoría del activo' },
-              value: { type: 'NUMBER', description: 'Importe actual en euros (> 0)' },
-              tag: { type: 'STRING', description: 'Etiqueta opcional (ej: "Cuenta corriente", "ETF", "Oro", "Hipoteca")' },
+              value: { type: 'NUMBER', description: 'Importe actual en euros (> 0; en inversiones puede calcularse de shares * unitPrice)' },
+              tag: { type: 'STRING', description: 'Etiqueta opcional (ej: "Cuenta corriente", "ETF", "Oro", o nueva personalizada)' },
+              notes: { type: 'STRING', description: 'Nota opcional del activo (ej: "Cuenta Ultra 5% interés", máx. 300 caracteres)' },
+              date: { type: 'STRING', description: 'Fecha YYYY-MM-DD opcional (<= hoy, por defecto hoy)' },
               direction: { type: 'STRING', enum: ['pagar', 'cobrar'], description: 'Solo para pasivos: pagar o cobrar' },
               originalCost: { type: 'NUMBER', description: 'Importe invertido original (opcional, no en cuentas/pasivos)' },
               ticker: { type: 'STRING', description: 'Ticker bursátil opcional (solo inversiones)' },
-              shares: { type: 'NUMBER', description: 'Número de participaciones/acciones (opcional)' },
-              unitPrice: { type: 'NUMBER', description: 'Precio unitario en euros (opcional)' },
+              shares: { type: 'NUMBER', description: 'Número de participaciones/acciones (solo inversiones)' },
+              unitPrice: { type: 'NUMBER', description: 'Precio unitario en euros (solo inversiones)' },
               installmentAmount: { type: 'NUMBER', description: 'Cuota periódica en euros (solo pasivos)' },
               paymentFrequency: { type: 'STRING', enum: ['semanal', 'quincenal', 'mensual', 'trimestral', 'semestral', 'anual', 'unico'] },
               interestRate: { type: 'NUMBER', description: 'Interés TAE % (solo pasivos)' },
               originalDebt: { type: 'NUMBER', description: 'Deuda original total (solo pasivos)' },
               dueDate: { type: 'STRING', description: 'Fecha fin YYYY-MM-DD (solo pasivos)' },
-              location: { type: 'STRING', description: 'Ubicación (solo vivienda)' },
+              location: { type: 'STRING', description: 'Ubicación / ciudad (solo vivienda)' },
+              cadastralRef: { type: 'STRING', description: 'Referencia catastral (solo vivienda)' },
+              areaSqm: { type: 'NUMBER', description: 'Superficie en m² (solo vivienda)' },
+              ownershipPct: { type: 'NUMBER', description: 'Porcentaje de propiedad 1-100 (solo vivienda)' },
               monthlyRent: { type: 'NUMBER', description: 'Alquiler mensual en euros (solo vivienda)' },
-              groupByTag: { type: 'BOOLEAN', description: 'Si agrupar por etiqueta (por defecto true)' }
+              annualExpenses: { type: 'NUMBER', description: 'Gastos anuales IBI/comunidad en euros (solo vivienda)' },
+              purchaseYear: { type: 'INTEGER', description: 'Año de compra 1900-2100 (solo vivienda)' },
+              groupByTag: { type: 'BOOLEAN', description: 'Si agrupar por etiqueta (por defecto true)' },
+              includeInPortfolio: { type: 'BOOLEAN', description: 'Si cuenta en el peso de cartera (inversiones/otros/vivienda)' }
             },
             required: ['name', 'category', 'value']
           }
         },
         {
           name: 'proponer_actualizar_activo',
-          description: 'Propone actualizar campos de un activo existente (muestra tarjeta de confirmación con los cambios antes de guardar).',
+          description: 'Propone actualizar cualquier campo de un activo existente (incluyendo notas, categoría, vivienda, inversión o pasivos). Muestra tarjeta editable de confirmación antes de guardar.',
           parameters: {
             type: 'OBJECT',
             properties: {
@@ -1172,22 +1374,7 @@
               nameMatch: { type: 'STRING', description: 'Nombre del activo a actualizar si no tienes itemId' },
               updates: {
                 type: 'OBJECT',
-                properties: {
-                  name: { type: 'STRING' },
-                  value: { type: 'NUMBER' },
-                  tag: { type: 'STRING' },
-                  originalCost: { type: 'NUMBER' },
-                  ticker: { type: 'STRING' },
-                  shares: { type: 'NUMBER' },
-                  unitPrice: { type: 'NUMBER' },
-                  location: { type: 'STRING' },
-                  monthlyRent: { type: 'NUMBER' },
-                  installmentAmount: { type: 'NUMBER' },
-                  interestRate: { type: 'NUMBER' },
-                  date: { type: 'STRING', description: 'Nueva fecha YYYY-MM-DD (<= hoy)' },
-                  groupByTag: { type: 'BOOLEAN' },
-                  includeInPortfolio: { type: 'BOOLEAN' }
-                }
+                properties: ITEM_UPDATE_PROPS
               }
             },
             required: ['updates']
@@ -1232,14 +1419,7 @@
                     nameMatch: { type: 'STRING' },
                     updates: {
                       type: 'OBJECT',
-                      properties: {
-                        name: { type: 'STRING' },
-                        value: { type: 'NUMBER' },
-                        tag: { type: 'STRING' },
-                        date: { type: 'STRING' },
-                        groupByTag: { type: 'BOOLEAN' },
-                        includeInPortfolio: { type: 'BOOLEAN' }
-                      }
+                      properties: ITEM_UPDATE_PROPS
                     }
                   },
                   required: ['updates']
@@ -1577,6 +1757,7 @@
     getOpenAiTools,
     buildSystemInstruction,
     executeToolCall,
-    applyProposedAction
+    applyProposedAction,
+    rebuildActionFromEditedItem
   };
 })();

@@ -1554,3 +1554,106 @@ test('ai-tools.js y ai-chat.js v54: unión de texto sin cortes, negrita+cursiva,
   assert.equal(MP.aiTools.applyProposedAction(demoState, tagDelete.proposal).ok, true);
   assert.equal(demoState.customTags.inversiones.includes('Dividendos'), false);
 });
+
+test('ai-tools.js v55: 100% campos en crear/actualizar (notas, vivienda completa, pasivos, categoría) y rebuildActionFromEditedItem', () => {
+  const { MP } = loadAppModules();
+  const state = MP.demo.createDemoState({ theme: 'dark', autoLogos: true });
+
+  // 1. Crear cuenta con nota ("Cuenta Ultra 5% interés") y fecha personalizada
+  const accCall = MP.aiTools.executeToolCall('proponer_crear_activo', {
+    name: 'Sabadell Ultra',
+    category: 'cuentas',
+    value: 1200,
+    notes: 'Cuenta Ultra 5% interés',
+    date: '2026-12-01'
+  }, state, { allowActions: true });
+  assert.equal(accCall.proposal.payload.item.notes, 'Cuenta Ultra 5% interés');
+  assert.equal(accCall.proposal.payload.item.date, '2026-12-01');
+
+  // 2. Edición previa de tarjeta create con rebuildActionFromEditedItem
+  MP.aiTools.rebuildActionFromEditedItem(state, accCall.proposal, {
+    ...accCall.proposal.payload.item,
+    value: 1850,
+    notes: 'Cuenta Ultra 5,5% TAE'
+  });
+  assert.equal(accCall.proposal.payload.item.value, 1850);
+  assert.equal(accCall.proposal.payload.item.notes, 'Cuenta Ultra 5,5% TAE');
+  assert.equal(accCall.proposal.summary.includes('1.850,00'), true);
+  assert.equal(MP.aiTools.applyProposedAction(state, accCall.proposal).ok, true);
+
+  // 3. Crear vivienda con TODOS los campos (ubicación, catastro, m², % propiedad, alquiler, gastos, año, nota)
+  const vivCall = MP.aiTools.executeToolCall('proponer_crear_activo', {
+    name: 'Piso Málaga Centro',
+    category: 'vivienda',
+    value: 280000,
+    originalCost: 220000,
+    location: 'Málaga',
+    cadastralRef: '29900A012000450001XY',
+    areaSqm: 95,
+    ownershipPct: 50,
+    monthlyRent: 1100,
+    annualExpenses: 1400,
+    purchaseYear: 2021,
+    notes: 'Alquilado larga estancia'
+  }, state, { allowActions: true });
+  const vivItem = vivCall.proposal.payload.item;
+  assert.equal(vivItem.cadastralRef, '29900A012000450001XY');
+  assert.equal(vivItem.areaSqm, 95);
+  assert.equal(vivItem.ownershipPct, 50);
+  assert.equal(vivItem.annualExpenses, 1400);
+  assert.equal(vivItem.purchaseYear, 2021);
+  assert.equal(vivItem.notes, 'Alquilado larga estancia');
+  assert.equal(MP.aiTools.applyProposedAction(state, vivCall.proposal).ok, true);
+
+  // Privacidad intacta: buscar_activos sigue SIN exponer notes ni cadastralRef tras guardarlos
+  const foundViv = MP.aiTools.searchPortfolioItems(state, { consulta: 'Málaga' });
+  assert.equal(foundViv.matchedCount, 1);
+  assert.equal(foundViv.items[0].areaSqm, 95);
+  assert.equal(foundViv.items[0].ownershipPct, 50);
+  assert.equal(foundViv.items[0].purchaseYear, 2021);
+  assert.equal(foundViv.items[0].notes, undefined);
+  assert.equal(foundViv.items[0].cadastralRef, undefined);
+
+  // 4. Crear inversión calculando value automáticamente desde shares * unitPrice
+  const invCall = MP.aiTools.executeToolCall('proponer_crear_activo', {
+    name: 'Apple Inc.',
+    category: 'inversiones',
+    ticker: 'AAPL',
+    shares: 10,
+    unitPrice: 210
+  }, state, { allowActions: true });
+  assert.equal(invCall.proposal.payload.item.value, 2100);
+
+  // 5. Actualizar pasivo con direction, paymentFrequency, originalDebt, dueDate y notes
+  const debtUpd = MP.aiTools.executeToolCall('proponer_actualizar_activo', {
+    itemId: 'demo_deu_viaje',
+    updates: {
+      paymentFrequency: 'trimestral',
+      originalDebt: 4000,
+      dueDate: '2028-01-15',
+      notes: 'Renegociado a trimestral'
+    }
+  }, state, { allowActions: true });
+  assert.equal(debtUpd.proposal.diff.paymentFrequency.to, 'trimestral');
+  assert.equal(debtUpd.proposal.diff.originalDebt.to, 4000);
+  assert.equal(debtUpd.proposal.diff.notes.to, 'Renegociado a trimestral');
+  assert.equal(MP.aiTools.applyProposedAction(state, debtUpd.proposal).ok, true);
+  const updatedDebt = state.items.find((i) => i.id === 'demo_deu_viaje');
+  assert.equal(updatedDebt.paymentFrequency, 'trimestral');
+  assert.equal(updatedDebt.notes, 'Renegociado a trimestral');
+
+  // 6. Edición previa de tarjeta update y cambio de categoría
+  const moveUpd = MP.aiTools.executeToolCall('proponer_actualizar_activo', {
+    itemId: 'demo_oth_btc',
+    updates: { category: 'inversiones', notes: 'Movido a bolsa/cripto' }
+  }, state, { allowActions: true });
+  assert.equal(moveUpd.proposal.diff.category.to, 'Inversiones y Bolsa');
+  MP.aiTools.rebuildActionFromEditedItem(state, moveUpd.proposal, {
+    ...moveUpd.proposal.payload.nextItem,
+    value: 35000
+  });
+  assert.equal(moveUpd.proposal.diff.value.to, 35000);
+  assert.equal(MP.aiTools.applyProposedAction(state, moveUpd.proposal).ok, true);
+  assert.equal(state.items.find((i) => i.id === 'demo_oth_btc').category, 'inversiones');
+  assert.equal(state.items.find((i) => i.id === 'demo_oth_btc').value, 35000);
+});

@@ -867,21 +867,51 @@
     const detailsRows = [];
     if (action.type === 'create' && action.payload?.item) {
       const it = action.payload.item;
-      const catLabel = utils.CATEGORIES?.[it.category]?.label || it.category;
+      const catLabel = utils.CATEGORIES?.[it.category]?.title || it.category;
       detailsRows.push(`<div class="ai-action-meta">${utils.escapeHtml(catLabel)} · ${utils.escapeHtml(action.payload.effectiveTag || it.tag || 'Auto')}</div>`);
       detailsRows.push(`<div class="ai-action-amount tabular">${utils.escapeHtml(utils.formatCurrency(it.value))}</div>`);
+      const extras = [];
+      if (it.ticker) extras.push(`$${it.ticker}`);
+      if (it.shares > 0 && it.unitPrice > 0) extras.push(`${it.shares} ud × ${utils.formatUnitPrice(it.unitPrice)}`);
+      if (it.originalCost > 0) extras.push(`Coste: ${utils.formatCurrency(it.originalCost)}`);
+      if (it.location) extras.push(it.location);
+      if (it.areaSqm > 0) extras.push(`${it.areaSqm} m²`);
+      if (it.ownershipPct > 0) extras.push(`${it.ownershipPct}% prop.`);
+      if (it.purchaseYear > 0) extras.push(`Compra ${it.purchaseYear}`);
+      if (it.monthlyRent > 0) extras.push(`Alquiler ${utils.formatCurrency(it.monthlyRent)}/mes`);
+      if (it.annualExpenses !== undefined) extras.push(`Gastos ${utils.formatCurrency(it.annualExpenses)}/año`);
+      if (it.cadastralRef) extras.push(`Catastro: ${it.cadastralRef}`);
+      if (it.category === 'pasivos') {
+        extras.push(it.direction === 'cobrar' ? 'A cobrar' : 'A pagar');
+        if (it.installmentAmount > 0) extras.push(`Cuota ${utils.formatCurrency(it.installmentAmount)}${it.paymentFrequency ? ` (${it.paymentFrequency})` : ''}`);
+        if (it.interestRate !== undefined) extras.push(`${it.interestRate}% TAE`);
+        if (it.originalDebt > 0) extras.push(`Original ${utils.formatCurrency(it.originalDebt)}`);
+        if (it.dueDate) extras.push(`Fin ${utils.formatDateES(it.dueDate)}`);
+      }
+      if (it.date && it.date !== utils.getTodayISO()) extras.push(`Fecha ${utils.formatDateES(it.date)}`);
+      if (extras.length > 0) {
+        detailsRows.push(`<div class="ai-action-extra tabular">${utils.escapeHtml(extras.join(' · '))}</div>`);
+      }
+      if (it.notes) {
+        detailsRows.push(`<div class="ai-action-note">Nota: ${utils.escapeHtml(it.notes)}</div>`);
+      }
     } else if (action.type === 'update' && action.diff) {
       Object.entries(action.diff).forEach(([field, change]) => {
         const labelMap = {
-          value: 'Importe', name: 'Nombre', tag: 'Etiqueta', originalCost: 'Coste original',
-          ticker: 'Ticker', shares: 'Unidades', unitPrice: 'Precio ud.', location: 'Ubicación',
-          monthlyRent: 'Alquiler/mes', installmentAmount: 'Cuota', interestRate: 'TAE %',
+          value: 'Importe', name: 'Nombre', category: 'Categoría', tag: 'Etiqueta', notes: 'Nota',
+          originalCost: 'Coste original', ticker: 'Ticker', shares: 'Unidades', unitPrice: 'Precio ud.',
+          location: 'Ubicación', cadastralRef: 'Catastro', areaSqm: 'Superficie', ownershipPct: 'Propiedad',
+          monthlyRent: 'Alquiler/mes', annualExpenses: 'Gastos/año', purchaseYear: 'Año compra',
+          direction: 'Tipo', paymentFrequency: 'Periodicidad', installmentAmount: 'Cuota',
+          interestRate: 'TAE', originalDebt: 'Deuda original', dueDate: 'Vencimiento',
           date: 'Fecha', groupByTag: 'Agrupar', includeInPortfolio: 'En cartera'
         };
         const fmtVal = (v) => {
-          if (field === 'value' || field === 'originalCost' || field === 'monthlyRent' || field === 'installmentAmount') {
+          if (field === 'value' || field === 'originalCost' || field === 'monthlyRent' || field === 'annualExpenses' || field === 'installmentAmount' || field === 'originalDebt') {
             return utils.formatCurrency(v);
           }
+          if (field === 'areaSqm') return `${v} m²`;
+          if (field === 'ownershipPct' || field === 'interestRate') return v === '—' ? '—' : `${v}%`;
           if (typeof v === 'boolean') return v ? 'Sí' : 'No';
           return String(v);
         };
@@ -890,7 +920,7 @@
         );
       });
     } else if (action.type === 'delete' && action.payload) {
-      const catLabel = utils.CATEGORIES?.[action.payload.category]?.label || action.payload.category;
+      const catLabel = utils.CATEGORIES?.[action.payload.category]?.title || action.payload.category;
       detailsRows.push(`<div class="ai-action-meta">${utils.escapeHtml(catLabel)} · ${utils.escapeHtml(utils.formatCurrency(action.payload.value))}</div>`);
     } else if (action.type === 'snapshot' && action.payload) {
       detailsRows.push(`<div class="ai-action-meta">Patrimonio neto: <strong class="tabular">${utils.escapeHtml(utils.formatCurrency(action.payload.totalNet))}</strong></div>`);
@@ -930,10 +960,16 @@
       `;
     }
 
+    const isEditable = action.status === 'pending' && (action.type === 'create' || action.type === 'update');
+    const editBtnHtml = isEditable
+      ? `<button type="button" class="ai-action-edit-btn" data-ai-edit="${utils.escapeHtml(action.id)}">Revisar / Editar</button>`
+      : '';
+
     return `
-      <div class="ai-action-card ${typeMeta.cls}" data-action-id="${utils.escapeHtml(action.id)}">
+      <div class="ai-action-card ${typeMeta.cls}${isEditable ? ' is-editable' : ''}" data-action-id="${utils.escapeHtml(action.id)}"${isEditable ? ` data-ai-edit-card="${utils.escapeHtml(action.id)}"` : ''}>
         <div class="ai-action-head">
           <span class="ai-action-badge">${utils.escapeHtml(typeMeta.badge)}</span>
+          ${editBtnHtml}
         </div>
         <div class="ai-action-summary">${utils.escapeHtml(action.summary)}</div>
         ${detailsRows.join('')}
@@ -1265,6 +1301,25 @@
       if (found) return found;
     }
     return null;
+  }
+
+  function handleEditPendingAction(actionId) {
+    const action = findActionInCurrentConv(actionId);
+    if (!action || action.status !== 'pending') return;
+    if (action.type !== 'create' && action.type !== 'update') return;
+    const draftItem = action.type === 'create' ? action.payload?.item : action.payload?.nextItem;
+    if (!draftItem || !host?.openAiActionEditor) return;
+
+    host.openAiActionEditor(draftItem, {
+      title: action.type === 'create' ? 'Revisar nuevo elemento' : 'Revisar cambios propuestos',
+      saveLabel: 'Aplicar a tarjeta',
+      onSaveDraft: async (editedItem) => {
+        aiTools.rebuildActionFromEditedItem(host.getState(), action, editedItem);
+        await persistCurrentConversation();
+        renderChatView();
+        host.showToast('Tarjeta actualizada. Pulsa Confirmar para guardarla.', 'info');
+      }
+    });
   }
 
   async function handleActionDecision(actionId, confirm) {
@@ -1615,6 +1670,16 @@
         const discardBtn = e.target.closest('[data-ai-discard]');
         if (discardBtn) {
           handleActionDecision(discardBtn.dataset.aiDiscard, false);
+          return;
+        }
+        const editBtn = e.target.closest('[data-ai-edit]');
+        if (editBtn) {
+          handleEditPendingAction(editBtn.dataset.aiEdit);
+          return;
+        }
+        const editCard = e.target.closest('[data-ai-edit-card]');
+        if (editCard && !e.target.closest('button, a')) {
+          handleEditPendingAction(editCard.dataset.aiEditCard);
         }
       });
     }

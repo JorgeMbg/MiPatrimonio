@@ -320,6 +320,7 @@
         persistState,
         executeAiAction,
         executeAiActionsBatch,
+        openAiActionEditor: (draftItem, opts) => itemModal.openDraftItemModal(draftItem, opts),
         onAiSettingsChanged: () => {
           syncAiNavVisibility();
           renderSettingsView();

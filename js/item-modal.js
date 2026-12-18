@@ -11,6 +11,9 @@
   let logoPreviewTimer = null;
   let itemModalFocusTimer = null;
   let savingItem = false;
+  let draftSaveCallback = null;
+  let draftProposedTag = '';
+  let draftProposedCat = '';
 
   // Caché de totales de cartera mientras el modal está abierto (evita recalcular en cada tecla)
   let cachedItemsRef = null;
@@ -50,6 +53,9 @@
   function cleanup() {
     clearTimeout(itemModalFocusTimer);
     itemModalFocusTimer = null;
+    draftSaveCallback = null;
+    draftProposedTag = '';
+    draftProposedCat = '';
     clearLogoTimer();
     invalidateTotalsCache();
   }
@@ -187,8 +193,28 @@
       frag.appendChild(btn);
     });
 
-    // 2. Chips personalizados del usuario
+    // 2. Chips personalizados del usuario (+ etiqueta nueva propuesta por IA en modo borrador)
     const presetNorms = new Set(presets.map((p) => utils.normalizeText(p).trim()));
+    const customNorms = new Set(customs.map((t) => utils.normalizeText(t).trim()));
+    if (
+      draftProposedTag &&
+      cat === draftProposedCat &&
+      !presetNorms.has(utils.normalizeText(draftProposedTag).trim()) &&
+      !customNorms.has(utils.normalizeText(draftProposedTag).trim())
+    ) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `tag-chip is-custom ${selectedManualTag === draftProposedTag ? 'is-active' : ''}`;
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', String(selectedManualTag === draftProposedTag));
+      btn.textContent = `${draftProposedTag} (nueva)`;
+      btn.addEventListener('click', () => {
+        selectedManualTag = draftProposedTag;
+        renderItemTagSelector();
+      });
+      frag.appendChild(btn);
+    }
+
     customs
       .filter((tagName) => !presetNorms.has(utils.normalizeText(tagName).trim()))
       .forEach((tagName) => {
@@ -546,17 +572,13 @@
     updateInvestmentMetricsPreview();
   }
 
-  function openItemModal(editId = null) {
-    const state = getState();
-    const isEdit = Boolean(editId);
-    const item = isEdit ? state.items.find((i) => i.id === editId) : null;
+  function populateModalFields(item, { title, saveLabel, showDelete, fieldId = '' }) {
     invalidateTotalsCache();
-
-    $('item-modal-title').textContent = isEdit ? 'Editar Elemento' : 'Nuevo Elemento';
-    $('btn-save-item').textContent = isEdit ? 'Guardar' : 'Añadir';
-    $('item-id').value = item ? item.id : '';
-    $('item-name').value = item ? item.name : '';
-    $('item-category').value = item ? item.category : 'cuentas';
+    $('item-modal-title').textContent = title;
+    $('btn-save-item').textContent = saveLabel;
+    $('item-id').value = fieldId;
+    $('item-name').value = item ? (item.name || '') : '';
+    $('item-category').value = item ? (item.category || 'cuentas') : 'cuentas';
     $('item-ticker').value = item?.ticker || '';
     $('item-shares').value = item?.shares ?? '';
     $('item-unit-price').value = item?.unitPrice ?? '';
@@ -572,7 +594,7 @@
     $('item-housing-rent').value = item?.monthlyRent ?? '';
     $('item-housing-expenses').value = item?.annualExpenses ?? '';
     $('item-housing-year').value = item?.purchaseYear ?? '';
-    $('item-value').value = item ? item.value : '';
+    $('item-value').value = item && item.value !== undefined ? item.value : '';
     $('item-original-cost').value = item?.originalCost ?? '';
     $('item-include-portfolio').checked = item ? (item.includeInPortfolio !== false) : true;
     $('item-group-by-tag').checked = item ? (item.groupByTag !== false) : true;
@@ -580,7 +602,7 @@
     $('item-date').classList.remove('is-auto-updated');
     $('item-notes').value = item?.notes || '';
     updateNotesCounter();
-    $('item-delete-wrap').classList.toggle('hidden', !isEdit);
+    $('item-delete-wrap').classList.toggle('hidden', !showDelete);
     selectedManualTag = item?.tag || '';
     selectedDebtDirection = item?.direction === 'cobrar' ? 'cobrar' : 'pagar';
     dateManuallyEdited = false;
@@ -589,6 +611,23 @@
     syncItemFormFields();
     updateModalLogoPreview(true);
     $('form-item').scrollTop = 0;
+  }
+
+  function openItemModal(editId = null) {
+    const state = getState();
+    const isEdit = Boolean(editId);
+    const item = isEdit ? state.items.find((i) => i.id === editId) : null;
+    draftSaveCallback = null;
+    draftProposedTag = '';
+    draftProposedCat = '';
+
+    populateModalFields(item, {
+      title: isEdit ? 'Editar Elemento' : 'Nuevo Elemento',
+      saveLabel: isEdit ? 'Guardar' : 'Añadir',
+      showDelete: isEdit,
+      fieldId: item ? item.id : ''
+    });
+
     host.openModal('modal-item');
     clearTimeout(itemModalFocusTimer);
     if (!isEdit) {
@@ -599,6 +638,22 @@
         }
       }, 280);
     }
+  }
+
+  function openDraftItemModal(draftItem, { title = 'Revisar propuesta IA', saveLabel = 'Aplicar a tarjeta', onSaveDraft } = {}) {
+    if (!draftItem || typeof onSaveDraft !== 'function') return;
+    draftSaveCallback = onSaveDraft;
+    draftProposedTag = typeof draftItem.tag === 'string' ? draftItem.tag.trim() : '';
+    draftProposedCat = draftItem.category || 'cuentas';
+
+    populateModalFields(draftItem, {
+      title,
+      saveLabel,
+      showDelete: false,
+      fieldId: draftItem.id || ''
+    });
+
+    host.openModal('modal-item');
   }
 
   function readOptionalNumberField(elId, { min = 0, max = 1e12, strictMin = false, integer = false, errorMsg }) {
@@ -768,8 +823,9 @@
       purchaseYear = yrRes.value;
     }
 
-    const existingItem = id ? state.items.find((i) => i.id === id) : null;
-    if (id && !existingItem) {
+    const isDraftMode = typeof draftSaveCallback === 'function';
+    const existingItem = (!isDraftMode && id) ? state.items.find((i) => i.id === id) : null;
+    if (!isDraftMode && id && !existingItem) {
       host.closeModal('modal-item');
       host.renderAll();
       host.showToast('Este elemento ya no existe (puede haberse eliminado en otra pestaña).', 'error');
@@ -805,6 +861,16 @@
       notes: $('item-notes').value,
       date
     });
+
+    if (isDraftMode) {
+      const cb = draftSaveCallback;
+      draftSaveCallback = null;
+      draftProposedTag = '';
+      draftProposedCat = '';
+      host.closeModal('modal-item');
+      cb(next);
+      return;
+    }
 
     savingItem = true;
     try {
@@ -946,6 +1012,7 @@
     init,
     bindEvents,
     openItemModal,
+    openDraftItemModal,
     cleanup,
     clearLogoTimer,
     invalidateTotalsCache
