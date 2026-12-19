@@ -5,6 +5,13 @@
   const REQUEST_TIMEOUT_MS = 40000;
   const MAX_TOOL_ROUNDS = 5;
   const MAX_HISTORY_TURNS = 16;
+  const DEFAULT_PRIORITY_ORDER = ['k1_primary', 'k1_fallback', 'k2_primary', 'k2_fallback'];
+  const PRIORITY_SLOT_LABELS = {
+    k1_primary: 'Clave 1 · Opción 1',
+    k1_fallback: 'Clave 1 · Opción 2',
+    k2_primary: 'Clave 2 · Opción 1',
+    k2_fallback: 'Clave 2 · Opción 2'
+  };
 
   const PROVIDERS = {
     gemini: {
@@ -94,8 +101,28 @@
   let loadedRealHistory = false;
   let isSending = false;
   let activeAbortController = null;
-  let cachedModels = [];
-  let cachedModelsProvider = '';
+  const cachedModelsByKey = {
+    1: { provider: '', models: [] },
+    2: { provider: '', models: [] }
+  };
+  let draftPriorityOrder = [...DEFAULT_PRIORITY_ORDER];
+
+  function normalizePriorityOrder(rawOrder) {
+    if (MP.storage && typeof MP.storage.normalizeAiPriorityOrder === 'function') {
+      return MP.storage.normalizeAiPriorityOrder(rawOrder);
+    }
+    const valid = new Set(DEFAULT_PRIORITY_ORDER);
+    const out = [];
+    if (Array.isArray(rawOrder)) {
+      rawOrder.forEach((slot) => {
+        if (typeof slot === 'string' && valid.has(slot) && !out.includes(slot)) out.push(slot);
+      });
+    }
+    DEFAULT_PRIORITY_ORDER.forEach((slot) => {
+      if (!out.includes(slot)) out.push(slot);
+    });
+    return out;
+  }
 
   function isNoAccessOrZeroQuotaMessage(msg) {
     const text = String(msg || '').toLowerCase();
@@ -136,17 +163,63 @@
     const st = host?.getState ? host.getState() : null;
     const raw = st?.settings?.ai || {};
     const provider = PROVIDERS[raw.provider] ? raw.provider : 'gemini';
+    const provider2 = PROVIDERS[raw.provider2] ? raw.provider2 : 'gemini';
     return {
       enabled: Boolean(raw.enabled),
       provider,
       apiKey: typeof raw.apiKey === 'string' ? raw.apiKey.trim() : '',
       model: typeof raw.model === 'string' ? raw.model.trim() : '',
       fallbackModel: typeof raw.fallbackModel === 'string' ? raw.fallbackModel.trim() : '',
+      dualKeysEnabled: Boolean(raw.dualKeysEnabled),
+      provider2,
+      apiKey2: typeof raw.apiKey2 === 'string' ? raw.apiKey2.trim() : '',
+      model2: typeof raw.model2 === 'string' ? raw.model2.trim() : '',
+      fallbackModel2: typeof raw.fallbackModel2 === 'string' ? raw.fallbackModel2.trim() : '',
+      priorityOrder: normalizePriorityOrder(raw.priorityOrder),
       autoFallback: raw.autoFallback !== false,
       allowReadPortfolio: raw.allowReadPortfolio !== false,
       allowActions: raw.allowActions !== false,
       anonymizeNames: Boolean(raw.anonymizeNames)
     };
+  }
+
+  function buildExecutionChain(settings) {
+    const s = settings || {};
+    const prov1 = PROVIDERS[s.provider] ? s.provider : 'gemini';
+    const key1 = typeof s.apiKey === 'string' ? s.apiKey.trim() : '';
+    const model1 = typeof s.model === 'string' ? s.model.trim() : '';
+    const fb1 = typeof s.fallbackModel === 'string' ? s.fallbackModel.trim() : '';
+
+    const dualOn = Boolean(s.dualKeysEnabled);
+    const prov2 = PROVIDERS[s.provider2] ? s.provider2 : 'gemini';
+    const key2 = typeof s.apiKey2 === 'string' ? s.apiKey2.trim() : '';
+    const model2 = typeof s.model2 === 'string' ? s.model2.trim() : '';
+    const fb2 = typeof s.fallbackModel2 === 'string' ? s.fallbackModel2.trim() : '';
+
+    const slotMap = {
+      k1_primary: { slot: 'k1_primary', keyIndex: 1, provider: prov1, apiKey: key1, model: model1 },
+      k1_fallback: { slot: 'k1_fallback', keyIndex: 1, provider: prov1, apiKey: key1, model: fb1 },
+      k2_primary: { slot: 'k2_primary', keyIndex: 2, provider: prov2, apiKey: key2, model: model2 },
+      k2_fallback: { slot: 'k2_fallback', keyIndex: 2, provider: prov2, apiKey: key2, model: fb2 }
+    };
+
+    const order = dualOn ? normalizePriorityOrder(s.priorityOrder) : ['k1_primary', 'k1_fallback'];
+    const seen = new Set();
+    const chain = [];
+
+    for (const slot of order) {
+      const entry = slotMap[slot];
+      if (!entry || !entry.apiKey || !entry.model) continue;
+      const dedupKey = `${entry.provider}::${entry.apiKey}::${entry.model}`;
+      if (seen.has(dedupKey)) continue;
+      seen.add(dedupKey);
+      chain.push(entry);
+    }
+
+    if (s.autoFallback === false && chain.length > 1) {
+      return [chain[0]];
+    }
+    return chain;
   }
 
   function getVaultKeyForStore() {
@@ -271,7 +344,7 @@
     return headers;
   }
 
-  async function fetchAvailableModels(providerId, apiKey, externalSignal = null) {
+  async function fetchAvailableModels(providerId, apiKey, externalSignal = null, keyIndex = 1) {
     const cleanKey = String(apiKey || '').trim();
     const meta = getProviderMeta(providerId);
     if (!cleanKey) {
@@ -350,8 +423,8 @@
         filtered = filtered.slice(0, 120);
       }
 
-      cachedModels = filtered;
-      cachedModelsProvider = meta.id;
+      const cacheSlot = keyIndex === 2 ? 2 : 1;
+      cachedModelsByKey[cacheSlot] = { provider: meta.id, models: filtered };
       return filtered;
     } catch (err) {
       if (err?.name === 'AbortError') {
@@ -764,6 +837,37 @@
     return finalizeTurnResult(finalText, proposals, accessedScopes, activeModel);
   }
 
+  function formatAccessedScopesLabel(accessedScopes) {
+    const raw = Array.isArray(accessedScopes) ? accessedScopes.filter((s) => typeof s === 'string' && s.trim()) : [];
+    if (raw.length === 0) return 'Sin consultar tus datos';
+
+    const singleNames = [];
+    const otherScopes = [];
+    for (const scope of raw) {
+      const m = scope.match(/^1 activo \((.+)\)$/);
+      if (m) {
+        singleNames.push(m[1].trim());
+      } else if (!otherScopes.includes(scope)) {
+        otherScopes.push(scope);
+      }
+    }
+
+    const parts = [...otherScopes];
+    if (singleNames.length === 1) {
+      parts.push(`1 activo (${singleNames[0]})`);
+    } else if (singleNames.length === 2) {
+      const short = singleNames.map((n) => (n.length > 18 ? `${n.slice(0, 17).trim()}…` : n));
+      parts.push(`2 activos (${short.join(', ')})`);
+    } else if (singleNames.length >= 3) {
+      parts.push(`${singleNames.length} activos`);
+    }
+
+    const capped = parts.length > 3
+      ? [...parts.slice(0, 3), `+${parts.length - 3} más`]
+      : parts;
+    return `Consultó: ${capped.join(' · ')}`;
+  }
+
   function finalizeTurnResult(finalText, proposals, accessedScopes, activeModel) {
     let text = finalText;
     if (!text) {
@@ -774,9 +878,7 @@
       }
     }
     const privacyUsedData = accessedScopes.length > 0;
-    const privacyLabel = privacyUsedData
-      ? `Consultó: ${accessedScopes.join(' · ')}`
-      : 'Sin consultar tus datos';
+    const privacyLabel = formatAccessedScopesLabel(accessedScopes);
 
     return {
       text,
@@ -787,15 +889,94 @@
     };
   }
 
+  function isFailoverEligibleError(err, currentStep, nextStep) {
+    if (!nextStep) return false;
+    if (err?.name === 'AbortError') return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+
+    const status = Number(err?.status || 0);
+    if (status === 429 || status === 503 || status === 529 || status === 402 || status === 403 || status === 404) {
+      return true;
+    }
+    if (status === 400 && isNoAccessOrZeroQuotaMessage(err?.message)) {
+      return true;
+    }
+    if (status === 401) {
+      return nextStep.apiKey !== currentStep.apiKey;
+    }
+    if (status === 0) {
+      return nextStep.provider !== currentStep.provider || nextStep.apiKey !== currentStep.apiKey;
+    }
+    return false;
+  }
+
+  async function runSingleProviderTurn(step, params) {
+    const stepSettings = {
+      ...params.settings,
+      provider: step.provider,
+      apiKey: step.apiKey,
+      model: step.model,
+      fallbackModel: '',
+      autoFallback: false
+    };
+    const meta = getProviderMeta(step.provider);
+    if (meta.protocol === 'anthropic') {
+      return runAnthropicProtocol({ ...params, settings: stepSettings });
+    }
+    if (meta.protocol === 'openai') {
+      return runOpenAiCompatibleProtocol({ ...params, settings: stepSettings });
+    }
+    return runGeminiProtocol({ ...params, settings: stepSettings });
+  }
+
   async function runAiTurn(params) {
-    const providerId = params.settings?.provider || 'gemini';
-    if (!params.settings?.model) {
+    const chain = buildExecutionChain(params.settings);
+    if (chain.length === 0) {
       throw new Error('No hay ningún modelo seleccionado. Abre Ajustes → Asistente IA y pulsa «Probar y cargar modelos».');
     }
-    const meta = getProviderMeta(providerId);
-    if (meta.protocol === 'anthropic') return runAnthropicProtocol(params);
-    if (meta.protocol === 'openai') return runOpenAiCompatibleProtocol(params);
-    return runGeminiProtocol(params);
+
+    const failedAuthKeys = new Set();
+    let lastError = null;
+
+    for (let i = 0; i < chain.length; i++) {
+      const step = chain[i];
+      if (failedAuthKeys.has(step.apiKey)) continue;
+
+      try {
+        const res = await runSingleProviderTurn(step, params);
+        const usedFallback = i > 0;
+        const provMeta = getProviderMeta(step.provider);
+        return {
+          ...res,
+          providerUsed: step.provider,
+          modelUsed: step.model,
+          slotUsed: step.slot,
+          usedFallback,
+          fallbackLabel: usedFallback ? `Respaldo: ${provMeta.shortLabel} · ${step.model}` : ''
+        };
+      } catch (err) {
+        if (err && typeof err === 'object') {
+          err.providerId = step.provider;
+        }
+        lastError = err;
+        if (Number(err?.status) === 401) {
+          failedAuthKeys.add(step.apiKey);
+        }
+        let nextStep = null;
+        for (let j = i + 1; j < chain.length; j++) {
+          if (!failedAuthKeys.has(chain[j].apiKey)) {
+            nextStep = chain[j];
+            break;
+          }
+        }
+        if (isFailoverEligibleError(err, step, nextStep)) {
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    throw lastError || new Error('No se pudo completar la consulta con los modelos configurados.');
   }
 
   // =========================================================================
@@ -1010,14 +1191,21 @@
 
     if (!setupEmpty || !chatShell || !messagesEl) return;
 
-    const isConfigured = Boolean(settings.apiKey && settings.model);
+    const chain = buildExecutionChain(settings);
+    const isConfigured = chain.length > 0;
     setupEmpty.classList.toggle('hidden', isConfigured);
     chatShell.classList.toggle('hidden', !isConfigured);
     if (demoNote) demoNote.classList.toggle('hidden', !isDemo());
 
     if (modelPill) {
-      const provMeta = getProviderMeta(settings.provider);
-      modelPill.textContent = settings.model ? `${provMeta.shortLabel} · ${settings.model}` : 'Sin modelo';
+      if (chain.length > 0) {
+        const first = chain[0];
+        const provMeta = getProviderMeta(first.provider);
+        const extraCount = settings.dualKeysEnabled && chain.length > 1 ? ` (+${chain.length - 1})` : '';
+        modelPill.textContent = `${provMeta.shortLabel} · ${first.model}${extraCount}`;
+      } else {
+        modelPill.textContent = 'Sin modelo';
+      }
     }
 
     if (!isConfigured) return;
@@ -1090,11 +1278,17 @@
           const privacyHtml = msg.privacyLabel
             ? `<div class="ai-privacy-pill ${msg.privacyUsedData ? 'is-read' : 'is-zero'}">${privacyIcon} ${utils.escapeHtml(msg.privacyLabel)}</div>`
             : '';
+          const fallbackHtml = msg.fallbackLabel
+            ? `<div class="ai-fallback-pill">↳ ${utils.escapeHtml(msg.fallbackLabel)}</div>`
+            : '';
+          const metaGroupHtml = (privacyHtml || fallbackHtml)
+            ? `<div class="ai-msg-footer-meta">${privacyHtml}${fallbackHtml}</div>`
+            : '';
           const copyHtml = msg.text && !msg.isError
             ? `<button type="button" class="ai-copy-btn" data-ai-copy="${utils.escapeHtml(msg.id)}" title="Copiar respuesta">Copiar</button>`
             : '';
-          const footerHtml = (privacyHtml || copyHtml)
-            ? `<div class="ai-msg-footer">${privacyHtml}${copyHtml}</div>`
+          const footerHtml = (metaGroupHtml || copyHtml)
+            ? `<div class="ai-msg-footer">${metaGroupHtml}${copyHtml}</div>`
             : '';
           bubble.innerHTML = `
             <div class="ai-msg-body">${formatAiTextToHtml(msg.text)}</div>
@@ -1121,7 +1315,7 @@
 
   async function onViewActivated() {
     const settings = getAiSettings();
-    if (!settings.apiKey || !settings.model) {
+    if (buildExecutionChain(settings).length === 0) {
       renderChatView();
       return;
     }
@@ -1156,7 +1350,8 @@
     if (!text || isSending) return;
 
     const settings = getAiSettings();
-    if (!settings.apiKey || !settings.model) {
+    const activeChain = buildExecutionChain(settings);
+    if (activeChain.length === 0) {
       host?.showToast('Configura primero tu clave API y modelo en Ajustes.', 'info');
       openSetupModal();
       return;
@@ -1210,12 +1405,14 @@
         privacyUsedData: result.privacyUsedData,
         privacyLabel: result.privacyLabel,
         modelUsed: result.modelUsed,
+        providerUsed: result.providerUsed,
+        fallbackLabel: result.fallbackLabel || '',
         createdAt: Date.now()
       });
       await persistCurrentConversation();
     } catch (err) {
       if (err?.name !== 'AbortError') {
-        const errPayload = buildProviderErrorPayload(err, settings.provider);
+        const errPayload = buildProviderErrorPayload(err, err?.providerId || activeChain[0]?.provider || settings.provider);
         conv.messages.push({
           id: utils.generateId('msg'),
           role: 'assistant',
@@ -1418,18 +1615,30 @@
   }
 
   // =========================================================================
-  // Modal: Configuración Multi-Proveedor (sin modelos genéricos antes de conectar)
+  // Modal: Configuración Multi-Proveedor (1 o 2 claves + prioridad 1 → 4)
   // =========================================================================
+  function getKeyDomRefs(keyIndex) {
+    const isSecond = keyIndex === 2;
+    return {
+      provSelect: $(isSecond ? 'ai-select-provider-2' : 'ai-select-provider'),
+      keyInput: $(isSecond ? 'ai-input-key-2' : 'ai-input-key'),
+      toggleBtn: $(isSecond ? 'btn-ai-toggle-key-2' : 'btn-ai-toggle-key'),
+      testBtn: $(isSecond ? 'btn-ai-test-key-2' : 'btn-ai-test-key'),
+      statusEl: $(isSecond ? 'ai-test-status-2' : 'ai-test-status'),
+      selPrimary: $(isSecond ? 'ai-select-model-2' : 'ai-select-model'),
+      selFallback: $(isSecond ? 'ai-select-fallback-2' : 'ai-select-fallback')
+    };
+  }
+
   function updatePrivacyNoticeForProvider(providerId) {
     const el = $('ai-privacy-notice-text');
     if (!el) return;
     const meta = getProviderMeta(providerId);
-    el.textContent = `Tu clave se guarda en este dispositivo (cifrada con AES-256 si activas bloqueo con PIN) y nunca entra en copias de seguridad. ${meta.privacyNote}`;
+    el.textContent = `Tus claves se guardan solo en este dispositivo (cifradas con AES-256 si activas bloqueo con PIN) y nunca entran en copias de seguridad. ${meta.privacyNote}`;
   }
 
-  function populateModelSelects(providerId, models, selectedPrimary, selectedFallback) {
-    const selPrimary = $('ai-select-model');
-    const selFallback = $('ai-select-fallback');
+  function populateModelSelectsForKey(keyIndex, providerId, models, selectedPrimary, selectedFallback) {
+    const { selPrimary, selFallback } = getKeyDomRefs(keyIndex);
     if (!selPrimary || !selFallback) return;
 
     const list = Array.isArray(models) ? models.slice() : [];
@@ -1442,11 +1651,14 @@
     ensurePresent(selectedFallback);
 
     if (list.length === 0) {
-      const emptyOpt = '<option value="">— Prueba tu clave para cargar modelos —</option>';
+      const emptyOpt = keyIndex === 2
+        ? '<option value="">— Prueba tu clave 2 para cargar modelos —</option>'
+        : '<option value="">— Prueba tu clave para cargar modelos —</option>';
       selPrimary.innerHTML = emptyOpt;
       selFallback.innerHTML = emptyOpt;
       selPrimary.disabled = true;
       selFallback.disabled = true;
+      renderPriorityList();
       return;
     }
 
@@ -1461,102 +1673,220 @@
     const defaults = pickDefaultModels(providerId, list);
     selPrimary.innerHTML = buildOptions(selectedPrimary || defaults.primary);
     selFallback.innerHTML = buildOptions(selectedFallback || defaults.fallback);
+    renderPriorityList();
+  }
+
+  function getSlotPreviewFromModal(slot) {
+    const isSecond = slot.startsWith('k2_');
+    const isFallback = slot.endsWith('_fallback');
+    const refs = getKeyDomRefs(isSecond ? 2 : 1);
+    const keyVal = String(refs.keyInput?.value || '').trim();
+    const provId = refs.provSelect?.value || 'gemini';
+    const modelVal = String((isFallback ? refs.selFallback?.value : refs.selPrimary?.value) || '').trim();
+    const provMeta = getProviderMeta(provId);
+
+    if (keyVal && modelVal) {
+      return {
+        slotLabel: PRIORITY_SLOT_LABELS[slot] || slot,
+        detailText: `${provMeta.shortLabel} · ${modelVal}`,
+        isEmpty: false
+      };
+    }
+    return {
+      slotLabel: PRIORITY_SLOT_LABELS[slot] || slot,
+      detailText: keyVal ? 'Falta cargar modelo' : 'Sin configurar',
+      isEmpty: true
+    };
+  }
+
+  function syncPriorityRowMetadata(listEl) {
+    if (!listEl) return;
+    const rows = Array.from(listEl.querySelectorAll('.ai-priority-row'));
+    rows.forEach((row, idx) => {
+      const rankEl = row.querySelector('.ai-priority-rank');
+      if (rankEl) rankEl.textContent = String(idx + 1);
+      const upBtn = row.querySelector('[data-priority-move-up]');
+      const downBtn = row.querySelector('[data-priority-move-down]');
+      if (upBtn) upBtn.disabled = idx === 0;
+      if (downBtn) downBtn.disabled = idx === rows.length - 1;
+    });
+  }
+
+  function renderPriorityList() {
+    const listEl = $('ai-priority-list');
+    if (!listEl) return;
+    if (!$('ai-toggle-dual-keys')?.checked) return;
+
+    draftPriorityOrder = normalizePriorityOrder(draftPriorityOrder);
+    listEl.innerHTML = draftPriorityOrder.map((slot, idx) => {
+      const info = getSlotPreviewFromModal(slot);
+      return `
+        <div class="ai-priority-row${info.isEmpty ? ' is-empty' : ''}" data-priority-slot="${utils.escapeHtml(slot)}">
+          <span class="ai-priority-handle" data-priority-drag="${utils.escapeHtml(slot)}" title="Arrastra para reordenar" aria-label="Arrastrar ${utils.escapeHtml(info.slotLabel)}">⠿</span>
+          <span class="ai-priority-rank tabular">${idx + 1}</span>
+          <div class="ai-priority-info">
+            <span class="ai-priority-slot">${utils.escapeHtml(info.slotLabel)}</span>
+            <span class="ai-priority-model">${utils.escapeHtml(info.detailText)}</span>
+          </div>
+          <div class="ai-priority-arrows">
+            <button type="button" class="ai-priority-move-btn" data-priority-move-up="${utils.escapeHtml(slot)}" aria-label="Subir prioridad"${idx === 0 ? ' disabled' : ''}>↑</button>
+            <button type="button" class="ai-priority-move-btn" data-priority-move-down="${utils.escapeHtml(slot)}" aria-label="Bajar prioridad"${idx === draftPriorityOrder.length - 1 ? ' disabled' : ''}>↓</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function movePrioritySlot(slot, delta) {
+    const idx = draftPriorityOrder.indexOf(slot);
+    if (idx === -1) return;
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= draftPriorityOrder.length) return;
+    const copy = draftPriorityOrder.slice();
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(nextIdx, 0, moved);
+    draftPriorityOrder = copy;
+    renderPriorityList();
+  }
+
+  function syncDualKeysUi() {
+    const dualOn = Boolean($('ai-toggle-dual-keys')?.checked);
+    $('ai-key1-card')?.classList.toggle('is-plain', !dualOn);
+    $('ai-key1-heading')?.classList.toggle('hidden', !dualOn);
+    const lblModel1 = $('ai-label-model-1');
+    if (lblModel1) lblModel1.textContent = dualOn ? 'OPCIÓN 1 (PRINCIPAL · CLAVE 1)' : 'MODELO PRINCIPAL';
+    const lblFb1 = $('ai-label-fallback-1');
+    if (lblFb1) lblFb1.textContent = dualOn ? 'OPCIÓN 2 (RESPALDO · CLAVE 1)' : 'MODELO DE RESPALDO (SI SE AGOTA LA CUOTA)';
+    $('ai-key2-section')?.classList.toggle('hidden', !dualOn);
+    $('ai-priority-section')?.classList.toggle('hidden', !dualOn);
+    if (dualOn) renderPriorityList();
   }
 
   function openSetupModal() {
     if (host?.guardNotDemoMode && host.guardNotDemoMode()) return;
     const settings = getAiSettings();
-    const provSelect = $('ai-select-provider');
-    if (provSelect) provSelect.value = settings.provider;
+    draftPriorityOrder = normalizePriorityOrder(settings.priorityOrder);
 
-    const keyInput = $('ai-input-key');
-    if (keyInput) {
-      keyInput.value = settings.apiKey;
-      keyInput.type = 'password';
+    const refs1 = getKeyDomRefs(1);
+    if (refs1.provSelect) refs1.provSelect.value = settings.provider;
+    if (refs1.keyInput) {
+      refs1.keyInput.value = settings.apiKey;
+      refs1.keyInput.type = 'password';
     }
-    const toggleVis = $('btn-ai-toggle-key');
-    if (toggleVis) toggleVis.textContent = 'Mostrar';
+    if (refs1.toggleBtn) refs1.toggleBtn.textContent = 'Mostrar';
+    if (refs1.statusEl) {
+      refs1.statusEl.textContent = settings.apiKey
+        ? 'Pulsa «Probar y cargar modelos» para refrescar la lista de tu cuenta.'
+        : 'Pega tu clave API y pulsa «Probar y cargar modelos».';
+    }
+
+    const refs2 = getKeyDomRefs(2);
+    if (refs2.provSelect) refs2.provSelect.value = settings.provider2;
+    if (refs2.keyInput) {
+      refs2.keyInput.value = settings.apiKey2;
+      refs2.keyInput.type = 'password';
+    }
+    if (refs2.toggleBtn) refs2.toggleBtn.textContent = 'Mostrar';
+    if (refs2.statusEl) {
+      refs2.statusEl.textContent = settings.apiKey2
+        ? 'Pulsa «Probar y cargar modelos» para refrescar la lista de tu cuenta 2.'
+        : 'Pega tu segunda clave API y pulsa «Probar y cargar modelos».';
+    }
+
+    const dualToggle = $('ai-toggle-dual-keys');
+    if (dualToggle) dualToggle.checked = Boolean(settings.dualKeysEnabled);
 
     $('ai-toggle-autofallback').checked = settings.autoFallback;
     $('ai-toggle-allow-read').checked = settings.allowReadPortfolio;
     $('ai-toggle-allow-actions').checked = settings.allowActions;
     $('ai-toggle-anonymize').checked = settings.anonymizeNames;
-    $('ai-test-status').textContent = settings.apiKey
-      ? 'Pulsa «Probar y cargar modelos» para refrescar la lista de tu cuenta.'
-      : 'Pega tu clave API y pulsa «Probar y cargar modelos».';
-    $('ai-disconnect-wrap')?.classList.toggle('hidden', !settings.apiKey);
+    $('ai-disconnect-wrap')?.classList.toggle('hidden', !settings.apiKey && !settings.apiKey2);
 
     updatePrivacyNoticeForProvider(settings.provider);
-    const modelsForProv = cachedModelsProvider === settings.provider ? cachedModels : [];
-    populateModelSelects(settings.provider, modelsForProv, settings.model, settings.fallbackModel);
+    const models1 = cachedModelsByKey[1].provider === settings.provider ? cachedModelsByKey[1].models : [];
+    populateModelSelectsForKey(1, settings.provider, models1, settings.model, settings.fallbackModel);
+    const models2 = cachedModelsByKey[2].provider === settings.provider2 ? cachedModelsByKey[2].models : [];
+    populateModelSelectsForKey(2, settings.provider2, models2, settings.model2, settings.fallbackModel2);
+    syncDualKeysUi();
     host?.openModal('modal-ai-setup');
   }
 
-  async function handleTestApiKey() {
-    const provSelect = $('ai-select-provider');
-    const keyInput = $('ai-input-key');
-    const statusEl = $('ai-test-status');
-    const testBtn = $('btn-ai-test-key');
-
-    const apiKey = String(keyInput?.value || '').trim();
+  async function handleTestApiKeyForSlot(keyIndex = 1) {
+    const refs = getKeyDomRefs(keyIndex);
+    const apiKey = String(refs.keyInput?.value || '').trim();
     if (!apiKey) {
-      if (statusEl) statusEl.textContent = 'Introduce primero una clave API.';
+      if (refs.statusEl) refs.statusEl.textContent = keyIndex === 2 ? 'Introduce primero la clave API 2.' : 'Introduce primero una clave API.';
       return null;
     }
 
-    const detected = detectProviderFromKey(apiKey, provSelect?.value || 'gemini');
-    if (provSelect) provSelect.value = detected;
-    updatePrivacyNoticeForProvider(detected);
+    const detected = detectProviderFromKey(apiKey, refs.provSelect?.value || 'gemini');
+    if (refs.provSelect) refs.provSelect.value = detected;
+    if (keyIndex === 1) updatePrivacyNoticeForProvider(detected);
 
     const meta = getProviderMeta(detected);
-    if (testBtn) testBtn.disabled = true;
-    if (statusEl) statusEl.textContent = `Conectando con ${meta.label}...`;
+    if (refs.testBtn) refs.testBtn.disabled = true;
+    if (refs.statusEl) refs.statusEl.textContent = `Conectando con ${meta.label}...`;
     try {
-      const models = await fetchAvailableModels(detected, apiKey);
+      const models = await fetchAvailableModels(detected, apiKey, null, keyIndex);
       if (models.length === 0) {
-        populateModelSelects(detected, [], '', '');
-        if (statusEl) statusEl.textContent = `Conexión correcta, pero no se detectaron modelos de texto en ${meta.label}.`;
+        populateModelSelectsForKey(keyIndex, detected, [], '', '');
+        if (refs.statusEl) refs.statusEl.textContent = `Conexión correcta, pero no se detectaron modelos de texto en ${meta.label}.`;
         return [];
       }
       const defaults = pickDefaultModels(detected, models);
       const currentSettings = getAiSettings();
-      const sameProv = currentSettings.provider === detected;
-      const preferredPrimary = sameProv && models.some((m) => m.id === currentSettings.model)
-        ? currentSettings.model
-        : defaults.primary;
-      const preferredFallback = sameProv && models.some((m) => m.id === currentSettings.fallbackModel)
-        ? currentSettings.fallbackModel
-        : defaults.fallback;
-      populateModelSelects(detected, models, preferredPrimary, preferredFallback);
-      if (statusEl) {
-        statusEl.textContent = `Conexión correcta con ${meta.label} ✓ · ${models.length} modelos cargados.`;
+      const prevProv = keyIndex === 2 ? currentSettings.provider2 : currentSettings.provider;
+      const prevPrimary = keyIndex === 2 ? currentSettings.model2 : currentSettings.model;
+      const prevFallback = keyIndex === 2 ? currentSettings.fallbackModel2 : currentSettings.fallbackModel;
+      const sameProv = prevProv === detected;
+      const preferredPrimary = sameProv && models.some((m) => m.id === prevPrimary) ? prevPrimary : defaults.primary;
+      const preferredFallback = sameProv && models.some((m) => m.id === prevFallback) ? prevFallback : defaults.fallback;
+      populateModelSelectsForKey(keyIndex, detected, models, preferredPrimary, preferredFallback);
+      if (refs.statusEl) {
+        refs.statusEl.textContent = `Conexión correcta con ${meta.label} ✓ · ${models.length} modelos cargados.`;
       }
       return models;
     } catch (err) {
-      populateModelSelects(detected, [], '', '');
-      if (statusEl) statusEl.textContent = err?.message || 'Error al probar la conexión.';
+      populateModelSelectsForKey(keyIndex, detected, [], '', '');
+      if (refs.statusEl) refs.statusEl.textContent = err?.message || 'Error al probar la conexión.';
       return null;
     } finally {
-      if (testBtn) testBtn.disabled = false;
+      if (refs.testBtn) refs.testBtn.disabled = false;
     }
   }
 
   async function handleSaveSetup() {
     if (host?.guardNotDemoMode && host.guardNotDemoMode()) return;
-    const provSelect = $('ai-select-provider');
-    const apiKey = String($('ai-input-key')?.value || '').trim().slice(0, 200);
-    let provider = detectProviderFromKey(apiKey, provSelect?.value || 'gemini');
-    if (provSelect) provSelect.value = provider;
+    const refs1 = getKeyDomRefs(1);
+    const apiKey = String(refs1.keyInput?.value || '').trim().slice(0, 200);
+    const provider = detectProviderFromKey(apiKey, refs1.provSelect?.value || 'gemini');
+    if (refs1.provSelect) refs1.provSelect.value = provider;
 
-    let model = String($('ai-select-model')?.value || '').trim().slice(0, 120);
-    let fallbackModel = String($('ai-select-fallback')?.value || '').trim().slice(0, 120);
+    let model = String(refs1.selPrimary?.value || '').trim().slice(0, 120);
+    let fallbackModel = String(refs1.selFallback?.value || '').trim().slice(0, 120);
 
-    // Si pegó una clave pero no pulsó "Probar", probar automáticamente para cargar el modelo real
+    // Si pegó una clave 1 pero no pulsó "Probar", probar automáticamente para cargar el modelo real
     if (apiKey && !model) {
-      const loaded = await handleTestApiKey();
+      const loaded = await handleTestApiKeyForSlot(1);
       if (!loaded || loaded.length === 0) return;
-      model = String($('ai-select-model')?.value || '').trim().slice(0, 120);
-      fallbackModel = String($('ai-select-fallback')?.value || '').trim().slice(0, 120);
+      model = String(refs1.selPrimary?.value || '').trim().slice(0, 120);
+      fallbackModel = String(refs1.selFallback?.value || '').trim().slice(0, 120);
+    }
+
+    const dualKeysEnabled = Boolean($('ai-toggle-dual-keys')?.checked);
+    const refs2 = getKeyDomRefs(2);
+    const apiKey2 = String(refs2.keyInput?.value || '').trim().slice(0, 200);
+    const provider2 = detectProviderFromKey(apiKey2, refs2.provSelect?.value || 'gemini');
+    if (refs2.provSelect) refs2.provSelect.value = provider2;
+
+    let model2 = String(refs2.selPrimary?.value || '').trim().slice(0, 120);
+    let fallbackModel2 = String(refs2.selFallback?.value || '').trim().slice(0, 120);
+
+    if (dualKeysEnabled && apiKey2 && !model2) {
+      const loaded2 = await handleTestApiKeyForSlot(2);
+      if (!loaded2 || loaded2.length === 0) return;
+      model2 = String(refs2.selPrimary?.value || '').trim().slice(0, 120);
+      fallbackModel2 = String(refs2.selFallback?.value || '').trim().slice(0, 120);
     }
 
     const autoFallback = Boolean($('ai-toggle-autofallback')?.checked);
@@ -1564,14 +1894,21 @@
     const allowActions = Boolean($('ai-toggle-allow-actions')?.checked);
     const anonymizeNames = Boolean($('ai-toggle-anonymize')?.checked);
 
+    const hasAnyKey = Boolean(apiKey || (dualKeysEnabled && apiKey2));
     const st = host.getState();
     const prevAi = JSON.parse(JSON.stringify(st.settings.ai || {}));
     st.settings.ai = {
-      enabled: apiKey ? true : Boolean(st.settings.ai?.enabled),
+      enabled: hasAnyKey ? true : Boolean(st.settings.ai?.enabled),
       provider,
       apiKey,
       model: apiKey ? model : '',
       fallbackModel: apiKey ? fallbackModel : '',
+      dualKeysEnabled,
+      provider2,
+      apiKey2,
+      model2: apiKey2 ? model2 : '',
+      fallbackModel2: apiKey2 ? fallbackModel2 : '',
+      priorityOrder: normalizePriorityOrder(draftPriorityOrder),
       autoFallback,
       allowReadPortfolio,
       allowActions,
@@ -1586,11 +1923,12 @@
     host.closeModal('modal-ai-setup');
     host.onAiSettingsChanged();
     renderChatView();
-    const meta = getProviderMeta(provider);
-    host.showToast(
-      apiKey ? `Asistente IA conectado con ${meta.label}.` : 'Ajustes del Asistente IA guardados.',
-      'success'
-    );
+    const activeChain = buildExecutionChain(st.settings.ai);
+    const firstMeta = getProviderMeta(activeChain[0]?.provider || provider);
+    const toastText = (dualKeysEnabled && apiKey && apiKey2)
+      ? `Asistente IA conectado con 2 claves (${activeChain.length} rutas activas).`
+      : (hasAnyKey ? `Asistente IA conectado con ${firstMeta.label}.` : 'Ajustes del Asistente IA guardados.');
+    host.showToast(toastText, 'success');
   }
 
   async function handleDisconnectAi() {
@@ -1602,17 +1940,23 @@
       enabled: false,
       apiKey: '',
       model: '',
-      fallbackModel: ''
+      fallbackModel: '',
+      dualKeysEnabled: false,
+      apiKey2: '',
+      model2: '',
+      fallbackModel2: '',
+      priorityOrder: [...DEFAULT_PRIORITY_ORDER]
     };
     if (!(await host.persistState())) {
       st.settings.ai = prevAi;
       return;
     }
-    cachedModels = [];
-    cachedModelsProvider = '';
+    cachedModelsByKey[1] = { provider: '', models: [] };
+    cachedModelsByKey[2] = { provider: '', models: [] };
+    draftPriorityOrder = [...DEFAULT_PRIORITY_ORDER];
     host.closeModal('modal-ai-setup');
     host.onAiSettingsChanged();
-    host.showToast('Clave borrada y Asistente IA desactivado.', 'info');
+    host.showToast('Claves borradas y Asistente IA desactivado.', 'info');
   }
 
   function clearTransientSession({ resetHistoryFlag = true } = {}) {
@@ -1759,39 +2103,127 @@
       });
     });
 
-    // Modal Configuración IA: auto-detección de proveedor + reset de modelos al cambiar proveedor
-    $('ai-input-key')?.addEventListener('input', (e) => {
-      const provSelect = $('ai-select-provider');
-      if (!provSelect) return;
-      const prevProv = provSelect.value;
-      const detected = detectProviderFromKey(e.target.value, prevProv);
-      if (detected !== prevProv) {
-        provSelect.value = detected;
-        updatePrivacyNoticeForProvider(detected);
-        populateModelSelects(detected, [], '', '');
-      }
-    });
+    // Modal Configuración IA: enlaces para Clave 1 y Clave 2
+    const bindKeySlotEvents = (keyIndex) => {
+      const refs = getKeyDomRefs(keyIndex);
+      refs.keyInput?.addEventListener('input', (e) => {
+        if (!refs.provSelect) return;
+        const prevProv = refs.provSelect.value;
+        const detected = detectProviderFromKey(e.target.value, prevProv);
+        if (detected !== prevProv) {
+          refs.provSelect.value = detected;
+          if (keyIndex === 1) updatePrivacyNoticeForProvider(detected);
+          populateModelSelectsForKey(keyIndex, detected, [], '', '');
+        } else {
+          renderPriorityList();
+        }
+      });
 
-    $('ai-select-provider')?.addEventListener('change', (e) => {
-      const nextProv = e.target.value;
-      updatePrivacyNoticeForProvider(nextProv);
-      const cachedForProv = cachedModelsProvider === nextProv ? cachedModels : [];
-      populateModelSelects(nextProv, cachedForProv, '', '');
-      const statusEl = $('ai-test-status');
-      if (statusEl) {
-        statusEl.textContent = `Pulsa «Probar y cargar modelos» para cargar los modelos de ${getProviderMeta(nextProv).label}.`;
-      }
-    });
+      refs.provSelect?.addEventListener('change', (e) => {
+        const nextProv = e.target.value;
+        if (keyIndex === 1) updatePrivacyNoticeForProvider(nextProv);
+        const cache = cachedModelsByKey[keyIndex];
+        const cachedForProv = cache.provider === nextProv ? cache.models : [];
+        populateModelSelectsForKey(keyIndex, nextProv, cachedForProv, '', '');
+        if (refs.statusEl) {
+          refs.statusEl.textContent = `Pulsa «Probar y cargar modelos» para cargar los modelos de ${getProviderMeta(nextProv).label}.`;
+        }
+      });
 
-    $('btn-ai-toggle-key')?.addEventListener('click', () => {
-      const keyInput = $('ai-input-key');
-      const btn = $('btn-ai-toggle-key');
-      if (!keyInput || !btn) return;
-      const showing = keyInput.type === 'text';
-      keyInput.type = showing ? 'password' : 'text';
-      btn.textContent = showing ? 'Mostrar' : 'Ocultar';
-    });
-    $('btn-ai-test-key')?.addEventListener('click', handleTestApiKey);
+      refs.selPrimary?.addEventListener('change', renderPriorityList);
+      refs.selFallback?.addEventListener('change', renderPriorityList);
+
+      refs.toggleBtn?.addEventListener('click', () => {
+        if (!refs.keyInput || !refs.toggleBtn) return;
+        const showing = refs.keyInput.type === 'text';
+        refs.keyInput.type = showing ? 'password' : 'text';
+        refs.toggleBtn.textContent = showing ? 'Mostrar' : 'Ocultar';
+      });
+
+      refs.testBtn?.addEventListener('click', () => handleTestApiKeyForSlot(keyIndex));
+    };
+
+    bindKeySlotEvents(1);
+    bindKeySlotEvents(2);
+
+    $('ai-toggle-dual-keys')?.addEventListener('change', syncDualKeysUi);
+
+    // Lista ordenable 1 → 4: flechas 1-toque + arrastrar táctil/ratón (Pointer Events)
+    const priorityListEl = $('ai-priority-list');
+    if (priorityListEl) {
+      priorityListEl.addEventListener('click', (e) => {
+        const upBtn = e.target.closest('[data-priority-move-up]');
+        if (upBtn) {
+          movePrioritySlot(upBtn.dataset.priorityMoveUp, -1);
+          return;
+        }
+        const downBtn = e.target.closest('[data-priority-move-down]');
+        if (downBtn) {
+          movePrioritySlot(downBtn.dataset.priorityMoveDown, 1);
+        }
+      });
+
+      let dragState = null;
+      priorityListEl.addEventListener('pointerdown', (e) => {
+        const handle = e.target.closest('[data-priority-drag]');
+        if (!handle) return;
+        const row = handle.closest('.ai-priority-row');
+        if (!row) return;
+        e.preventDefault();
+        try { handle.setPointerCapture?.(e.pointerId); } catch {}
+        row.classList.add('is-dragging');
+        dragState = {
+          pointerId: e.pointerId,
+          handle,
+          row,
+          slot: row.dataset.prioritySlot
+        };
+      });
+
+      priorityListEl.addEventListener('pointermove', (e) => {
+        if (!dragState || e.pointerId !== dragState.pointerId) return;
+        e.preventDefault();
+        const rows = Array.from(priorityListEl.querySelectorAll('.ai-priority-row'));
+        const currentIdx = rows.indexOf(dragState.row);
+        if (currentIdx === -1) return;
+
+        let targetIdx = currentIdx;
+        for (let i = 0; i < rows.length; i++) {
+          if (i === currentIdx) continue;
+          const rect = rows[i].getBoundingClientRect();
+          const midY = rect.top + rect.height / 2;
+          if (i < currentIdx && e.clientY < midY) {
+            targetIdx = i;
+            break;
+          }
+          if (i > currentIdx && e.clientY > midY) {
+            targetIdx = i;
+          }
+        }
+
+        if (targetIdx !== currentIdx) {
+          if (targetIdx < currentIdx) {
+            priorityListEl.insertBefore(dragState.row, rows[targetIdx]);
+          } else {
+            priorityListEl.insertBefore(dragState.row, rows[targetIdx].nextSibling);
+          }
+          draftPriorityOrder = Array.from(priorityListEl.querySelectorAll('.ai-priority-row'))
+            .map((el) => el.dataset.prioritySlot);
+          syncPriorityRowMetadata(priorityListEl);
+        }
+      });
+
+      const finishDrag = (e) => {
+        if (!dragState || (e && e.pointerId !== dragState.pointerId)) return;
+        dragState.row.classList.remove('is-dragging');
+        try { dragState.handle.releasePointerCapture?.(dragState.pointerId); } catch {}
+        dragState = null;
+        renderPriorityList();
+      };
+      priorityListEl.addEventListener('pointerup', finishDrag);
+      priorityListEl.addEventListener('pointercancel', finishDrag);
+    }
+
     $('btn-save-ai-setup')?.addEventListener('click', handleSaveSetup);
     $('form-ai-setup')?.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1805,6 +2237,8 @@
     getProviderMeta,
     detectProviderFromKey,
     buildProviderErrorPayload,
+    buildExecutionChain,
+    formatAccessedScopesLabel,
     getCleanHistoryMessages,
     init,
     bindEvents,

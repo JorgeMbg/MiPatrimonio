@@ -1778,3 +1778,138 @@ test('ai-tools.js y ai-chat.js v56: lotes en tarjetas individuales editables, hi
   assert.equal(vgTags.has('ETF'), true);
   assert.equal(vgTags.has('Fondo indexado'), true);
 });
+
+test('ai-chat.js y storage.js v57: pastilla de consultas compacta, 2 API keys con orden 1→4 y failover real entre proveedores', async () => {
+  const fetchCalls = [];
+  let mockHandler = async () => ({ ok: true, status: 200, json: async () => ({}) });
+  const { MP } = loadAppModules({
+    fetchImpl: async (url, opts) => {
+      fetchCalls.push({ url, opts });
+      return mockHandler(url, opts);
+    }
+  });
+
+  // 1. formatAccessedScopesLabel compacta múltiples "1 activo (...)" en un resumen limpio de 1 línea
+  assert.equal(MP.aiChat.formatAccessedScopesLabel([]), 'Sin consultar tus datos');
+  assert.equal(
+    MP.aiChat.formatAccessedScopesLabel(['1 activo (BBVA Cuenta Nómina)']),
+    'Consultó: 1 activo (BBVA Cuenta Nómina)'
+  );
+  assert.equal(
+    MP.aiChat.formatAccessedScopesLabel(['1 activo (BBVA)', '1 activo (Revolut)']),
+    'Consultó: 2 activos (BBVA, Revolut)'
+  );
+  assert.equal(
+    MP.aiChat.formatAccessedScopesLabel([
+      'Cuentas Bancarias',
+      '1 activo (BBVA Cuenta Nómina)',
+      '1 activo (Santander Cuenta Principal)',
+      '1 activo (Sabadell)',
+      '1 activo (Caixa)',
+      '1 activo (Bankinter)',
+      '1 activo (ING)',
+      '1 activo (Revolut)'
+    ]),
+    'Consultó: Cuentas Bancarias · 7 activos'
+  );
+
+  // 2. normalizeAiSettings valida dualKeysEnabled, Clave 2 y priorityOrder sin fugar claves en backups
+  const normAi = MP.storage.normalizeAiSettings({
+    enabled: true,
+    provider: 'gemini',
+    apiKey: 'AIzaKeyOne',
+    model: 'gemini-4-hydrogen',
+    fallbackModel: 'gemini-3.5-flash-lite',
+    dualKeysEnabled: true,
+    provider2: 'openai',
+    apiKey2: 'sk-KeyTwo',
+    model2: 'gpt-4.1',
+    fallbackModel2: 'gpt-4o-mini',
+    priorityOrder: ['k2_primary', 'k1_primary', 'invalid_slot', 'k2_primary']
+  });
+  assert.equal(normAi.dualKeysEnabled, true);
+  assert.equal(normAi.provider2, 'openai');
+  assert.equal(normAi.apiKey2, 'sk-KeyTwo');
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(normAi.priorityOrder)),
+    ['k2_primary', 'k1_primary', 'k1_fallback', 'k2_fallback']
+  );
+
+  const st = MP.storage.createDefaultState();
+  st.settings.ai = normAi;
+  const backupJson = JSON.stringify(MP.storage.buildBackupPayload(st));
+  assert.equal(backupJson.includes('AIzaKeyOne'), false);
+  assert.equal(backupJson.includes('sk-KeyTwo'), false);
+
+  // 3. buildExecutionChain respeta el orden personalizado 1→4 y en modo 1 clave ignora Clave 2
+  const customChain = MP.aiChat.buildExecutionChain({
+    ...normAi,
+    priorityOrder: ['k1_primary', 'k2_primary', 'k2_fallback', 'k1_fallback']
+  });
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(customChain.map((c) => `${c.slot}:${c.provider}:${c.model}`))),
+    [
+      'k1_primary:gemini:gemini-4-hydrogen',
+      'k2_primary:openai:gpt-4.1',
+      'k2_fallback:openai:gpt-4o-mini',
+      'k1_fallback:gemini:gemini-3.5-flash-lite'
+    ]
+  );
+
+  const singleModeChain = MP.aiChat.buildExecutionChain({
+    ...normAi,
+    dualKeysEnabled: false
+  });
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(singleModeChain.map((c) => c.slot))),
+    ['k1_primary', 'k1_fallback']
+  );
+
+  // Deduplica ranuras con exactamente mismo proveedor+clave+modelo
+  const dedupChain = MP.aiChat.buildExecutionChain({
+    ...normAi,
+    fallbackModel: 'gemini-4-hydrogen'
+  });
+  assert.equal(dedupChain.length, 3);
+
+  // 4. Failover real multi-proveedor en runAiTurn: #1 Gemini (429) -> #2 OpenAI (OK)
+  const demoState = MP.demo.createDemoState({ theme: 'dark', autoLogos: true });
+  let callNum = 0;
+  mockHandler = async (url, opts) => {
+    callNum += 1;
+    if (callNum === 1) {
+      assert.equal(url.includes('generativelanguage.googleapis.com'), true);
+      assert.equal(opts.headers['x-goog-api-key'], 'AIzaKeyOne');
+      return { ok: false, status: 429, json: async () => ({ error: { message: 'Quota exceeded' } }) };
+    }
+    assert.equal(url, 'https://api.openai.com/v1/chat/completions');
+    assert.equal(opts.headers.Authorization, 'Bearer sk-KeyTwo');
+    const body = JSON.parse(opts.body);
+    assert.equal(body.model, 'gpt-4.1');
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { role: 'assistant', content: 'Respondido por tu respaldo OpenAI.' } }]
+      })
+    };
+  };
+
+  const failoverRes = await MP.aiChat.runAiTurn({
+    userText: 'Hola',
+    historyMessages: [],
+    state: demoState,
+    settings: {
+      ...normAi,
+      priorityOrder: ['k1_primary', 'k2_primary', 'k2_fallback', 'k1_fallback'],
+      autoFallback: true
+    }
+  });
+  assert.equal(callNum, 2);
+  assert.equal(failoverRes.providerUsed, 'openai');
+  assert.equal(failoverRes.modelUsed, 'gpt-4.1');
+  assert.equal(failoverRes.slotUsed, 'k2_primary');
+  assert.equal(failoverRes.usedFallback, true);
+  assert.equal(failoverRes.fallbackLabel, 'Respaldo: OpenAI · gpt-4.1');
+  assert.equal(failoverRes.text, 'Respondido por tu respaldo OpenAI.');
+});

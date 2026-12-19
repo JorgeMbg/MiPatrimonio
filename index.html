@@ -9,15 +9,15 @@
 
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com https://assets.coincap.io; connect-src 'self' https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://openrouter.ai https://api.deepseek.com https://api.x.ai; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- PWA & iOS -->
-  <link rel="manifest" href="./manifest.json?v=56">
+  <link rel="manifest" href="./manifest.json?v=57">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="./icono.png?v=56">
-  <link rel="icon" type="image/png" href="./icono.png?v=56">
+  <link rel="apple-touch-icon" href="./icono.png?v=57">
+  <link rel="icon" type="image/png" href="./icono.png?v=57">
 
-  <link rel="stylesheet" href="./css/styles.css?v=56">
-  <script src="./js/boot.js?v=56"></script>
+  <link rel="stylesheet" href="./css/styles.css?v=57">
+  <script src="./js/boot.js?v=57"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -1027,42 +1027,105 @@
           <p class="ai-guide-extra">¿Prefieres otra IA? Pega tu clave de Claude, ChatGPT, DeepSeek, Grok u OpenRouter y se detecta automáticamente.</p>
         </div>
 
-        <div class="form-field">
-          <label class="form-label" for="ai-select-provider">PROVEEDOR IA</label>
-          <select class="form-select" id="ai-select-provider">
-            <option value="gemini">Google Gemini (Gratis en AI Studio)</option>
-            <option value="anthropic">Anthropic Claude</option>
-            <option value="openai">OpenAI (ChatGPT)</option>
-            <option value="openrouter">OpenRouter (Multi-modelo)</option>
-            <option value="deepseek">DeepSeek</option>
-            <option value="xai">xAI (Grok)</option>
-          </select>
-        </div>
+        <div class="ai-key-card is-plain" id="ai-key1-card">
+          <div class="ai-key-card-title hidden" id="ai-key1-heading">Clave API 1</div>
 
-        <div class="form-field">
-          <label class="form-label" for="ai-input-key">CLAVE API</label>
-          <div class="ai-key-input-row">
-            <input type="password" class="form-input" id="ai-input-key" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Pega aquí tu clave API (AIza..., sk-ant-..., sk-...)">
-            <button type="button" class="btn-full-secondary ai-key-toggle-btn" id="btn-ai-toggle-key">Mostrar</button>
+          <div class="form-field">
+            <label class="form-label" for="ai-select-provider">PROVEEDOR IA</label>
+            <select class="form-select" id="ai-select-provider">
+              <option value="gemini">Google Gemini (Gratis en AI Studio)</option>
+              <option value="anthropic">Anthropic Claude</option>
+              <option value="openai">OpenAI (ChatGPT)</option>
+              <option value="openrouter">OpenRouter (Multi-modelo)</option>
+              <option value="deepseek">DeepSeek</option>
+              <option value="xai">xAI (Grok)</option>
+            </select>
           </div>
-          <div class="ai-test-row">
-            <button type="button" class="btn-primary-pill" id="btn-ai-test-key">Probar y cargar modelos</button>
+
+          <div class="form-field">
+            <label class="form-label" for="ai-input-key">CLAVE API</label>
+            <div class="ai-key-input-row">
+              <input type="password" class="form-input" id="ai-input-key" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Pega aquí tu clave API (AIza..., sk-ant-..., sk-...)">
+              <button type="button" class="btn-full-secondary ai-key-toggle-btn" id="btn-ai-toggle-key">Mostrar</button>
+            </div>
+            <div class="ai-test-row">
+              <button type="button" class="btn-primary-pill" id="btn-ai-test-key">Probar y cargar modelos</button>
+            </div>
+            <p class="form-helper" id="ai-test-status">Pega tu clave API y pulsa «Probar y cargar modelos».</p>
           </div>
-          <p class="form-helper" id="ai-test-status">Pega tu clave API y pulsa «Probar y cargar modelos».</p>
+
+          <div class="form-field">
+            <label class="form-label" id="ai-label-model-1" for="ai-select-model">MODELO PRINCIPAL</label>
+            <select class="form-select" id="ai-select-model" disabled>
+              <option value="">— Prueba tu clave para cargar modelos —</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" id="ai-label-fallback-1" for="ai-select-fallback">MODELO DE RESPALDO (SI SE AGOTA LA CUOTA)</label>
+            <select class="form-select" id="ai-select-fallback" disabled>
+              <option value="">— Prueba tu clave para cargar modelos —</option>
+            </select>
+          </div>
         </div>
 
-        <div class="form-field">
-          <label class="form-label" for="ai-select-model">MODELO PRINCIPAL</label>
-          <select class="form-select" id="ai-select-model" disabled>
-            <option value="">— Prueba tu clave para cargar modelos —</option>
-          </select>
+        <div class="portfolio-toggle-row">
+          <div class="portfolio-toggle-text">
+            <span class="portfolio-toggle-title">Usar 2 claves API</span>
+            <span class="portfolio-toggle-desc">Combina dos claves (mismo proveedor o distintos) y elige el orden de respaldo 1 → 4</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="ai-toggle-dual-keys">
+            <span class="switch-slider"></span>
+          </label>
         </div>
 
-        <div class="form-field">
-          <label class="form-label" for="ai-select-fallback">MODELO DE RESPALDO (SI SE AGOTA LA CUOTA)</label>
-          <select class="form-select" id="ai-select-fallback" disabled>
-            <option value="">— Prueba tu clave para cargar modelos —</option>
-          </select>
+        <div class="ai-key-card hidden" id="ai-key2-section">
+          <div class="ai-key-card-title">Clave API 2</div>
+
+          <div class="form-field">
+            <label class="form-label" for="ai-select-provider-2">PROVEEDOR IA (CLAVE 2)</label>
+            <select class="form-select" id="ai-select-provider-2">
+              <option value="gemini">Google Gemini (Gratis en AI Studio)</option>
+              <option value="anthropic">Anthropic Claude</option>
+              <option value="openai">OpenAI (ChatGPT)</option>
+              <option value="openrouter">OpenRouter (Multi-modelo)</option>
+              <option value="deepseek">DeepSeek</option>
+              <option value="xai">xAI (Grok)</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="ai-input-key-2">CLAVE API 2</label>
+            <div class="ai-key-input-row">
+              <input type="password" class="form-input" id="ai-input-key-2" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Pega aquí tu segunda clave API">
+              <button type="button" class="btn-full-secondary ai-key-toggle-btn" id="btn-ai-toggle-key-2">Mostrar</button>
+            </div>
+            <div class="ai-test-row">
+              <button type="button" class="btn-primary-pill" id="btn-ai-test-key-2">Probar y cargar modelos</button>
+            </div>
+            <p class="form-helper" id="ai-test-status-2">Pega tu segunda clave API y pulsa «Probar y cargar modelos».</p>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="ai-select-model-2">OPCIÓN 1 (PRINCIPAL · CLAVE 2)</label>
+            <select class="form-select" id="ai-select-model-2" disabled>
+              <option value="">— Prueba tu clave 2 para cargar modelos —</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="ai-select-fallback-2">OPCIÓN 2 (RESPALDO · CLAVE 2)</label>
+            <select class="form-select" id="ai-select-fallback-2" disabled>
+              <option value="">— Prueba tu clave 2 para cargar modelos —</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="ai-priority-section hidden" id="ai-priority-section">
+          <div class="form-label">ORDEN DE PRIORIDAD (1 → 4)</div>
+          <p class="form-helper" style="margin: 0;">Arrastra desde ⠿ o usa las flechas para elegir qué modelo se prueba primero y en qué orden saltan los respaldos.</p>
+          <div class="ai-priority-list" id="ai-priority-list"></div>
         </div>
 
         <div class="portfolio-toggle-row">
@@ -1156,7 +1219,7 @@
     <!-- Sub-vista 1: Face ID Protagonista -->
     <div class="lock-subview hidden" id="lock-view-faceid">
       <div class="lock-brand-avatar">
-        <img src="./icono.png?v=56" alt="MiPatrimonio" decoding="async">
+        <img src="./icono.png?v=57" alt="MiPatrimonio" decoding="async">
       </div>
       <h2 class="lock-heading">MiPatrimonio</h2>
       <p class="lock-caption" id="lock-faceid-status">Protegido con Face ID</p>
@@ -1251,7 +1314,7 @@
   <!-- CORTINA DE PRIVACIDAD EN SEGUNDO PLANO -->
   <div class="privacy-curtain" id="privacy-curtain" aria-hidden="true">
     <div class="lock-brand-avatar">
-      <img src="./icono.png?v=56" alt="" decoding="async">
+      <img src="./icono.png?v=57" alt="" decoding="async">
     </div>
     <span class="privacy-curtain-title">MiPatrimonio</span>
   </div>
@@ -1260,19 +1323,19 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=56"></script>
-  <script defer src="./js/logos.js?v=56"></script>
-  <script defer src="./js/storage.js?v=56"></script>
-  <script defer src="./js/auth.js?v=56"></script>
-  <script defer src="./js/charts.js?v=56"></script>
-  <script defer src="./js/lists.js?v=56"></script>
-  <script defer src="./js/comparator.js?v=56"></script>
-  <script defer src="./js/item-modal.js?v=56"></script>
-  <script defer src="./js/lock-ui.js?v=56"></script>
-  <script defer src="./js/demo.js?v=56"></script>
-  <script defer src="./js/ai-store.js?v=56"></script>
-  <script defer src="./js/ai-tools.js?v=56"></script>
-  <script defer src="./js/ai-chat.js?v=56"></script>
-  <script defer src="./js/app.js?v=56"></script>
+  <script defer src="./js/utils.js?v=57"></script>
+  <script defer src="./js/logos.js?v=57"></script>
+  <script defer src="./js/storage.js?v=57"></script>
+  <script defer src="./js/auth.js?v=57"></script>
+  <script defer src="./js/charts.js?v=57"></script>
+  <script defer src="./js/lists.js?v=57"></script>
+  <script defer src="./js/comparator.js?v=57"></script>
+  <script defer src="./js/item-modal.js?v=57"></script>
+  <script defer src="./js/lock-ui.js?v=57"></script>
+  <script defer src="./js/demo.js?v=57"></script>
+  <script defer src="./js/ai-store.js?v=57"></script>
+  <script defer src="./js/ai-tools.js?v=57"></script>
+  <script defer src="./js/ai-chat.js?v=57"></script>
+  <script defer src="./js/app.js?v=57"></script>
 </body>
 </html>

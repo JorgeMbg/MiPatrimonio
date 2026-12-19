@@ -1044,11 +1044,17 @@
     }
     const aiConfigDesc = $('ai-config-desc');
     if (aiConfigDesc) {
-      if (aiCfg.apiKey && aiCfg.model) {
-        const provMeta = aiChat?.getProviderMeta ? aiChat.getProviderMeta(aiCfg.provider) : { shortLabel: 'IA' };
+      const chain = aiChat?.buildExecutionChain ? aiChat.buildExecutionChain(aiCfg) : [];
+      const hasAnyKey = Boolean(aiCfg.apiKey || (aiCfg.dualKeysEnabled && aiCfg.apiKey2));
+      if (chain.length > 0) {
+        const first = chain[0];
+        const provMeta = aiChat?.getProviderMeta ? aiChat.getProviderMeta(first.provider) : { shortLabel: 'IA' };
         const modeLabel = aiCfg.allowReadPortfolio ? 'lectura bajo demanda' : 'sin lectura de cartera';
-        aiConfigDesc.textContent = `Conectado · ${provMeta.shortLabel} (${aiCfg.model}) · ${modeLabel}`;
-      } else if (aiCfg.apiKey) {
+        const dualConfigured = Boolean(aiCfg.dualKeysEnabled && aiCfg.apiKey && aiCfg.apiKey2);
+        aiConfigDesc.textContent = dualConfigured
+          ? `Conectado · 2 claves (#1 ${provMeta.shortLabel} · ${first.model}) · ${modeLabel}`
+          : `Conectado · ${provMeta.shortLabel} (${first.model}) · ${modeLabel}`;
+      } else if (hasAnyKey) {
         aiConfigDesc.textContent = 'Clave guardada · Falta probar y cargar modelos';
       } else {
         aiConfigDesc.textContent = 'Sin clave API · Gemini (gratis), Claude, ChatGPT, DeepSeek...';
@@ -1820,7 +1826,7 @@
       }
       syncAiNavVisibility();
       renderSettingsView();
-      if (next && !state.settings.ai.apiKey && aiChat) {
+      if (next && !state.settings.ai.apiKey && !(state.settings.ai.dualKeysEnabled && state.settings.ai.apiKey2) && aiChat) {
         aiChat.openSetupModal();
       } else {
         showToast(next ? 'Pestaña IA activada en la barra inferior.' : 'Pestaña IA ocultada.', 'info');

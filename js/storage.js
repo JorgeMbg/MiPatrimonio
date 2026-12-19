@@ -76,6 +76,23 @@
   }
 
   const VALID_AI_PROVIDERS = new Set(['gemini', 'anthropic', 'openai', 'openrouter', 'deepseek', 'xai']);
+  const DEFAULT_AI_PRIORITY_ORDER = ['k1_primary', 'k1_fallback', 'k2_primary', 'k2_fallback'];
+  const VALID_AI_PRIORITY_SLOTS = new Set(DEFAULT_AI_PRIORITY_ORDER);
+
+  function normalizeAiPriorityOrder(rawOrder) {
+    const out = [];
+    if (Array.isArray(rawOrder)) {
+      rawOrder.forEach((slot) => {
+        if (typeof slot === 'string' && VALID_AI_PRIORITY_SLOTS.has(slot) && !out.includes(slot)) {
+          out.push(slot);
+        }
+      });
+    }
+    DEFAULT_AI_PRIORITY_ORDER.forEach((slot) => {
+      if (!out.includes(slot)) out.push(slot);
+    });
+    return out;
+  }
 
   function createDefaultAiSettings() {
     return {
@@ -84,6 +101,12 @@
       apiKey: '',
       model: '',
       fallbackModel: '',
+      dualKeysEnabled: false,
+      provider2: 'gemini',
+      apiKey2: '',
+      model2: '',
+      fallbackModel2: '',
+      priorityOrder: [...DEFAULT_AI_PRIORITY_ORDER],
       autoFallback: true,
       allowReadPortfolio: true,
       allowActions: true,
@@ -100,6 +123,13 @@
     out.apiKey = typeof raw.apiKey === 'string' ? raw.apiKey.trim().slice(0, 200) : '';
     out.model = typeof raw.model === 'string' ? raw.model.trim().slice(0, 120) : '';
     out.fallbackModel = typeof raw.fallbackModel === 'string' ? raw.fallbackModel.trim().slice(0, 120) : '';
+    out.dualKeysEnabled = Boolean(raw.dualKeysEnabled);
+    const prov2 = typeof raw.provider2 === 'string' ? raw.provider2.trim().toLowerCase() : 'gemini';
+    out.provider2 = VALID_AI_PROVIDERS.has(prov2) ? prov2 : 'gemini';
+    out.apiKey2 = typeof raw.apiKey2 === 'string' ? raw.apiKey2.trim().slice(0, 200) : '';
+    out.model2 = typeof raw.model2 === 'string' ? raw.model2.trim().slice(0, 120) : '';
+    out.fallbackModel2 = typeof raw.fallbackModel2 === 'string' ? raw.fallbackModel2.trim().slice(0, 120) : '';
+    out.priorityOrder = normalizeAiPriorityOrder(raw.priorityOrder);
     out.autoFallback = raw.autoFallback !== false;
     out.allowReadPortfolio = raw.allowReadPortfolio !== false;
     out.allowActions = raw.allowActions !== false;
@@ -1211,6 +1241,8 @@
     isPortfolioCategory,
     createDefaultState,
     createDefaultCategorySorts,
+    DEFAULT_AI_PRIORITY_ORDER,
+    normalizeAiPriorityOrder,
     createDefaultAiSettings,
     normalizeAiSettings,
     normalizeCategorySorts,
