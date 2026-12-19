@@ -1913,3 +1913,93 @@ test('ai-chat.js y storage.js v57: pastilla de consultas compacta, 2 API keys co
   assert.equal(failoverRes.fallbackLabel, 'Respaldo: OpenAI · gpt-4.1');
   assert.equal(failoverRes.text, 'Respondido por tu respaldo OpenAI.');
 });
+
+test('ai-chat.js v58: detección sk-proj, failover ante HTTP 400 de clave Gemini inválida y errores 500/502/504', async () => {
+  let mockHandler = async () => ({ ok: true, status: 200, json: async () => ({}) });
+  const { MP } = loadAppModules({
+    fetchImpl: async (url, opts) => mockHandler(url, opts)
+  });
+
+  // 1. sk-proj- siempre detecta OpenAI incluso si el selector estaba en DeepSeek
+  assert.equal(MP.aiChat.detectProviderFromKey('sk-proj-123456', 'deepseek'), 'openai');
+  assert.equal(MP.aiChat.detectProviderFromKey('sk-deepseek-key', 'deepseek'), 'deepseek');
+
+  const dualSettings = MP.storage.normalizeAiSettings({
+    enabled: true,
+    provider: 'gemini',
+    apiKey: 'AIzaBadGeminiKey',
+    model: 'gemini-2.5-flash',
+    fallbackModel: 'gemini-2.5-flash-lite',
+    dualKeysEnabled: true,
+    provider2: 'openai',
+    apiKey2: 'sk-proj-GoodOpenAIKey',
+    model2: 'gpt-4.1-mini',
+    fallbackModel2: 'gpt-4o-mini',
+    priorityOrder: ['k1_primary', 'k1_fallback', 'k2_primary', 'k2_fallback'],
+    autoFallback: true
+  });
+
+  // 2. HTTP 400 "API key not valid" en Clave 1 Gemini salta k1_fallback (misma clave rota) y va directo a Clave 2
+  const demoState = MP.demo.createDemoState({ theme: 'dark', autoLogos: true });
+  const urlsTried = [];
+  mockHandler = async (url) => {
+    urlsTried.push(url);
+    if (url.includes('generativelanguage.googleapis.com')) {
+      return {
+        ok: false,
+        status: 400,
+        json: async () => ({ error: { message: 'API key not valid. Please pass a valid API key.' } })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { role: 'assistant', content: 'Rescate exitoso desde Clave 2.' } }]
+      })
+    };
+  };
+
+  const res400 = await MP.aiChat.runAiTurn({
+    userText: 'Hola',
+    historyMessages: [],
+    state: demoState,
+    settings: dualSettings
+  });
+  assert.equal(urlsTried.length, 2); // No desperdició llamada en k1_fallback
+  assert.equal(urlsTried[0].includes('gemini-2.5-flash'), true);
+  assert.equal(urlsTried[1], 'https://api.openai.com/v1/chat/completions');
+  assert.equal(res400.providerUsed, 'openai');
+  assert.equal(res400.slotUsed, 'k2_primary');
+  assert.equal(res400.usedFallback, true);
+
+  // 3. Error transitorio de servidor HTTP 502 en #1 salta a #2
+  let attempt502 = 0;
+  mockHandler = async () => {
+    attempt502 += 1;
+    if (attempt502 === 1) {
+      return { ok: false, status: 502, json: async () => ({ error: { message: 'Bad Gateway' } }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: 'Respondido por opción 2 tras 502.' }] } }]
+      })
+    };
+  };
+  const res502 = await MP.aiChat.runAiTurn({
+    userText: 'Prueba 502',
+    historyMessages: [],
+    state: demoState,
+    settings: dualSettings
+  });
+  assert.equal(attempt502, 2);
+  assert.equal(res502.slotUsed, 'k1_fallback');
+  assert.equal(res502.usedFallback, true);
+
+  // 4. Con autoFallback desactivado, buildExecutionChain solo conserva prioridad #1
+  const singleOnly = MP.aiChat.buildExecutionChain({ ...dualSettings, autoFallback: false });
+  assert.equal(singleOnly.length, 1);
+  assert.equal(singleOnly[0].slot, 'k1_primary');
+});

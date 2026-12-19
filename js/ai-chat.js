@@ -100,10 +100,20 @@
   let currentConv = null;
   let loadedRealHistory = false;
   let isSending = false;
+  let sendSeq = 0;
+  let isApplyingAction = false;
   let activeAbortController = null;
+  let setupModalSeq = 0;
+  let isSavingSetup = false;
+  const testSeqBySlot = { 1: 0, 2: 0 };
+  const testAbortBySlot = { 1: null, 2: null };
+  const verifiedKeyBySlot = {
+    1: { provider: '', key: '' },
+    2: { provider: '', key: '' }
+  };
   const cachedModelsByKey = {
-    1: { provider: '', models: [] },
-    2: { provider: '', models: [] }
+    1: { provider: '', key: '', models: [] },
+    2: { provider: '', key: '', models: [] }
   };
   let draftPriorityOrder = [...DEFAULT_PRIORITY_ORDER];
 
@@ -138,6 +148,12 @@
     );
   }
 
+  function isInvalidAuthError(err) {
+    const status = Number(err?.status || 0);
+    if (status === 401) return true;
+    return status === 400 && /api[_ ]?key|invalid.*key|auth/i.test(String(err?.message || ''));
+  }
+
   function init(hostApi) {
     host = hostApi;
   }
@@ -153,6 +169,7 @@
     if (key.startsWith('sk-ant-')) return 'anthropic';
     if (key.startsWith('sk-or-')) return 'openrouter';
     if (key.startsWith('xai-')) return 'xai';
+    if (key.startsWith('sk-proj-')) return 'openai';
     if (key.startsWith('sk-')) {
       return currentProvider === 'deepseek' ? 'deepseek' : 'openai';
     }
@@ -359,10 +376,12 @@
         externalSignal
       );
       if (!resp.ok) {
-        if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
-          throw new Error(`Clave API no válida o sin permisos en ${meta.label}.`);
-        }
-        throw new Error(`Error al conectar con ${meta.label} (HTTP ${resp.status}).`);
+        const msg = resp.status === 400 || resp.status === 401 || resp.status === 403
+          ? `Clave API no válida o sin permisos en ${meta.label}.`
+          : `Error al conectar con ${meta.label} (HTTP ${resp.status}).`;
+        const httpErr = new Error(msg);
+        httpErr.status = resp.status;
+        throw httpErr;
       }
 
       const data = await resp.json();
@@ -424,11 +443,13 @@
       }
 
       const cacheSlot = keyIndex === 2 ? 2 : 1;
-      cachedModelsByKey[cacheSlot] = { provider: meta.id, models: filtered };
+      cachedModelsByKey[cacheSlot] = { provider: meta.id, key: cleanKey, models: filtered };
       return filtered;
     } catch (err) {
       if (err?.name === 'AbortError') {
-        throw new Error(`Tiempo de espera agotado al conectar con ${meta.label}.`);
+        const abortErr = new Error(`Tiempo de espera agotado al conectar con ${meta.label}.`);
+        abortErr.name = 'AbortError';
+        throw abortErr;
       }
       throw err;
     }
@@ -472,7 +493,7 @@
     const status = Number(err?.status || 0);
     const rawMsg = String(err?.message || '');
 
-    if (status === 401 || (status === 400 && /api[_ ]?key|invalid.*key|auth/i.test(rawMsg))) {
+    if (isInvalidAuthError(err)) {
       return {
         text: `Tu clave API de **${meta.label}** no es válida o ha caducado. Revísala en Ajustes.`,
         limitsUrl: meta.limitsUrl,
@@ -895,14 +916,24 @@
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
 
     const status = Number(err?.status || 0);
-    if (status === 429 || status === 503 || status === 529 || status === 402 || status === 403 || status === 404) {
+    if (
+      status === 429 ||
+      status === 500 ||
+      status === 502 ||
+      status === 503 ||
+      status === 504 ||
+      status === 529 ||
+      status === 402 ||
+      status === 403 ||
+      status === 404
+    ) {
       return true;
     }
     if (status === 400 && isNoAccessOrZeroQuotaMessage(err?.message)) {
       return true;
     }
-    if (status === 401) {
-      return nextStep.apiKey !== currentStep.apiKey;
+    if (isInvalidAuthError(err)) {
+      return nextStep.apiKey !== currentStep.apiKey || nextStep.provider !== currentStep.provider;
     }
     if (status === 0) {
       return nextStep.provider !== currentStep.provider || nextStep.apiKey !== currentStep.apiKey;
@@ -936,11 +967,12 @@
     }
 
     const failedAuthKeys = new Set();
+    const authKeyId = (s) => `${s.provider}::${s.apiKey}`;
     let lastError = null;
 
     for (let i = 0; i < chain.length; i++) {
       const step = chain[i];
-      if (failedAuthKeys.has(step.apiKey)) continue;
+      if (failedAuthKeys.has(authKeyId(step))) continue;
 
       try {
         const res = await runSingleProviderTurn(step, params);
@@ -959,12 +991,12 @@
           err.providerId = step.provider;
         }
         lastError = err;
-        if (Number(err?.status) === 401) {
-          failedAuthKeys.add(step.apiKey);
+        if (isInvalidAuthError(err)) {
+          failedAuthKeys.add(authKeyId(step));
         }
         let nextStep = null;
         for (let j = i + 1; j < chain.length; j++) {
-          if (!failedAuthKeys.has(chain[j].apiKey)) {
+          if (!failedAuthKeys.has(authKeyId(chain[j]))) {
             nextStep = chain[j];
             break;
           }
@@ -1048,8 +1080,11 @@
 
   async function persistCurrentConversation() {
     if (isDemo() || !currentConv || currentConv.messages.length === 0) return;
+    const vaultKey = getVaultKeyForStore();
+    // Fail-closed: nunca guardar chats sin cifrar si el bloqueo AES-256 está activado
+    if (host?.isLockEnabled && host.isLockEnabled() && !vaultKey) return;
     currentConv.updatedAt = Date.now();
-    await aiStore.saveConversation(currentConv, getVaultKeyForStore());
+    await aiStore.saveConversation(currentConv, vaultKey);
   }
 
   function buildActionCardHtml(action) {
@@ -1330,10 +1365,17 @@
     renderChatView();
   }
 
-  function startNewConversation() {
-    if (isSending && activeAbortController) {
+  function abortActiveTurn() {
+    sendSeq += 1;
+    if (activeAbortController) {
       activeAbortController.abort();
+      activeAbortController = null;
     }
+    isSending = false;
+  }
+
+  function startNewConversation() {
+    abortActiveTurn();
     currentConv = {
       id: utils.generateId('chat'),
       title: 'Nueva conversación',
@@ -1385,6 +1427,7 @@
       input.style.overflowY = 'hidden';
     }
 
+    const mySeq = ++sendSeq;
     isSending = true;
     activeAbortController = new AbortController();
     renderChatView();
@@ -1397,6 +1440,7 @@
         settings,
         signal: activeAbortController.signal
       });
+      if (mySeq !== sendSeq || currentConv !== conv) return;
       conv.messages.push({
         id: utils.generateId('msg'),
         role: 'assistant',
@@ -1411,6 +1455,7 @@
       });
       await persistCurrentConversation();
     } catch (err) {
+      if (mySeq !== sendSeq || currentConv !== conv) return;
       if (err?.name !== 'AbortError') {
         const errPayload = buildProviderErrorPayload(err, err?.providerId || activeChain[0]?.provider || settings.provider);
         conv.messages.push({
@@ -1429,9 +1474,11 @@
         });
       }
     } finally {
-      isSending = false;
-      activeAbortController = null;
-      renderChatView();
+      if (mySeq === sendSeq) {
+        isSending = false;
+        activeAbortController = null;
+        renderChatView();
+      }
     }
   }
 
@@ -1484,29 +1531,35 @@
   }
 
   async function handleBatchActionDecision(msgId, confirm) {
+    if (isApplyingAction) return;
     if (!currentConv || !Array.isArray(currentConv.messages)) return;
     const msg = currentConv.messages.find((m) => m.id === msgId);
     if (!msg || !Array.isArray(msg.actions)) return;
     const pending = msg.actions.filter((a) => a.status === 'pending');
     if (pending.length === 0) return;
 
-    if (!confirm) {
-      pending.forEach((a) => { a.status = 'discarded'; });
-      await persistCurrentConversation();
-      renderChatView();
-      return;
-    }
+    isApplyingAction = true;
+    try {
+      if (!confirm) {
+        pending.forEach((a) => { a.status = 'discarded'; });
+        await persistCurrentConversation();
+        renderChatView();
+        return;
+      }
 
-    const res = host?.executeAiActionsBatch
-      ? await host.executeAiActionsBatch(pending)
-      : { ok: false, error: 'Operación en lote no disponible.' };
+      const res = host?.executeAiActionsBatch
+        ? await host.executeAiActionsBatch(pending)
+        : { ok: false, error: 'Operación en lote no disponible.' };
 
-    if (res?.ok) {
-      pending.forEach((a) => { a.status = 'confirmed'; });
-      await persistCurrentConversation();
-      renderChatView();
-    } else if (res?.error) {
-      host?.showToast(res.error, 'error');
+      if (res?.ok) {
+        pending.forEach((a) => { a.status = 'confirmed'; });
+        await persistCurrentConversation();
+        renderChatView();
+      } else if (res?.error) {
+        host?.showToast(res.error, 'error');
+      }
+    } finally {
+      isApplyingAction = false;
     }
   }
 
@@ -1537,39 +1590,51 @@
         host.showToast('Tarjeta actualizada. Pulsa Confirmar para guardarla.', 'info');
       },
       onSaveAndApply: async (editedItem) => {
-        aiTools.rebuildActionFromEditedItem(host.getState(), action, editedItem);
-        const res = await host.executeAiAction(action);
-        if (res?.ok) {
-          action.status = 'confirmed';
-          await persistCurrentConversation();
-          renderChatView();
-        } else {
-          await persistCurrentConversation();
-          renderChatView();
-          if (res?.error) host.showToast(res.error, 'error');
+        if (isApplyingAction || action.status !== 'pending') return;
+        isApplyingAction = true;
+        try {
+          aiTools.rebuildActionFromEditedItem(host.getState(), action, editedItem);
+          const res = await host.executeAiAction(action);
+          if (res?.ok) {
+            action.status = 'confirmed';
+            await persistCurrentConversation();
+            renderChatView();
+          } else {
+            await persistCurrentConversation();
+            renderChatView();
+            if (res?.error) host.showToast(res.error, 'error');
+          }
+        } finally {
+          isApplyingAction = false;
         }
       }
     });
   }
 
   async function handleActionDecision(actionId, confirm) {
+    if (isApplyingAction) return;
     const action = findActionInCurrentConv(actionId);
     if (!action || action.status !== 'pending') return;
 
-    if (!confirm) {
-      action.status = 'discarded';
-      await persistCurrentConversation();
-      renderChatView();
-      return;
-    }
+    isApplyingAction = true;
+    try {
+      if (!confirm) {
+        action.status = 'discarded';
+        await persistCurrentConversation();
+        renderChatView();
+        return;
+      }
 
-    const res = await host.executeAiAction(action);
-    if (res?.ok) {
-      action.status = 'confirmed';
-      await persistCurrentConversation();
-      renderChatView();
-    } else if (res?.error) {
-      host?.showToast(res.error, 'error');
+      const res = await host.executeAiAction(action);
+      if (res?.ok) {
+        action.status = 'confirmed';
+        await persistCurrentConversation();
+        renderChatView();
+      } else if (res?.error) {
+        host?.showToast(res.error, 'error');
+      }
+    } finally {
+      isApplyingAction = false;
     }
   }
 
@@ -1717,16 +1782,21 @@
     if (!listEl) return;
     if (!$('ai-toggle-dual-keys')?.checked) return;
 
+    const autoFallbackOn = $('ai-toggle-autofallback')?.checked !== false;
     draftPriorityOrder = normalizePriorityOrder(draftPriorityOrder);
     listEl.innerHTML = draftPriorityOrder.map((slot, idx) => {
       const info = getSlotPreviewFromModal(slot);
+      const isPaused = !autoFallbackOn && idx > 0;
+      const detailText = isPaused
+        ? (info.isEmpty ? info.detailText : `${info.detailText} · pausado (respaldo desactivado)`)
+        : info.detailText;
       return `
-        <div class="ai-priority-row${info.isEmpty ? ' is-empty' : ''}" data-priority-slot="${utils.escapeHtml(slot)}">
+        <div class="ai-priority-row${info.isEmpty || isPaused ? ' is-empty' : ''}" data-priority-slot="${utils.escapeHtml(slot)}">
           <span class="ai-priority-handle" data-priority-drag="${utils.escapeHtml(slot)}" title="Arrastra para reordenar" aria-label="Arrastrar ${utils.escapeHtml(info.slotLabel)}">⠿</span>
           <span class="ai-priority-rank tabular">${idx + 1}</span>
           <div class="ai-priority-info">
             <span class="ai-priority-slot">${utils.escapeHtml(info.slotLabel)}</span>
-            <span class="ai-priority-model">${utils.escapeHtml(info.detailText)}</span>
+            <span class="ai-priority-model">${utils.escapeHtml(detailText)}</span>
           </div>
           <div class="ai-priority-arrows">
             <button type="button" class="ai-priority-move-btn" data-priority-move-up="${utils.escapeHtml(slot)}" aria-label="Subir prioridad"${idx === 0 ? ' disabled' : ''}>↑</button>
@@ -1762,10 +1832,49 @@
     if (dualOn) renderPriorityList();
   }
 
+  function abortTestForSlot(keyIndex) {
+    const slot = keyIndex === 2 ? 2 : 1;
+    testSeqBySlot[slot] += 1;
+    if (testAbortBySlot[slot]) {
+      testAbortBySlot[slot].abort();
+      testAbortBySlot[slot] = null;
+    }
+    const refs = getKeyDomRefs(slot);
+    if (refs.testBtn) refs.testBtn.disabled = false;
+  }
+
+  function clearKeyInputsInDom() {
+    [1, 2].forEach((slot) => {
+      const refs = getKeyDomRefs(slot);
+      if (refs.keyInput) {
+        refs.keyInput.value = '';
+        refs.keyInput.type = 'password';
+      }
+      if (refs.toggleBtn) refs.toggleBtn.textContent = 'Mostrar';
+    });
+  }
+
+  function onSetupModalClosed() {
+    setupModalSeq += 1;
+    abortTestForSlot(1);
+    abortTestForSlot(2);
+    clearKeyInputsInDom();
+  }
+
   function openSetupModal() {
     if (host?.guardNotDemoMode && host.guardNotDemoMode()) return;
+    setupModalSeq += 1;
+    abortTestForSlot(1);
+    abortTestForSlot(2);
     const settings = getAiSettings();
     draftPriorityOrder = normalizePriorityOrder(settings.priorityOrder);
+
+    verifiedKeyBySlot[1] = (settings.apiKey && settings.model)
+      ? { provider: settings.provider, key: settings.apiKey }
+      : { provider: '', key: '' };
+    verifiedKeyBySlot[2] = (settings.apiKey2 && settings.model2)
+      ? { provider: settings.provider2, key: settings.apiKey2 }
+      : { provider: '', key: '' };
 
     const refs1 = getKeyDomRefs(1);
     if (refs1.provSelect) refs1.provSelect.value = settings.provider;
@@ -1803,172 +1912,264 @@
     $('ai-disconnect-wrap')?.classList.toggle('hidden', !settings.apiKey && !settings.apiKey2);
 
     updatePrivacyNoticeForProvider(settings.provider);
-    const models1 = cachedModelsByKey[1].provider === settings.provider ? cachedModelsByKey[1].models : [];
+    const models1 = (cachedModelsByKey[1].provider === settings.provider && cachedModelsByKey[1].key === settings.apiKey)
+      ? cachedModelsByKey[1].models
+      : [];
     populateModelSelectsForKey(1, settings.provider, models1, settings.model, settings.fallbackModel);
-    const models2 = cachedModelsByKey[2].provider === settings.provider2 ? cachedModelsByKey[2].models : [];
+    const models2 = (cachedModelsByKey[2].provider === settings.provider2 && cachedModelsByKey[2].key === settings.apiKey2)
+      ? cachedModelsByKey[2].models
+      : [];
     populateModelSelectsForKey(2, settings.provider2, models2, settings.model2, settings.fallbackModel2);
     syncDualKeysUi();
     host?.openModal('modal-ai-setup');
   }
 
   async function handleTestApiKeyForSlot(keyIndex = 1) {
-    const refs = getKeyDomRefs(keyIndex);
+    const slot = keyIndex === 2 ? 2 : 1;
+    const refs = getKeyDomRefs(slot);
     const apiKey = String(refs.keyInput?.value || '').trim();
     if (!apiKey) {
-      if (refs.statusEl) refs.statusEl.textContent = keyIndex === 2 ? 'Introduce primero la clave API 2.' : 'Introduce primero una clave API.';
+      if (refs.statusEl) refs.statusEl.textContent = slot === 2 ? 'Introduce primero la clave API 2.' : 'Introduce primero una clave API.';
       return null;
     }
 
     const detected = detectProviderFromKey(apiKey, refs.provSelect?.value || 'gemini');
     if (refs.provSelect) refs.provSelect.value = detected;
-    if (keyIndex === 1) updatePrivacyNoticeForProvider(detected);
+    if (slot === 1) updatePrivacyNoticeForProvider(detected);
+
+    abortTestForSlot(slot);
+    const myTestSeq = testSeqBySlot[slot];
+    const controller = new AbortController();
+    testAbortBySlot[slot] = controller;
 
     const meta = getProviderMeta(detected);
     if (refs.testBtn) refs.testBtn.disabled = true;
     if (refs.statusEl) refs.statusEl.textContent = `Conectando con ${meta.label}...`;
     try {
-      const models = await fetchAvailableModels(detected, apiKey, null, keyIndex);
+      const models = await fetchAvailableModels(detected, apiKey, controller.signal, slot);
+      if (myTestSeq !== testSeqBySlot[slot]) return null;
       if (models.length === 0) {
-        populateModelSelectsForKey(keyIndex, detected, [], '', '');
+        verifiedKeyBySlot[slot] = { provider: '', key: '' };
+        populateModelSelectsForKey(slot, detected, [], '', '');
         if (refs.statusEl) refs.statusEl.textContent = `Conexión correcta, pero no se detectaron modelos de texto en ${meta.label}.`;
         return [];
       }
+      verifiedKeyBySlot[slot] = { provider: detected, key: apiKey };
       const defaults = pickDefaultModels(detected, models);
       const currentSettings = getAiSettings();
-      const prevProv = keyIndex === 2 ? currentSettings.provider2 : currentSettings.provider;
-      const prevPrimary = keyIndex === 2 ? currentSettings.model2 : currentSettings.model;
-      const prevFallback = keyIndex === 2 ? currentSettings.fallbackModel2 : currentSettings.fallbackModel;
+      const prevProv = slot === 2 ? currentSettings.provider2 : currentSettings.provider;
+      const prevPrimary = slot === 2 ? currentSettings.model2 : currentSettings.model;
+      const prevFallback = slot === 2 ? currentSettings.fallbackModel2 : currentSettings.fallbackModel;
       const sameProv = prevProv === detected;
       const preferredPrimary = sameProv && models.some((m) => m.id === prevPrimary) ? prevPrimary : defaults.primary;
       const preferredFallback = sameProv && models.some((m) => m.id === prevFallback) ? prevFallback : defaults.fallback;
-      populateModelSelectsForKey(keyIndex, detected, models, preferredPrimary, preferredFallback);
+      populateModelSelectsForKey(slot, detected, models, preferredPrimary, preferredFallback);
       if (refs.statusEl) {
         refs.statusEl.textContent = `Conexión correcta con ${meta.label} ✓ · ${models.length} modelos cargados.`;
       }
       return models;
     } catch (err) {
-      populateModelSelectsForKey(keyIndex, detected, [], '', '');
+      if (myTestSeq !== testSeqBySlot[slot]) return null;
+      const isAuthFailure = isInvalidAuthError(err) || Number(err?.status) === 403;
+      const isSameVerifiedKey = verifiedKeyBySlot[slot].key === apiKey && verifiedKeyBySlot[slot].provider === detected;
+      // Conservar modelos ya válidos ante cortes de red puntuales; limpiar si la clave cambió o falló la autenticación
+      if (isAuthFailure || !isSameVerifiedKey) {
+        verifiedKeyBySlot[slot] = { provider: '', key: '' };
+        populateModelSelectsForKey(slot, detected, [], '', '');
+      }
       if (refs.statusEl) refs.statusEl.textContent = err?.message || 'Error al probar la conexión.';
       return null;
     } finally {
-      if (refs.testBtn) refs.testBtn.disabled = false;
+      if (myTestSeq === testSeqBySlot[slot]) {
+        testAbortBySlot[slot] = null;
+        if (refs.testBtn) refs.testBtn.disabled = false;
+      }
     }
   }
 
   async function handleSaveSetup() {
+    if (isSavingSetup) return;
     if (host?.guardNotDemoMode && host.guardNotDemoMode()) return;
-    const refs1 = getKeyDomRefs(1);
-    const apiKey = String(refs1.keyInput?.value || '').trim().slice(0, 200);
-    const provider = detectProviderFromKey(apiKey, refs1.provSelect?.value || 'gemini');
-    if (refs1.provSelect) refs1.provSelect.value = provider;
 
-    let model = String(refs1.selPrimary?.value || '').trim().slice(0, 120);
-    let fallbackModel = String(refs1.selFallback?.value || '').trim().slice(0, 120);
-
-    // Si pegó una clave 1 pero no pulsó "Probar", probar automáticamente para cargar el modelo real
-    if (apiKey && !model) {
-      const loaded = await handleTestApiKeyForSlot(1);
-      if (!loaded || loaded.length === 0) return;
-      model = String(refs1.selPrimary?.value || '').trim().slice(0, 120);
-      fallbackModel = String(refs1.selFallback?.value || '').trim().slice(0, 120);
+    const myModalSeq = setupModalSeq;
+    const saveBtn = $('btn-save-ai-setup');
+    const discBtn = $('btn-ai-disconnect');
+    isSavingSetup = true;
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Guardando...';
     }
+    if (discBtn) discBtn.disabled = true;
 
-    const dualKeysEnabled = Boolean($('ai-toggle-dual-keys')?.checked);
-    const refs2 = getKeyDomRefs(2);
-    const apiKey2 = String(refs2.keyInput?.value || '').trim().slice(0, 200);
-    const provider2 = detectProviderFromKey(apiKey2, refs2.provSelect?.value || 'gemini');
-    if (refs2.provSelect) refs2.provSelect.value = provider2;
+    try {
+      const refs1 = getKeyDomRefs(1);
+      const apiKey = String(refs1.keyInput?.value || '').trim().slice(0, 200);
+      let provider = detectProviderFromKey(apiKey, refs1.provSelect?.value || 'gemini');
+      if (refs1.provSelect) refs1.provSelect.value = provider;
 
-    let model2 = String(refs2.selPrimary?.value || '').trim().slice(0, 120);
-    let fallbackModel2 = String(refs2.selFallback?.value || '').trim().slice(0, 120);
+      let model = String(refs1.selPrimary?.value || '').trim().slice(0, 120);
+      let fallbackModel = String(refs1.selFallback?.value || '').trim().slice(0, 120);
 
-    if (dualKeysEnabled && apiKey2 && !model2) {
-      const loaded2 = await handleTestApiKeyForSlot(2);
-      if (!loaded2 || loaded2.length === 0) return;
-      model2 = String(refs2.selPrimary?.value || '').trim().slice(0, 120);
-      fallbackModel2 = String(refs2.selFallback?.value || '').trim().slice(0, 120);
+      const needsVerify1 = Boolean(apiKey) && (
+        !model ||
+        apiKey !== verifiedKeyBySlot[1].key ||
+        provider !== verifiedKeyBySlot[1].provider
+      );
+      if (needsVerify1) {
+        const loaded = await handleTestApiKeyForSlot(1);
+        if (myModalSeq !== setupModalSeq) return;
+        if (!loaded || loaded.length === 0) return;
+        provider = detectProviderFromKey(apiKey, refs1.provSelect?.value || provider);
+        model = String(refs1.selPrimary?.value || '').trim().slice(0, 120);
+        fallbackModel = String(refs1.selFallback?.value || '').trim().slice(0, 120);
+      }
+
+      const dualKeysEnabled = Boolean($('ai-toggle-dual-keys')?.checked);
+      const refs2 = getKeyDomRefs(2);
+      const apiKey2 = String(refs2.keyInput?.value || '').trim().slice(0, 200);
+      let provider2 = detectProviderFromKey(apiKey2, refs2.provSelect?.value || 'gemini');
+      if (refs2.provSelect) refs2.provSelect.value = provider2;
+
+      let model2 = String(refs2.selPrimary?.value || '').trim().slice(0, 120);
+      let fallbackModel2 = String(refs2.selFallback?.value || '').trim().slice(0, 120);
+
+      const needsVerify2 = dualKeysEnabled && Boolean(apiKey2) && (
+        !model2 ||
+        apiKey2 !== verifiedKeyBySlot[2].key ||
+        provider2 !== verifiedKeyBySlot[2].provider
+      );
+      if (needsVerify2) {
+        const loaded2 = await handleTestApiKeyForSlot(2);
+        if (myModalSeq !== setupModalSeq) return;
+        if (!loaded2 || loaded2.length === 0) return;
+        provider2 = detectProviderFromKey(apiKey2, refs2.provSelect?.value || provider2);
+        model2 = String(refs2.selPrimary?.value || '').trim().slice(0, 120);
+        fallbackModel2 = String(refs2.selFallback?.value || '').trim().slice(0, 120);
+      }
+
+      if (myModalSeq !== setupModalSeq) return;
+
+      const autoFallback = Boolean($('ai-toggle-autofallback')?.checked);
+      const allowReadPortfolio = Boolean($('ai-toggle-allow-read')?.checked);
+      const allowActions = Boolean($('ai-toggle-allow-actions')?.checked);
+      const anonymizeNames = Boolean($('ai-toggle-anonymize')?.checked);
+
+      const hasAnyActiveKey = Boolean(apiKey || (dualKeysEnabled && apiKey2));
+      const st = host.getState();
+      const prevAi = JSON.parse(JSON.stringify(st.settings.ai || {}));
+      st.settings.ai = {
+        enabled: hasAnyActiveKey ? true : Boolean(st.settings.ai?.enabled),
+        provider,
+        apiKey,
+        model: apiKey ? model : '',
+        fallbackModel: apiKey ? fallbackModel : '',
+        dualKeysEnabled,
+        provider2,
+        apiKey2,
+        model2: apiKey2 ? model2 : '',
+        fallbackModel2: apiKey2 ? fallbackModel2 : '',
+        priorityOrder: normalizePriorityOrder(draftPriorityOrder),
+        autoFallback,
+        allowReadPortfolio,
+        allowActions,
+        anonymizeNames
+      };
+
+      if (!(await host.persistState())) {
+        st.settings.ai = prevAi;
+        return;
+      }
+
+      host.closeModal('modal-ai-setup');
+      host.onAiSettingsChanged();
+      renderChatView();
+      const activeChain = buildExecutionChain(st.settings.ai);
+      const firstMeta = getProviderMeta(activeChain[0]?.provider || provider);
+      let toastText;
+      if (activeChain.length === 0) {
+        toastText = 'Ajustes guardados (sin claves activas para el chat).';
+      } else if (dualKeysEnabled && apiKey && apiKey2) {
+        toastText = autoFallback
+          ? `Asistente IA conectado con 2 claves (${activeChain.length} ${activeChain.length === 1 ? 'ruta activa' : 'rutas activas'}).`
+          : `Asistente IA conectado (solo prioridad #1: ${firstMeta.shortLabel} · respaldo desactivado).`;
+      } else {
+        toastText = `Asistente IA conectado con ${firstMeta.label}.`;
+      }
+      host.showToast(toastText, 'success');
+    } finally {
+      isSavingSetup = false;
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Guardar';
+      }
+      if (discBtn) discBtn.disabled = false;
     }
-
-    const autoFallback = Boolean($('ai-toggle-autofallback')?.checked);
-    const allowReadPortfolio = Boolean($('ai-toggle-allow-read')?.checked);
-    const allowActions = Boolean($('ai-toggle-allow-actions')?.checked);
-    const anonymizeNames = Boolean($('ai-toggle-anonymize')?.checked);
-
-    const hasAnyKey = Boolean(apiKey || (dualKeysEnabled && apiKey2));
-    const st = host.getState();
-    const prevAi = JSON.parse(JSON.stringify(st.settings.ai || {}));
-    st.settings.ai = {
-      enabled: hasAnyKey ? true : Boolean(st.settings.ai?.enabled),
-      provider,
-      apiKey,
-      model: apiKey ? model : '',
-      fallbackModel: apiKey ? fallbackModel : '',
-      dualKeysEnabled,
-      provider2,
-      apiKey2,
-      model2: apiKey2 ? model2 : '',
-      fallbackModel2: apiKey2 ? fallbackModel2 : '',
-      priorityOrder: normalizePriorityOrder(draftPriorityOrder),
-      autoFallback,
-      allowReadPortfolio,
-      allowActions,
-      anonymizeNames
-    };
-
-    if (!(await host.persistState())) {
-      st.settings.ai = prevAi;
-      return;
-    }
-
-    host.closeModal('modal-ai-setup');
-    host.onAiSettingsChanged();
-    renderChatView();
-    const activeChain = buildExecutionChain(st.settings.ai);
-    const firstMeta = getProviderMeta(activeChain[0]?.provider || provider);
-    const toastText = (dualKeysEnabled && apiKey && apiKey2)
-      ? `Asistente IA conectado con 2 claves (${activeChain.length} rutas activas).`
-      : (hasAnyKey ? `Asistente IA conectado con ${firstMeta.label}.` : 'Ajustes del Asistente IA guardados.');
-    host.showToast(toastText, 'success');
   }
 
   async function handleDisconnectAi() {
+    if (isSavingSetup) return;
     if (host?.guardNotDemoMode && host.guardNotDemoMode()) return;
-    const st = host.getState();
-    const prevAi = JSON.parse(JSON.stringify(st.settings.ai || {}));
-    st.settings.ai = {
-      ...prevAi,
-      enabled: false,
-      apiKey: '',
-      model: '',
-      fallbackModel: '',
-      dualKeysEnabled: false,
-      apiKey2: '',
-      model2: '',
-      fallbackModel2: '',
-      priorityOrder: [...DEFAULT_PRIORITY_ORDER]
-    };
-    if (!(await host.persistState())) {
-      st.settings.ai = prevAi;
-      return;
+
+    const saveBtn = $('btn-save-ai-setup');
+    const discBtn = $('btn-ai-disconnect');
+    isSavingSetup = true;
+    if (saveBtn) saveBtn.disabled = true;
+    if (discBtn) discBtn.disabled = true;
+
+    try {
+      abortActiveTurn();
+      abortTestForSlot(1);
+      abortTestForSlot(2);
+      const st = host.getState();
+      const prevAi = JSON.parse(JSON.stringify(st.settings.ai || {}));
+      st.settings.ai = {
+        ...prevAi,
+        enabled: false,
+        apiKey: '',
+        model: '',
+        fallbackModel: '',
+        dualKeysEnabled: false,
+        apiKey2: '',
+        model2: '',
+        fallbackModel2: '',
+        priorityOrder: [...DEFAULT_PRIORITY_ORDER]
+      };
+      if (!(await host.persistState())) {
+        st.settings.ai = prevAi;
+        return;
+      }
+      cachedModelsByKey[1] = { provider: '', key: '', models: [] };
+      cachedModelsByKey[2] = { provider: '', key: '', models: [] };
+      verifiedKeyBySlot[1] = { provider: '', key: '' };
+      verifiedKeyBySlot[2] = { provider: '', key: '' };
+      draftPriorityOrder = [...DEFAULT_PRIORITY_ORDER];
+      host.closeModal('modal-ai-setup');
+      host.onAiSettingsChanged();
+      host.showToast('Claves borradas y Asistente IA desactivado.', 'info');
+    } finally {
+      isSavingSetup = false;
+      if (saveBtn) saveBtn.disabled = false;
+      if (discBtn) discBtn.disabled = false;
     }
-    cachedModelsByKey[1] = { provider: '', models: [] };
-    cachedModelsByKey[2] = { provider: '', models: [] };
-    draftPriorityOrder = [...DEFAULT_PRIORITY_ORDER];
-    host.closeModal('modal-ai-setup');
-    host.onAiSettingsChanged();
-    host.showToast('Claves borradas y Asistente IA desactivado.', 'info');
   }
 
   function clearTransientSession({ resetHistoryFlag = true } = {}) {
-    if (activeAbortController) {
-      activeAbortController.abort();
-      activeAbortController = null;
-    }
-    isSending = false;
+    abortActiveTurn();
+    setupModalSeq += 1;
+    abortTestForSlot(1);
+    abortTestForSlot(2);
+    isApplyingAction = false;
+    cachedModelsByKey[1] = { provider: '', key: '', models: [] };
+    cachedModelsByKey[2] = { provider: '', key: '', models: [] };
+    verifiedKeyBySlot[1] = { provider: '', key: '' };
+    verifiedKeyBySlot[2] = { provider: '', key: '' };
+    clearKeyInputsInDom();
     currentConv = null;
     if (resetHistoryFlag) loadedRealHistory = false;
     const msgsEl = $('ai-messages');
     if (msgsEl) msgsEl.innerHTML = '';
+    const historyEl = $('ai-history-list');
+    if (historyEl) historyEl.innerHTML = '';
     const inputEl = $('ai-input');
     if (inputEl) {
       inputEl.value = '';
@@ -2070,14 +2271,18 @@
       const delBtn = e.target.closest('[data-ai-del-chat]');
       if (delBtn) {
         const id = delBtn.dataset.aiDelChat;
+        if (currentConv && currentConv.id === id) {
+          abortActiveTurn();
+          currentConv = null;
+        }
         await aiStore.deleteConversation(id);
-        if (currentConv && currentConv.id === id) currentConv = null;
         await openHistoryModal();
         renderChatView();
         return;
       }
       const openBtn = e.target.closest('[data-ai-open-chat]');
       if (openBtn) {
+        abortActiveTurn();
         const conv = await aiStore.getConversation(openBtn.dataset.aiOpenChat, getVaultKeyForStore());
         if (conv) {
           currentConv = conv;
@@ -2094,6 +2299,7 @@
         confirmText: 'Borrar historial',
         danger: true,
         onConfirm: async () => {
+          abortActiveTurn();
           await aiStore.clearAll();
           currentConv = null;
           host?.closeModal('modal-ai-history');
@@ -2108,23 +2314,61 @@
       const refs = getKeyDomRefs(keyIndex);
       refs.keyInput?.addEventListener('input', (e) => {
         if (!refs.provSelect) return;
+        abortTestForSlot(keyIndex);
+        const rawKey = String(e.target.value || '').trim();
         const prevProv = refs.provSelect.value;
-        const detected = detectProviderFromKey(e.target.value, prevProv);
+        const detected = detectProviderFromKey(rawKey, prevProv);
+        const verified = verifiedKeyBySlot[keyIndex];
+
+        if (!rawKey) {
+          populateModelSelectsForKey(keyIndex, detected, [], '', '');
+          if (refs.statusEl) {
+            refs.statusEl.textContent = keyIndex === 2
+              ? 'Pega tu segunda clave API y pulsa «Probar y cargar modelos».'
+              : 'Pega tu clave API y pulsa «Probar y cargar modelos».';
+          }
+          return;
+        }
+
         if (detected !== prevProv) {
           refs.provSelect.value = detected;
           if (keyIndex === 1) updatePrivacyNoticeForProvider(detected);
           populateModelSelectsForKey(keyIndex, detected, [], '', '');
-        } else {
-          renderPriorityList();
+          if (refs.statusEl) {
+            refs.statusEl.textContent = `Proveedor detectado: ${getProviderMeta(detected).label}. Pulsa «Probar y cargar modelos» o «Guardar».`;
+          }
+          return;
+        }
+
+        if (rawKey === verified.key && detected === verified.provider) {
+          if (!refs.selPrimary?.value) {
+            const st = getAiSettings();
+            const savedPrimary = keyIndex === 2 ? st.model2 : st.model;
+            const savedFallback = keyIndex === 2 ? st.fallbackModel2 : st.fallbackModel;
+            const cache = cachedModelsByKey[keyIndex];
+            const cachedList = (cache.provider === detected && cache.key === rawKey) ? cache.models : [];
+            populateModelSelectsForKey(keyIndex, detected, cachedList, savedPrimary, savedFallback);
+          } else {
+            renderPriorityList();
+          }
+          return;
+        }
+
+        // Clave nueva o editada para el mismo proveedor: invalidar modelos anteriores para forzar verificación
+        populateModelSelectsForKey(keyIndex, detected, [], '', '');
+        if (refs.statusEl) {
+          refs.statusEl.textContent = 'Clave modificada · Pulsa «Probar y cargar modelos» o «Guardar» para verificarla.';
         }
       });
 
       refs.provSelect?.addEventListener('change', (e) => {
+        abortTestForSlot(keyIndex);
         const nextProv = e.target.value;
         if (keyIndex === 1) updatePrivacyNoticeForProvider(nextProv);
+        const curKey = String(refs.keyInput?.value || '').trim();
         const cache = cachedModelsByKey[keyIndex];
-        const cachedForProv = cache.provider === nextProv ? cache.models : [];
-        populateModelSelectsForKey(keyIndex, nextProv, cachedForProv, '', '');
+        const cachedForKey = (cache.provider === nextProv && cache.key === curKey && curKey) ? cache.models : [];
+        populateModelSelectsForKey(keyIndex, nextProv, cachedForKey, '', '');
         if (refs.statusEl) {
           refs.statusEl.textContent = `Pulsa «Probar y cargar modelos» para cargar los modelos de ${getProviderMeta(nextProv).label}.`;
         }
@@ -2147,6 +2391,7 @@
     bindKeySlotEvents(2);
 
     $('ai-toggle-dual-keys')?.addEventListener('change', syncDualKeysUi);
+    $('ai-toggle-autofallback')?.addEventListener('change', renderPriorityList);
 
     // Lista ordenable 1 → 4: flechas 1-toque + arrastrar táctil/ratón (Pointer Events)
     const priorityListEl = $('ai-priority-list');
@@ -2222,6 +2467,7 @@
       };
       priorityListEl.addEventListener('pointerup', finishDrag);
       priorityListEl.addEventListener('pointercancel', finishDrag);
+      priorityListEl.addEventListener('lostpointercapture', finishDrag);
     }
 
     $('btn-save-ai-setup')?.addEventListener('click', handleSaveSetup);
@@ -2245,8 +2491,10 @@
     onViewActivated,
     renderChatView,
     openSetupModal,
+    onSetupModalClosed,
     openHistoryModal,
     startNewConversation,
+    abortActiveTurn,
     clearTransientSession,
     fetchAvailableModels,
     runAiTurn,

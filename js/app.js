@@ -253,7 +253,7 @@
     importDecryptSeq += 1;
 
     document.querySelectorAll('.modal-overlay.is-open').forEach((m) => closeModal(m.id));
-    ['form-item', 'form-folder', 'form-goal', 'form-snapshot', 'form-export', 'form-import-password'].forEach((id) => {
+    ['form-item', 'form-folder', 'form-goal', 'form-snapshot', 'form-export', 'form-import-password', 'form-ai-setup', 'form-ai-composer'].forEach((id) => {
       const form = $(id);
       if (form && typeof form.reset === 'function') form.reset();
     });
@@ -270,7 +270,7 @@
       const el = $(id);
       if (el) el.textContent = '';
     });
-    ['list-cuentas', 'list-inversiones', 'list-otros', 'list-vivienda', 'list-pasivos', 'summary-chart', 'history-chart', 'snapshot-list', 'snapshot-detail-body', 'compare-hero', 'compare-categories', 'compare-movers', 'item-logo-preview', 'folder-logo-preview'].forEach((id) => {
+    ['list-cuentas', 'list-inversiones', 'list-otros', 'list-vivienda', 'list-pasivos', 'summary-chart', 'history-chart', 'snapshot-list', 'snapshot-detail-body', 'compare-hero', 'compare-categories', 'compare-movers', 'item-logo-preview', 'folder-logo-preview', 'ai-history-list'].forEach((id) => {
       const el = $(id);
       if (el) el.innerHTML = '';
     });
@@ -315,6 +315,7 @@
       aiChat.init({
         getState: () => state,
         isDemoMode: () => demoMode,
+        isLockEnabled: () => auth.isLockEnabled(),
         getVaultKey: () => (auth.isLockEnabled() ? auth.getVaultKey() : null),
         guardNotDemoMode,
         persistState,
@@ -576,6 +577,9 @@
       const p2 = $('export-password-confirm');
       if (p1) p1.value = '';
       if (p2) p2.value = '';
+    }
+    if (id === 'modal-ai-setup' && aiChat?.onSetupModalClosed) {
+      aiChat.onSetupModalClosed();
     }
     const el = $(id);
     if (el) {
@@ -1051,9 +1055,13 @@
         const provMeta = aiChat?.getProviderMeta ? aiChat.getProviderMeta(first.provider) : { shortLabel: 'IA' };
         const modeLabel = aiCfg.allowReadPortfolio ? 'lectura bajo demanda' : 'sin lectura de cartera';
         const dualConfigured = Boolean(aiCfg.dualKeysEnabled && aiCfg.apiKey && aiCfg.apiKey2);
-        aiConfigDesc.textContent = dualConfigured
-          ? `Conectado · 2 claves (#1 ${provMeta.shortLabel} · ${first.model}) · ${modeLabel}`
-          : `Conectado · ${provMeta.shortLabel} (${first.model}) · ${modeLabel}`;
+        if (dualConfigured && chain.length > 1) {
+          aiConfigDesc.textContent = `Conectado · 2 claves (#1 ${provMeta.shortLabel} · ${first.model}) · ${modeLabel}`;
+        } else if (dualConfigured && aiCfg.autoFallback === false) {
+          aiConfigDesc.textContent = `Conectado · ${provMeta.shortLabel} (${first.model}) · respaldo desactivado`;
+        } else {
+          aiConfigDesc.textContent = `Conectado · ${provMeta.shortLabel} (${first.model}) · ${modeLabel}`;
+        }
       } else if (hasAnyKey) {
         aiConfigDesc.textContent = 'Clave guardada · Falta probar y cargar modelos';
       } else {
@@ -1624,6 +1632,8 @@
         auth.clearVaultKey();
         if (appHydrated && !demoMode) {
           state = storage.createDefaultState();
+          if (aiChat) aiChat.clearTransientSession({ resetHistoryFlag: true });
+          syncAiNavVisibility();
           itemModal.invalidateTotalsCache();
           comparator.reset();
           expandedGroups.clear();
@@ -1663,6 +1673,7 @@
           }
           if (!reloaded.corrupted) {
             state = reloaded.state;
+            syncAiNavVisibility();
             itemModal.invalidateTotalsCache();
             logos.setExternalEnabled(state.settings.autoLogos !== false);
             applyTheme(state.settings.theme);
@@ -1819,6 +1830,9 @@
       const prev = Boolean(state.settings.ai.enabled);
       const next = Boolean(e.target.checked);
       state.settings.ai.enabled = next;
+      if (!next && aiChat?.abortActiveTurn) {
+        aiChat.abortActiveTurn();
+      }
       if (!(await persistState())) {
         state.settings.ai.enabled = prev;
         e.target.checked = prev;
