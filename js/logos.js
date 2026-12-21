@@ -211,10 +211,17 @@
       .map((normKey) => new RegExp(`(^|[^a-z0-9])${escapeRegex(normKey)}($|[^a-z0-9])`))
   }));
 
-  function findCatalogBrand(rawText) {
+  // Marcas cuyas palabras clave coinciden con palabras comunes en español fuera de Inversiones/Otros
+  const INVESTMENT_OR_OTHER_ONLY_DOMAINS = new Set(['meta.com', 'msci.com', 'strategy.com']);
+
+  function findCatalogBrand(rawText, { allowCrypto = true, allowInvestmentOnly = true } = {}) {
     const normText = MP.utils.normalizeText(rawText).trim();
     if (!normText) return null;
     for (const entry of COMPILED_CATALOG) {
+      if (!allowCrypto && entry.brand.cryptoSymbol) continue;
+      if (!allowInvestmentOnly && entry.brand.domain && INVESTMENT_OR_OTHER_ONLY_DOMAINS.has(entry.brand.domain)) {
+        continue;
+      }
       for (const re of entry.patterns) {
         if (re.test(normText)) {
           return entry.brand;
@@ -345,7 +352,15 @@
     }
 
     // Capa 1B: Diccionario curado por nombre o etiqueta
-    const brand = findCatalogBrand(sourceText);
+    // En Vivienda (sin tag personalizado) no se deducen marcas de catálogo para evitar falsos positivos (ej. "Costa del Sol" -> Solana)
+    const allowCatalogByName = useCustomTag || category !== 'vivienda';
+    const isInvestOrOther = category === 'inversiones' || category === 'otros';
+    const brand = allowCatalogByName
+      ? findCatalogBrand(sourceText, {
+          allowCrypto: useCustomTag || isInvestOrOther,
+          allowInvestmentOnly: useCustomTag || isInvestOrOther
+        })
+      : null;
     if (brand) {
       return buildBrandSpec(brand, useCustomTag ? 'tag' : 'name', allowExternal);
     }

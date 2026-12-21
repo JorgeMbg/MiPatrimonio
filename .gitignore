@@ -4,3 +4,6 @@ patrimonio_*.json
 *.local.json
 .DS_Store
 Thumbs.db
+
+# Repomix
+repomix-*.xml

@@ -292,11 +292,8 @@
 
   function matchesCustomTag(text, normTag) {
     if (normTag.length < 2) return false;
-    if (normTag.length <= 3) {
-      const escaped = normTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`).test(text);
-    }
-    return text.includes(normTag);
+    const escaped = normTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`).test(text);
   }
 
   function detectItemTag(name, category, customTags = [], direction = 'pagar', ticker = '') {

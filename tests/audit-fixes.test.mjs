@@ -2003,3 +2003,493 @@ test('ai-chat.js v58: detección sk-proj, failover ante HTTP 400 de clave Gemini
   assert.equal(singleOnly.length, 1);
   assert.equal(singleOnly[0].slot, 'k1_primary');
 });
+
+test('utils.js, logos.js y charts.js v59: límites de palabra, logos por categoría, curvas Bezier acotadas y scroll táctil no bloqueante', () => {
+  const { MP, MockElement } = loadAppModules();
+
+  // 1. matchesCustomTag exige límites de palabra para cualquier longitud
+  assert.equal(MP.utils.detectItemTag('Cartera Indexada', 'otros', ['Arte']), 'Colección');
+  assert.equal(MP.utils.detectItemTag('Galería Arte Moderno', 'otros', ['Arte']), 'Arte');
+  assert.equal(MP.utils.detectItemTag('Impago cliente', 'pasivos', ['Pago']), 'Deuda');
+  assert.equal(MP.utils.detectItemTag('Pago alquiler', 'pasivos', ['Pago']), 'Pago');
+
+  // 2. logos.js respeta categoría: sin falsos positivos cripto/tech en vivienda/pasivos/cuentas, manteniendo bancos en pasivos
+  MP.logos.setExternalEnabled(true);
+  const aptSol = MP.logos.resolveLogoSpec({ name: 'Apartamento Costa del Sol', category: 'vivienda' }, { autoLogos: true });
+  assert.equal(aptSol.imgUrl, null);
+  const loanAda = MP.logos.resolveLogoSpec({ name: 'Préstamo Ada', category: 'pasivos' }, { autoLogos: true });
+  assert.equal(loanAda.imgUrl, null);
+  const accMeta = MP.logos.resolveLogoSpec({ name: 'Cuenta Meta Ahorro', category: 'cuentas' }, { autoLogos: true });
+  assert.equal(accMeta.imgUrl, null);
+  const mortBbva = MP.logos.resolveLogoSpec({ name: 'Hipoteca BBVA', category: 'pasivos' }, { autoLogos: true });
+  assert.equal(mortBbva.imgUrl.includes('bbva.es'), true);
+  const invSol = MP.logos.resolveLogoSpec({ name: 'Solana', category: 'inversiones' }, { autoLogos: true });
+  assert.equal(invSol.imgUrl.includes('sol@2x.png'), true);
+  const invMeta = MP.logos.resolveLogoSpec({ name: 'Meta Platforms', category: 'inversiones' }, { autoLogos: true });
+  assert.equal(invMeta.imgUrl.includes('meta.com'), true);
+
+  // 3. charts.js acota los puntos de control Catmull-Rom dentro de [padTop, height - padBottom] ante saltos bruscos
+  const container = new MockElement('div');
+  const listenerEvents = [];
+  container.querySelector = (sel) => {
+    if (sel === '.chart-svg') {
+      return { addEventListener: (ev, _fn, opts) => listenerEvents.push({ ev, opts }) };
+    }
+    if (sel === '.chart-tooltip') {
+      return { classList: { add() {}, remove() {} }, textContent: '' };
+    }
+    return null;
+  };
+  MP.charts.renderEvolutionChart(container, [
+    { label: '01 Ene', fullLabel: '01/01/2026', value: 100 },
+    { label: '02 Ene', fullLabel: '02/01/2026', value: 100 },
+    { label: '03 Ene', fullLabel: '03/01/2026', value: 100000 },
+    { label: '04 Ene', fullLabel: '04/01/2026', value: 100 }
+  ], { isLarge: false });
+
+  const pathMatch = container.innerHTML.match(/<path d="([^"]+)" fill="none"/);
+  assert.equal(Boolean(pathMatch), true);
+  const nums = Array.from(pathMatch[1].matchAll(/-?\d+(?:\.\d+)?/g)).map((m) => Number(m[0]));
+  const yCoords = nums.filter((_n, idx) => idx % 2 === 1);
+  assert.equal(yCoords.length > 4, true);
+  assert.equal(yCoords.every((y) => y >= 22 && y <= 116), true);
+  assert.equal(listenerEvents.some((l) => l.ev === 'touchstart'), false);
+  assert.equal(listenerEvents.some((l) => l.ev === 'pointerdown'), true);
+});
+
+test('storage.js v59: saveStateAsync abortado marca lastSaveError="aborted" y waitForPendingSaves espera la cola', async () => {
+  const { MP } = loadAppModules();
+  const st = MP.storage.createDefaultState();
+
+  const aborted = await MP.storage.saveStateAsync(st, null, { shouldAbort: () => true });
+  assert.equal(aborted, false);
+  assert.equal(MP.storage.getLastSaveError(), 'aborted');
+
+  const ok = await MP.storage.saveStateAsync(st, null);
+  assert.equal(ok, true);
+  assert.equal(MP.storage.getLastSaveError(), null);
+  await MP.storage.waitForPendingSaves();
+});
+
+test('ai-tools.js y ai-store.js v59: fórmulas anidadas, carpetas pasivos, etiquetas en uso, sync inversiones, anonimización y ai-store', async () => {
+  const { MP } = loadAppModules();
+  const state = MP.demo.createDemoState({ theme: 'dark', autoLogos: true });
+
+  // 1. evaluateMathExpression soporta fórmulas financieras anidadas (cuota hipoteca francesa)
+  const mortgage = MP.aiTools.evaluateMathExpression('round(((1 + 0.035/12)^360 * (0.035/12)) / ((1 + 0.035/12)^360 - 1) * 168000, 2)');
+  assert.equal(mortgage.ok, true);
+  assert.equal(mortgage.result, 754.4);
+
+  // 2. proponer_personalizar_carpeta en pasivos incluye ::pagar / ::cobrar y pide desambiguación si hay ambas
+  const hipFolder = MP.aiTools.executeToolCall('proponer_personalizar_carpeta', {
+    categoria: 'pasivos',
+    etiqueta: 'Hipoteca',
+    nombre: 'Hipotecas Casa'
+  }, state, { allowActions: true });
+  assert.equal(hipFolder.response.ok, true);
+  assert.equal(hipFolder.proposal.payload.groupKey, 'pasivos::hipoteca::pagar');
+  assert.equal(MP.aiTools.applyProposedAction(state, hipFolder.proposal).ok, true);
+  assert.equal(state.groupOverrides['pasivos::hipoteca::pagar'].name, 'Hipotecas Casa');
+
+  state.items.push(
+    MP.storage.normalizeItem({ id: 'p_cobrar_1', name: 'Préstamo a Luis', category: 'pasivos', direction: 'cobrar', tag: 'Préstamo', value: 500 }),
+    MP.storage.normalizeItem({ id: 'p_pagar_1', name: 'Préstamo Banco', category: 'pasivos', direction: 'pagar', tag: 'Préstamo', value: 1500 })
+  );
+  const ambigFolder = MP.aiTools.executeToolCall('proponer_personalizar_carpeta', {
+    categoria: 'pasivos',
+    etiqueta: 'Préstamo',
+    nombre: 'Mis Préstamos'
+  }, state, { allowActions: true });
+  assert.equal(ambigFolder.response.ok, false);
+  assert.equal(ambigFolder.response.error.includes('direccion'), true);
+
+  const explicitFolder = MP.aiTools.executeToolCall('proponer_personalizar_carpeta', {
+    categoria: 'pasivos',
+    etiqueta: 'Préstamo',
+    direccion: 'cobrar',
+    nombre: 'Dinero Prestado'
+  }, state, { allowActions: true });
+  assert.equal(explicitFolder.response.ok, true);
+  assert.equal(explicitFolder.proposal.payload.groupKey, 'pasivos::prestamo::cobrar');
+
+  // 3. No permite eliminar etiquetas personalizadas que tienen ítems vinculados
+  state.customTags.inversiones.push('Dividendos');
+  state.items.push(MP.storage.normalizeItem({ id: 'div_1', name: 'Iberdrola', category: 'inversiones', tag: 'Dividendos', value: 2000 }));
+  const delLinkedTag = MP.aiTools.executeToolCall('proponer_gestionar_etiqueta', {
+    accion: 'eliminar',
+    categoria: 'inversiones',
+    etiqueta: 'Dividendos'
+  }, state, { allowActions: true });
+  assert.equal(delLinkedTag.response.ok, false);
+  assert.equal(delLinkedTag.response.error.includes('vinculado'), true);
+  const directDelRes = MP.aiTools.applyProposedAction(state, {
+    type: 'tag',
+    payload: { accion: 'eliminar', category: 'inversiones', tag: 'Dividendos' }
+  });
+  assert.equal(directDelRes.ok, false);
+
+  // 4. Sincronización shares/unitPrice/value en inversiones, limpieza de "" en interestRate/annualExpenses y limpieza de tag al cambiar categoría
+  state.items.push(MP.storage.normalizeItem({
+    id: 'inv_sync',
+    name: 'Microsoft',
+    category: 'inversiones',
+    tag: 'Acciones',
+    value: 2000,
+    shares: 5,
+    unitPrice: 400
+  }));
+  const syncShares = MP.aiTools.executeToolCall('proponer_actualizar_activo', {
+    itemId: 'inv_sync',
+    updates: { shares: 10 }
+  }, state, { allowActions: true });
+  assert.equal(syncShares.proposal.payload.nextItem.value, 4000);
+
+  const syncVal = MP.aiTools.executeToolCall('proponer_actualizar_activo', {
+    itemId: 'inv_sync',
+    updates: { value: 2500 }
+  }, state, { allowActions: true });
+  assert.equal(syncVal.proposal.payload.nextItem.unitPrice, 500);
+
+  const syncZero = MP.aiTools.executeToolCall('proponer_actualizar_activo', {
+    itemId: 'inv_sync',
+    updates: { value: 0 }
+  }, state, { allowActions: true });
+  assert.equal(syncZero.proposal.payload.nextItem.unitPrice, undefined);
+
+  const createEmptyOpt = MP.aiTools.executeToolCall('proponer_crear_activo', {
+    name: 'Piso Prueba',
+    category: 'vivienda',
+    value: 150000,
+    annualExpenses: ''
+  }, state, { allowActions: true });
+  assert.equal(createEmptyOpt.proposal.payload.item.annualExpenses, undefined);
+
+  state.items.push(MP.storage.normalizeItem({
+    id: 'deu_rate_test',
+    name: 'Hipoteca Test',
+    category: 'pasivos',
+    direction: 'pagar',
+    value: 100000,
+    interestRate: 3.25
+  }));
+  const clearRate = MP.aiTools.executeToolCall('proponer_actualizar_activo', {
+    itemId: 'deu_rate_test',
+    updates: { interestRate: '' }
+  }, state, { allowActions: true });
+  assert.equal(clearRate.response.ok, true);
+  assert.equal(clearRate.proposal.payload.nextItem.interestRate, undefined);
+
+  const catMove = MP.aiTools.executeToolCall('proponer_actualizar_activo', {
+    itemId: 'inv_sync',
+    updates: { category: 'cuentas' }
+  }, state, { allowActions: true });
+  assert.equal(catMove.proposal.payload.nextItem.tag, undefined);
+
+  // 5. anonymizeNames=true en readSummaryTotals y en respuestas de herramientas de propuesta
+  state.goal.title = 'Retiro en Marbella 2035';
+  const anonSummary = MP.aiTools.readSummaryTotals(state, { anonymizeNames: true });
+  assert.equal(anonSummary.goal.title, 'Objetivo de Patrimonio');
+  assert.equal(Object.keys(anonSummary.groupOverrides || {}).length, 0);
+  assert.equal(Object.keys(anonSummary.customTags || {}).length, 0);
+
+  const anonUpd = MP.aiTools.executeToolCall('proponer_actualizar_activo', {
+    itemId: 'demo_cta_bbva',
+    updates: { value: 19000 }
+  }, state, { allowActions: true, anonymizeNames: true });
+  assert.equal(anonUpd.response.ok, true);
+  assert.equal(anonUpd.response.summary.includes('BBVA'), false);
+  assert.equal(anonUpd.proposal.summary.includes('BBVA'), true);
+
+  // 6. ai-store.js conserva hasta 25 acciones y descarta mensajes con isError: true
+  const manyActions = Array.from({ length: 20 }, (_, i) => ({
+    id: `act_${i}`,
+    type: 'update',
+    summary: `Cambio ${i}`,
+    status: 'pending',
+    payload: { itemId: `id_${i}`, nextItem: { id: `id_${i}`, name: `A${i}`, category: 'cuentas', value: i + 1 } }
+  }));
+  const encConv = await MP.aiStore.encryptRecordPayload({
+    id: 'chat_v59',
+    title: 'Lote grande',
+    messages: [
+      { role: 'user', text: 'Actualiza 20 activos' },
+      { role: 'assistant', text: 'Error temporal', isError: true },
+      { role: 'assistant', text: 'Listo', actions: manyActions }
+    ]
+  }, null).catch(() => null);
+  assert.equal(encConv, null);
+  await MP.auth.setupPin('246810');
+  const vKey = MP.auth.getVaultKey();
+  const encConvOk = await MP.aiStore.encryptRecordPayload({
+    id: 'chat_v59',
+    title: 'Lote grande',
+    messages: [
+      { role: 'user', text: 'Actualiza 20 activos' },
+      { role: 'assistant', text: 'Error temporal', isError: true },
+      { role: 'assistant', text: 'Listo', actions: manyActions }
+    ]
+  }, vKey);
+  const decConvOk = await MP.aiStore.decryptRecordPayload(encConvOk, vKey);
+  assert.equal(decConvOk.messages.length, 2);
+  assert.equal(decConvOk.messages[1].actions.length, 20);
+});
+
+test('ai-chat.js v59: timeout failover, alternancia historial, pickDefaultModels Gemini, JSON malformado, OpenRouter reasoning y última ronda sin tools', async () => {
+  let mockHandler = async () => ({ ok: true, status: 200, json: async () => ({}) });
+  const { MP } = loadAppModules({
+    fetchImpl: async (url, opts) => mockHandler(url, opts)
+  });
+
+  // 1. pickDefaultModels de Gemini nunca devuelve primary === fallback cuando hay otros modelos
+  const gemPick1 = MP.aiChat.pickDefaultModels('gemini', [
+    { id: 'gemini-2.5-flash-lite' },
+    { id: 'gemini-2.5-flash' },
+    { id: 'gemini-2.5-pro' }
+  ]);
+  assert.equal(gemPick1.primary, 'gemini-2.5-flash-lite');
+  assert.notEqual(gemPick1.fallback, gemPick1.primary);
+
+  const gemPick0 = MP.aiChat.pickDefaultModels('gemini', [
+    { id: 'gemini-2.5-flash' },
+    { id: 'gemini-2.5-pro' }
+  ]);
+  assert.equal(gemPick0.primary, 'gemini-2.5-flash');
+  assert.equal(gemPick0.fallback, 'gemini-2.5-pro');
+
+  // 2. getCleanHistoryMessages: limpia isError, asegura primer mensaje user, fusiona consecutivos y anonimiza acciones
+  const dirtyHistory = [];
+  for (let i = 0; i < 10; i++) {
+    dirtyHistory.push({ role: 'user', text: `Pregunta ${i}` });
+    dirtyHistory.push({ role: 'assistant', text: `Respuesta ${i}` });
+  }
+  dirtyHistory.push({ role: 'user', text: 'Pregunta con fallo' });
+  dirtyHistory.push({ role: 'assistant', text: 'Error 503', isError: true });
+  dirtyHistory.push({ role: 'user', text: 'Reintento' });
+  dirtyHistory.push({
+    role: 'assistant',
+    text: 'Hecho',
+    actions: [{ id: 'a1', summary: 'Actualizar BBVA Nómina', status: 'confirmed' }]
+  });
+
+  const cleanAnon = MP.aiChat.getCleanHistoryMessages(dirtyHistory, { anonymizeNames: true });
+  assert.equal(cleanAnon[0].role, 'user');
+  for (let i = 1; i < cleanAnon.length; i++) {
+    assert.notEqual(cleanAnon[i].role, cleanAnon[i - 1].role);
+  }
+  const lastAssistant = cleanAnon[cleanAnon.length - 1];
+  assert.equal(lastAssistant.role, 'assistant');
+  assert.equal(lastAssistant.text.includes('BBVA'), false);
+  assert.equal(lastAssistant.text.includes('1 Confirmada'), true);
+
+  // 3. OpenRouter reasoning (openai/o3) usa max_completion_tokens=4096 y JSON malformado en tool_calls no ejecuta {}
+  const demoState = MP.demo.createDemoState({ theme: 'dark', autoLogos: true });
+  const sentBodies = [];
+  let oaiStep = 0;
+  mockHandler = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    sentBodies.push(body);
+    oaiStep += 1;
+    if (oaiStep === 1) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{
+                id: 'bad_json_call',
+                type: 'function',
+                function: { name: 'proponer_crear_activo', arguments: '{malformed_json' }
+              }]
+            }
+          }]
+        })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { role: 'assistant', content: 'Corregido tras JSON inválido.' } }]
+      })
+    };
+  };
+
+  const orRes = await MP.aiChat.runAiTurn({
+    userText: 'Crea una cuenta',
+    historyMessages: [],
+    state: demoState,
+    settings: {
+      provider: 'openrouter',
+      apiKey: 'sk-or-test',
+      model: 'openai/o3',
+      fallbackModel: 'openai/gpt-5-mini',
+      autoFallback: false,
+      allowReadPortfolio: true,
+      allowActions: true
+    }
+  });
+  assert.equal(sentBodies[0].max_completion_tokens, 4096);
+  assert.equal(sentBodies[0].max_tokens, undefined);
+  const badToolReply = sentBodies[1].messages.find((m) => m.role === 'tool' && m.tool_call_id === 'bad_json_call');
+  assert.equal(JSON.parse(badToolReply.content).ok, false);
+  assert.equal(JSON.parse(badToolReply.content).error.includes('JSON'), true);
+  assert.equal(orRes.actions.length, 0);
+
+  // 4. En la última ronda (MAX_TOOL_ROUNDS) se omiten tools para obligar a sintetizar respuesta de texto
+  const roundsBodies = [];
+  mockHandler = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    roundsBodies.push(body);
+    if (body.tools) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{
+                id: `tc_${roundsBodies.length}`,
+                type: 'function',
+                function: { name: 'calcular_expresion', arguments: JSON.stringify({ expresion: '1+1' }) }
+              }]
+            }
+          }]
+        })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { role: 'assistant', content: 'Respuesta final sintetizada sin tools.' } }]
+      })
+    };
+  };
+  const maxRoundRes = await MP.aiChat.runAiTurn({
+    userText: 'Calcula varias cosas',
+    historyMessages: [],
+    state: demoState,
+    settings: {
+      provider: 'openai',
+      apiKey: 'sk-proj-test',
+      model: 'gpt-4.1',
+      fallbackModel: 'gpt-4o-mini',
+      autoFallback: false,
+      allowReadPortfolio: true,
+      allowActions: true
+    }
+  });
+  assert.equal(roundsBodies.length, 6);
+  assert.equal(Boolean(roundsBodies[4].tools), true);
+  assert.equal(roundsBodies[5].tools, undefined);
+  assert.equal(maxRoundRes.text, 'Respuesta final sintetizada sin tools.');
+
+  // 5. TimeoutError activa failover y genera mensaje amigable reintentable
+  const timeoutPayload = MP.aiChat.buildProviderErrorPayload(
+    Object.assign(new Error('Tiempo de espera agotado'), { name: 'TimeoutError', isTimeout: true }),
+    'gemini'
+  );
+  assert.equal(timeoutPayload.canRetry, true);
+  assert.equal(timeoutPayload.text.includes('demasiado'), true);
+
+  let timeoutCalls = 0;
+  mockHandler = async () => {
+    timeoutCalls += 1;
+    if (timeoutCalls === 1) {
+      throw Object.assign(new Error('Tiempo agotado'), { name: 'TimeoutError', isTimeout: true });
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: 'Respaldo tras timeout.' }] } }]
+      })
+    };
+  };
+  const timeoutRes = await MP.aiChat.runAiTurn({
+    userText: 'Hola',
+    historyMessages: [],
+    state: demoState,
+    settings: {
+      provider: 'gemini',
+      apiKey: 'AIzaTest',
+      model: 'gemini-2.5-flash',
+      fallbackModel: 'gemini-2.5-flash-lite',
+      autoFallback: true,
+      allowReadPortfolio: true,
+      allowActions: true
+    }
+  });
+  assert.equal(timeoutCalls, 2);
+  assert.equal(timeoutRes.usedFallback, true);
+  assert.equal(timeoutRes.text, 'Respaldo tras timeout.');
+});
+
+test('index.html, css/styles.css, manifest.json y sw.js v59: z-index modal-confirm, cache-busting v59 y fallback navegación ante 500', async () => {
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const stylesCss = fs.readFileSync(path.join(ROOT, 'css/styles.css'), 'utf8');
+  const manifestJson = fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8');
+  const swCode = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+
+  // 1. #modal-confirm está después de #modal-ai-history en DOM y tiene z-index superior
+  assert.equal(indexHtml.indexOf('id="modal-confirm"') > indexHtml.indexOf('id="modal-ai-history"'), true);
+  assert.equal(/#modal-confirm\s*\{[^}]*z-index:\s*95/m.test(stylesCss), true);
+
+  // 2. Versionado v59 consistente sin restos de v58
+  assert.equal(indexHtml.includes('?v=58'), false);
+  assert.equal(indexHtml.includes('?v=59'), true);
+  assert.equal(manifestJson.includes('?v=58'), false);
+  assert.equal(manifestJson.includes('?v=59'), true);
+  assert.equal(swCode.includes('v58'), false);
+  assert.equal(swCode.includes('mipatrimonio-v2-cache-v59'), true);
+
+  // 3. sw.js hace fallback a caché en navegación cuando la red devuelve HTTP 500
+  const listeners = new Map();
+  const cachedIndex = { status: 200, body: '<html>CACHED</html>' };
+  const swSandbox = {
+    URL,
+    Set,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    Response: class MockResponse {
+      constructor(body, init = {}) {
+        this.body = body;
+        this.status = init.status || 200;
+      }
+    },
+    caches: {
+      match: async (req) => (req === './index.html' ? cachedIndex : null),
+      open: async () => ({ put: async () => {}, addAll: async () => {} }),
+      keys: async () => []
+    },
+    fetch: async () => ({
+      status: 500,
+      type: 'basic',
+      redirected: false,
+      headers: { get: () => 'text/html' },
+      clone() { return this; }
+    }),
+    location: { origin: 'https://example.test', href: 'https://example.test/sw.js' },
+    clients: { claim: async () => {} },
+    skipWaiting: async () => {},
+    addEventListener: (ev, fn) => listeners.set(ev, fn)
+  };
+  swSandbox.self = swSandbox;
+  vm.runInNewContext(swCode, swSandbox, { filename: 'sw.js' });
+
+  let respondedPromise = null;
+  const fetchHandler = listeners.get('fetch');
+  fetchHandler({
+    request: { method: 'GET', mode: 'navigate', url: 'https://example.test/index.html' },
+    respondWith: (p) => { respondedPromise = p; },
+    waitUntil: () => {}
+  });
+  const res = await respondedPromise;
+  assert.equal(res, cachedIndex);
+});

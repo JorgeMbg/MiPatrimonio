@@ -2069,6 +2069,10 @@ button:focus:not(:focus-visible),
   pointer-events: auto;
 }
 
+#modal-confirm {
+  z-index: 95;
+}
+
 .modal-sheet {
   width: 100%;
   max-width: 490px;

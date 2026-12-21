@@ -21,6 +21,7 @@
   const MAX_IMPORT_FILE_BYTES = Math.round(7.5 * 1024 * 1024);
 
   let appHydrated = false;
+  let hydrationSeq = 0;
   let backgroundedAt = 0;
   let swRegistration = null;
   let lastSwUpdateCheckAt = 0;
@@ -32,6 +33,11 @@
   let exportOpSeq = 0;
   let importDecryptInFlight = false;
   let importDecryptSeq = 0;
+  let savingSnapshot = false;
+  let savingGoal = false;
+  let savingFolder = false;
+  let resettingCorrupt = false;
+  let securityToggleBusy = false;
 
   let searchDebounceTimer = null;
   let userNameSaveTimer = null;
@@ -126,9 +132,12 @@
     }
   }
 
-  function enterDemoMode({ silent = false } = {}) {
+  async function enterDemoMode({ silent = false } = {}) {
     if (!demo || typeof demo.createDemoState !== 'function') return;
-    flushUserNameSave();
+    if (demoMode) return;
+    const mySeq = ++hydrationSeq;
+    await flushUserNameSave();
+    if (mySeq !== hydrationSeq || demoMode) return;
     demoMode = true;
     appHydrated = true;
     resetTransientUiState();
@@ -147,18 +156,23 @@
     }
   }
 
-  function exitDemoMode() {
+  async function exitDemoMode() {
     if (!demoMode) return;
+    hydrationSeq += 1;
     demoMode = false;
+    appHydrated = false;
+    state = storage.createDefaultState();
     clearDemoUrlParam();
     resetTransientUiState();
     if (aiChat) aiChat.clearTransientSession({ resetHistoryFlag: true });
     syncDemoUI();
     applyActiveViewDom('resumen');
-    hydrateAppFromStorage({ skipUrlDemo: true });
+    const hydratedOk = await hydrateAppFromStorage({ skipUrlDemo: true });
+    if (!hydratedOk) return;
     window.scrollTo(0, 0);
     checkHeaderScroll();
     showToast('Has salido del Modo Demo. Tus datos reales siguen intactos.', 'success');
+    checkPendingSwReload();
   }
 
   function guardNotDemoMode() {
@@ -171,19 +185,25 @@
   // Inicialización y ciclo de vida
   // =========================================================================
   async function hydrateAppFromStorage({ skipUrlDemo = false } = {}) {
+    const mySeq = ++hydrationSeq;
     const vaultKey = auth.isLockEnabled() ? auth.getVaultKey() : null;
     const loaded = await storage.loadStateAsync(vaultKey);
+    if (mySeq !== hydrationSeq) return false;
     if (loaded.locked) {
       lockUI.openLockForUnlock();
-      return;
+      return false;
     }
     state = loaded.state;
     appHydrated = true;
     itemModal.invalidateTotalsCache();
 
+    if (vaultKey && loaded.encrypted === false && !loaded.corrupted) {
+      encryptCurrentState().catch(() => {});
+    }
+
     if (!skipUrlDemo && !loaded.corrupted && !auth.isLockEnabled() && hasDemoUrlParam()) {
-      enterDemoMode({ silent: true });
-      return;
+      await enterDemoMode({ silent: true });
+      return true;
     }
 
     syncDemoUI();
@@ -195,7 +215,7 @@
     if (loaded.corrupted) {
       pendingCorruptRaw = loaded.corruptRaw || storage.getCorruptBackupRaw() || '';
       openModal('modal-corrupt-recovery');
-      return;
+      return false;
     }
 
     if (loaded.migratedFromV1) {
@@ -203,6 +223,7 @@
     } else if (loaded.migrationSaveFailed) {
       showToast('Datos V1 cargados, pero el almacenamiento local está lleno.', 'error');
     }
+    return true;
   }
 
   function setPrivacyCurtain(show) {
@@ -220,6 +241,7 @@
   }
 
   function clearSensitiveDomAndMemory() {
+    hydrationSeq += 1;
     itemModal.cleanup();
     lockUI.clearTimersAndState();
     if (aiChat) aiChat.clearTransientSession({ resetHistoryFlag: true });
@@ -252,7 +274,7 @@
     exportOpSeq += 1;
     importDecryptSeq += 1;
 
-    document.querySelectorAll('.modal-overlay.is-open').forEach((m) => closeModal(m.id));
+    document.querySelectorAll('.modal-overlay.is-open').forEach((m) => closeModal(m.id, { deferSwReload: true }));
     ['form-item', 'form-folder', 'form-goal', 'form-snapshot', 'form-export', 'form-import-password', 'form-ai-setup', 'form-ai-composer'].forEach((id) => {
       const form = $(id);
       if (form && typeof form.reset === 'function') form.reset();
@@ -277,10 +299,12 @@
   }
 
   function checkPendingSwReload() {
-    if (pendingSwReload && !document.querySelector('.modal-overlay.is-open, .lock-gate.is-open')) {
-      pendingSwReload = false;
-      window.location.reload();
-    }
+    if (!pendingSwReload) return;
+    if (document.querySelector('.modal-overlay.is-open, .lock-gate.is-open')) return;
+    if (demoMode || aiChat?.isBusy?.()) return;
+    pendingSwReload = false;
+    const wait = storage.waitForPendingSaves ? storage.waitForPendingSaves() : Promise.resolve();
+    wait.finally(() => window.location.reload());
   }
 
   document.addEventListener('DOMContentLoaded', () => {
@@ -291,7 +315,8 @@
       openModal,
       closeModal,
       openConfirm,
-      showToast
+      showToast,
+      checkPendingSwReload
     });
 
     lockUI.init({
@@ -373,14 +398,22 @@
           return;
         }
         if (reloading) return;
+        const isInitialUnlockGate = !appHydrated && lockUI.isOpen() && lockUI.getLockMode?.() === 'unlock';
+        if (isInitialUnlockGate) {
+          reloading = true;
+          window.location.reload();
+          return;
+        }
         const anyBlockingOverlay = Boolean(document.querySelector('.modal-overlay.is-open, .lock-gate.is-open'));
-        if (anyBlockingOverlay) {
+        const isAiBusy = Boolean(aiChat?.isBusy?.());
+        if (anyBlockingOverlay || demoMode || isAiBusy) {
           pendingSwReload = true;
           showToast('Nueva versión lista: se actualizará al cerrar el panel actual.', 'info');
           return;
         }
         reloading = true;
-        window.location.reload();
+        const wait = storage.waitForPendingSaves ? storage.waitForPendingSaves() : Promise.resolve();
+        wait.finally(() => window.location.reload());
       });
       navigator.serviceWorker.register('./sw.js')
         .then((reg) => {
@@ -431,6 +464,7 @@
 
   async function persistState() {
     if (demoMode) return true;
+    if (!appHydrated) return false;
     const lockEnabled = auth.isLockEnabled();
     const vaultKey = lockEnabled ? auth.getVaultKey() : null;
     if (lockEnabled && !vaultKey) {
@@ -438,20 +472,23 @@
       return false;
     }
     const ok = await storage.saveStateAsync(state, vaultKey, {
-      shouldAbort: () => demoMode || (auth.isLockEnabled() && !auth.hasVaultKey())
+      shouldAbort: () => demoMode || !appHydrated || (auth.isLockEnabled() && !auth.hasVaultKey())
     });
-    if (!ok) {
+    if (!ok && storage.getLastSaveError?.() !== 'aborted') {
       showSaveErrorToast();
     }
     return ok;
   }
 
   async function encryptCurrentState() {
-    if (demoMode) return false;
+    if (demoMode || !appHydrated) return false;
+    const mySeq = hydrationSeq;
     const vaultKey = auth.getVaultKey();
     if (!vaultKey) return false;
-    const ok = await storage.saveStateAsync(state, vaultKey);
-    if (ok) {
+    const ok = await storage.saveStateAsync(state, vaultKey, {
+      shouldAbort: () => demoMode || !appHydrated || mySeq !== hydrationSeq || !auth.hasVaultKey()
+    });
+    if (ok && !demoMode && appHydrated && mySeq === hydrationSeq) {
       storage.clearLegacyV1Data();
       if (aiStore) {
         await aiStore.encryptAllPlaintext(vaultKey).catch(() => {});
@@ -461,16 +498,23 @@
   }
 
   async function decryptAndDisableLock() {
-    if (demoMode) return false;
+    if (demoMode || !appHydrated) return false;
+    const mySeq = hydrationSeq;
     const vaultKey = auth.getVaultKey();
-    const ok = await storage.saveStateAsync(state, null);
+    const ok = await storage.saveStateAsync(state, null, {
+      shouldAbort: () => demoMode || !appHydrated || mySeq !== hydrationSeq
+    });
     if (!ok) {
-      showSaveErrorToast();
+      if (storage.getLastSaveError?.() !== 'aborted') {
+        showSaveErrorToast();
+      }
       return false;
     }
+    if (demoMode || !appHydrated || mySeq !== hydrationSeq) return false;
     if (aiStore && vaultKey) {
       await aiStore.decryptAllToPlaintext(vaultKey).catch(() => {});
     }
+    if (demoMode || !appHydrated || mySeq !== hydrationSeq) return false;
     auth.disableLock();
     return true;
   }
@@ -480,13 +524,15 @@
     const list = Array.isArray(actions) ? actions.filter(Boolean) : [];
     if (list.length === 0) return { ok: false, error: 'No hay acciones pendientes.' };
 
-    const prevItems = state.items;
-    const prevCustomTags = JSON.parse(JSON.stringify(state.customTags || {}));
-    const prevGroupOverrides = JSON.parse(JSON.stringify(state.groupOverrides || {}));
-    const prevGoal = state.goal ? { ...state.goal } : null;
-    const prevSnapshots = state.snapshots;
+    const targetState = state;
+    const prevItems = targetState.items;
+    const prevCustomTags = JSON.parse(JSON.stringify(targetState.customTags || {}));
+    const prevGroupOverrides = JSON.parse(JSON.stringify(targetState.groupOverrides || {}));
+    const prevGoal = targetState.goal ? { ...targetState.goal } : null;
+    const prevSnapshots = targetState.snapshots;
 
     const rollback = () => {
+      if (state !== targetState) return;
       state.items = prevItems;
       state.customTags = prevCustomTags;
       state.groupOverrides = prevGroupOverrides;
@@ -496,7 +542,7 @@
 
     let lastToast = '';
     for (const action of list) {
-      const applied = aiTools.applyProposedAction(state, action);
+      const applied = aiTools.applyProposedAction(targetState, action);
       if (!applied.ok) {
         rollback();
         return applied;
@@ -509,6 +555,7 @@
       return { ok: false, error: 'No se pudo guardar los cambios en el almacenamiento local.' };
     }
 
+    if (state !== targetState) return { ok: false, error: 'La sesión cambió mientras se aplicaban los cambios.' };
     itemModal.invalidateTotalsCache();
     renderAll();
     showToast(
@@ -553,7 +600,7 @@
     }
   }
 
-  function closeModal(id) {
+  function closeModal(id, { deferSwReload = false } = {}) {
     if (id === 'modal-item') {
       itemModal.cleanup();
     }
@@ -589,7 +636,9 @@
     if (document.activeElement && typeof document.activeElement.blur === 'function') {
       document.activeElement.blur();
     }
-    checkPendingSwReload();
+    if (!deferSwReload) {
+      checkPendingSwReload();
+    }
   }
 
   function openConfirm({ title, message, confirmText = 'Confirmar', danger = false, onConfirm }) {
@@ -979,12 +1028,14 @@
       confirmText: 'Eliminar',
       danger: true,
       onConfirm: async () => {
-        const prevSnaps = state.snapshots;
-        state.snapshots = state.snapshots.filter((s) => s.id !== snap.id);
+        const targetState = state;
+        const prevSnaps = targetState.snapshots;
+        targetState.snapshots = targetState.snapshots.filter((s) => s.id !== snap.id);
         if (!(await persistState())) {
-          state.snapshots = prevSnaps;
+          if (state === targetState) state.snapshots = prevSnaps;
           return;
         }
+        if (state !== targetState) return;
         renderAll();
         showToast('Snapshot eliminado.', 'success');
       }
@@ -1137,43 +1188,71 @@
   }
 
   async function submitFolderCustomizeForm() {
-    if (!activeFolderEdit) return;
+    if (!activeFolderEdit || savingFolder) return;
     const name = $('folder-input-name').value.trim().slice(0, 40);
     const logoQuery = $('folder-input-logo').value.trim().slice(0, 40);
 
-    const prevOverrides = JSON.parse(JSON.stringify(state.groupOverrides || {}));
-    if (!state.groupOverrides) state.groupOverrides = {};
-    if (name || logoQuery) {
-      const next = {};
-      if (name) next.name = name;
-      if (logoQuery) next.logoQuery = logoQuery;
-      state.groupOverrides[activeFolderEdit.groupKey] = next;
-    } else {
-      delete state.groupOverrides[activeFolderEdit.groupKey];
-    }
+    savingFolder = true;
+    const saveBtn = $('btn-save-folder');
+    const resetBtn = $('btn-reset-folder');
+    if (saveBtn) saveBtn.disabled = true;
+    if (resetBtn) resetBtn.disabled = true;
 
-    if (!(await persistState())) {
-      state.groupOverrides = prevOverrides;
-      return;
+    try {
+      const targetState = state;
+      const prevOverrides = JSON.parse(JSON.stringify(targetState.groupOverrides || {}));
+      if (!targetState.groupOverrides) targetState.groupOverrides = {};
+      if (name || logoQuery) {
+        const next = {};
+        if (name) next.name = name;
+        if (logoQuery) next.logoQuery = logoQuery;
+        targetState.groupOverrides[activeFolderEdit.groupKey] = next;
+      } else {
+        delete targetState.groupOverrides[activeFolderEdit.groupKey];
+      }
+
+      if (!(await persistState())) {
+        if (state === targetState) state.groupOverrides = prevOverrides;
+        return;
+      }
+      if (state !== targetState) return;
+      closeModal('modal-folder');
+      refreshCategoryLists();
+      showToast('Carpeta actualizada.', 'success');
+    } finally {
+      savingFolder = false;
+      if (saveBtn) saveBtn.disabled = false;
+      if (resetBtn) resetBtn.disabled = false;
     }
-    closeModal('modal-folder');
-    refreshCategoryLists();
-    showToast('Carpeta actualizada.', 'success');
   }
 
   async function resetFolderCustomize() {
-    if (!activeFolderEdit) return;
-    const prevOverrides = JSON.parse(JSON.stringify(state.groupOverrides || {}));
-    if (state.groupOverrides) {
-      delete state.groupOverrides[activeFolderEdit.groupKey];
+    if (!activeFolderEdit || savingFolder) return;
+    savingFolder = true;
+    const saveBtn = $('btn-save-folder');
+    const resetBtn = $('btn-reset-folder');
+    if (saveBtn) saveBtn.disabled = true;
+    if (resetBtn) resetBtn.disabled = true;
+
+    try {
+      const targetState = state;
+      const prevOverrides = JSON.parse(JSON.stringify(targetState.groupOverrides || {}));
+      if (targetState.groupOverrides) {
+        delete targetState.groupOverrides[activeFolderEdit.groupKey];
+      }
+      if (!(await persistState())) {
+        if (state === targetState) state.groupOverrides = prevOverrides;
+        return;
+      }
+      if (state !== targetState) return;
+      closeModal('modal-folder');
+      refreshCategoryLists();
+      showToast('Carpeta restablecida a valores automáticos.', 'info');
+    } finally {
+      savingFolder = false;
+      if (saveBtn) saveBtn.disabled = false;
+      if (resetBtn) resetBtn.disabled = false;
     }
-    if (!(await persistState())) {
-      state.groupOverrides = prevOverrides;
-      return;
-    }
-    closeModal('modal-folder');
-    refreshCategoryLists();
-    showToast('Carpeta restablecida a valores automáticos.', 'info');
   }
 
   // =========================================================================
@@ -1186,6 +1265,7 @@
   }
 
   async function submitGoalForm() {
+    if (savingGoal) return;
     const title = $('goal-input-title').value.trim().slice(0, 60) || 'Objetivo de Patrimonio';
     const rawTarget = parseFloat($('goal-input-target').value);
     const target = Number.isFinite(rawTarget) ? utils.roundMoney(rawTarget) : NaN;
@@ -1193,15 +1273,25 @@
       showToast('Introduce un objetivo válido mayor que 0 €.', 'error');
       return;
     }
-    const prevGoal = { ...state.goal };
-    state.goal = { title, target };
-    if (!(await persistState())) {
-      state.goal = prevGoal;
-      return;
+    savingGoal = true;
+    const btn = $('btn-save-goal');
+    if (btn) btn.disabled = true;
+    try {
+      const targetState = state;
+      const prevGoal = { ...targetState.goal };
+      targetState.goal = { title, target };
+      if (!(await persistState())) {
+        if (state === targetState) state.goal = prevGoal;
+        return;
+      }
+      if (state !== targetState) return;
+      closeModal('modal-goal');
+      renderAll();
+      showToast('Objetivo actualizado.', 'success');
+    } finally {
+      savingGoal = false;
+      if (btn) btn.disabled = false;
     }
-    closeModal('modal-goal');
-    renderAll();
-    showToast('Objetivo actualizado.', 'success');
   }
 
   // =========================================================================
@@ -1216,24 +1306,36 @@
   }
 
   async function commitSnapshot(snap, replaceExistingDate = false) {
-    const prevSnaps = state.snapshots;
-    const filtered = replaceExistingDate
-      ? state.snapshots.filter((s) => s.date !== snap.date)
-      : state.snapshots;
-    state.snapshots = storage.sortSnapshotsDesc([snap, ...filtered]);
-    if (!(await persistState())) {
-      state.snapshots = prevSnaps;
-      return;
+    if (savingSnapshot) return;
+    savingSnapshot = true;
+    const btn = $('btn-save-snapshot');
+    if (btn) btn.disabled = true;
+    try {
+      const targetState = state;
+      const prevSnaps = targetState.snapshots;
+      const filtered = replaceExistingDate
+        ? targetState.snapshots.filter((s) => s.date !== snap.date)
+        : targetState.snapshots;
+      targetState.snapshots = storage.sortSnapshotsDesc([snap, ...filtered]);
+      if (!(await persistState())) {
+        if (state === targetState) state.snapshots = prevSnaps;
+        return;
+      }
+      if (state !== targetState) return;
+      closeModal('modal-snapshot');
+      renderAll();
+      showToast(
+        replaceExistingDate ? 'Snapshot de esa fecha actualizado.' : 'Snapshot guardado correctamente.',
+        'success'
+      );
+    } finally {
+      savingSnapshot = false;
+      if (btn) btn.disabled = false;
     }
-    closeModal('modal-snapshot');
-    renderAll();
-    showToast(
-      replaceExistingDate ? 'Snapshot de esa fecha actualizado.' : 'Snapshot guardado correctamente.',
-      'success'
-    );
   }
 
   function submitSnapshotForm() {
+    if (savingSnapshot || $('modal-confirm')?.classList.contains('is-open')) return;
     const date = $('snapshot-input-date').value;
     if (!date || !utils.isValidISODate(date)) {
       showToast('Selecciona una fecha válida para el snapshot.', 'error');
@@ -1499,11 +1601,13 @@
       danger: false,
       onConfirm: async () => {
         const prevState = state;
-        state = result.state;
+        const nextState = result.state;
+        state = nextState;
         if (!(await persistState())) {
-          state = prevState;
+          if (state === nextState) state = prevState;
           return;
         }
+        if (state !== nextState) return;
         itemModal.invalidateTotalsCache();
         comparator.reset();
         renderAll();
@@ -1541,8 +1645,11 @@
         showToast(dec.error, 'error');
         return;
       }
-      closeModal('modal-import-password');
+      closeModal('modal-import-password', { deferSwReload: true });
       proceedWithPlaintextImport(dec.plaintext);
+      if (!$('modal-confirm')?.classList.contains('is-open')) {
+        checkPendingSwReload();
+      }
     } finally {
       importDecryptInFlight = false;
       if (btn) {
@@ -1585,8 +1692,9 @@
     userNameSaveTimer = null;
     if (userNameDirty && appHydrated) {
       userNameDirty = false;
-      persistState();
+      return persistState();
     }
+    return Promise.resolve(true);
   }
 
   // =========================================================================
@@ -1630,6 +1738,11 @@
     window.addEventListener('storage', (e) => {
       if (e.key === null) {
         auth.clearVaultKey();
+        if (!appHydrated && lockUI.isOpen()) {
+          lockUI.closeLockGate(false);
+          hydrateAppFromStorage();
+          return;
+        }
         if (appHydrated && !demoMode) {
           state = storage.createDefaultState();
           if (aiChat) aiChat.clearTransientSession({ resetHistoryFlag: true });
@@ -1655,6 +1768,10 @@
         if (auth.isLockEnabled() && appHydrated) {
           clearSensitiveDomAndMemory();
           lockUI.openLockForUnlock();
+        } else if (!appHydrated && !auth.isLockEnabled() && lockUI.isOpen()) {
+          auth.clearVaultKey();
+          lockUI.closeLockGate(false);
+          hydrateAppFromStorage();
         } else if (appHydrated) {
           if (!auth.isLockEnabled()) auth.clearVaultKey();
           if (activeView === 'ajustes') renderSettingsView();
@@ -1786,14 +1903,18 @@
     $('toggle-dark-mode').addEventListener('change', (e) => toggleTheme(e.target.checked));
     $('toggle-discreet-mode').addEventListener('change', (e) => setDiscreetMode(e.target.checked));
     $('toggle-auto-logos').addEventListener('change', async (e) => {
-      const prev = state.settings.autoLogos;
+      const targetState = state;
+      const prev = targetState.settings.autoLogos;
       const next = Boolean(e.target.checked);
-      state.settings.autoLogos = next;
+      targetState.settings.autoLogos = next;
       if (!(await persistState())) {
-        state.settings.autoLogos = prev;
-        e.target.checked = prev !== false;
+        if (state === targetState) {
+          state.settings.autoLogos = prev;
+          e.target.checked = prev !== false;
+        }
         return;
       }
+      if (state !== targetState) return;
       itemModal.clearLogoTimer();
       clearTimeout(folderLogoPreviewTimer);
       folderLogoPreviewTimer = null;
@@ -1826,18 +1947,22 @@
         e.target.checked = Boolean(state.settings.ai?.enabled);
         return;
       }
-      if (!state.settings.ai) state.settings.ai = storage.createDefaultAiSettings();
-      const prev = Boolean(state.settings.ai.enabled);
+      const targetState = state;
+      if (!targetState.settings.ai) targetState.settings.ai = storage.createDefaultAiSettings();
+      const prev = Boolean(targetState.settings.ai.enabled);
       const next = Boolean(e.target.checked);
-      state.settings.ai.enabled = next;
+      targetState.settings.ai.enabled = next;
       if (!next && aiChat?.abortActiveTurn) {
         aiChat.abortActiveTurn();
       }
       if (!(await persistState())) {
-        state.settings.ai.enabled = prev;
-        e.target.checked = prev;
+        if (state === targetState) {
+          state.settings.ai.enabled = prev;
+          e.target.checked = prev;
+        }
         return;
       }
+      if (state !== targetState) return;
       syncAiNavVisibility();
       renderSettingsView();
       if (next && !state.settings.ai.apiKey && !(state.settings.ai.dualKeysEnabled && state.settings.ai.apiKey2) && aiChat) {
@@ -1872,23 +1997,35 @@
         e.target.checked = auth.isLockEnabled();
         return;
       }
+      if (securityToggleBusy) {
+        e.target.checked = auth.isLockEnabled();
+        return;
+      }
       if (e.target.checked) {
         e.target.checked = false;
         lockUI.openLockPinMode('setup-first');
       } else {
         e.target.checked = true;
-        if (auth.hasBiometric() && auth.isBiometricSupported()) {
-          const ok = await auth.authenticateBiometric();
-          if (ok) {
-            const disabledOk = await decryptAndDisableLock();
-            if (disabledOk) {
-              renderSettingsView();
-              showToast('Bloqueo y cifrado local desactivados.', 'info');
+        securityToggleBusy = true;
+        const mySeq = hydrationSeq;
+        try {
+          if (auth.hasBiometric() && auth.isBiometricSupported()) {
+            const ok = await auth.authenticateBiometric();
+            if (demoMode || !appHydrated || mySeq !== hydrationSeq) return;
+            if (ok) {
+              const disabledOk = await decryptAndDisableLock();
+              if (disabledOk && !demoMode && appHydrated && mySeq === hydrationSeq) {
+                renderSettingsView();
+                showToast('Bloqueo y cifrado local desactivados.', 'info');
+              }
+              return;
             }
-            return;
           }
+          if (demoMode || !appHydrated || mySeq !== hydrationSeq) return;
+          lockUI.openLockPinMode('disable-verify');
+        } finally {
+          securityToggleBusy = false;
         }
-        lockUI.openLockPinMode('disable-verify');
       }
     });
 
@@ -1897,31 +2034,44 @@
         e.target.checked = auth.hasBiometric();
         return;
       }
-      if (e.target.checked) {
-        const res = await auth.registerBiometric();
-        if (res.ok) {
-          showToast('Face ID activado y vinculado al cifrado AES-256.', 'success');
-        } else if (res.needsSecondStep && res.pendingBio) {
-          e.target.checked = false;
-          lockUI.openBioPrfConfirmStep(res.pendingBio);
-          return;
-        } else {
-          e.target.checked = false;
-          showToast(res.reason, 'error');
-        }
-        renderSettingsView();
-      } else {
-        e.target.checked = true;
-        if (auth.hasBiometric() && auth.isBiometricSupported()) {
-          const ok = await auth.authenticateBiometric();
-          if (ok) {
-            auth.removeBiometric();
-            renderSettingsView();
-            showToast('Face ID desactivado. Tus datos siguen cifrados con tu PIN.', 'info');
+      if (securityToggleBusy) {
+        e.target.checked = auth.hasBiometric();
+        return;
+      }
+      securityToggleBusy = true;
+      const mySeq = hydrationSeq;
+      try {
+        if (e.target.checked) {
+          const res = await auth.registerBiometric();
+          if (demoMode || !appHydrated || mySeq !== hydrationSeq) return;
+          if (res.ok) {
+            showToast('Face ID activado y vinculado al cifrado AES-256.', 'success');
+          } else if (res.needsSecondStep && res.pendingBio) {
+            e.target.checked = false;
+            lockUI.openBioPrfConfirmStep(res.pendingBio);
             return;
+          } else {
+            e.target.checked = false;
+            showToast(res.reason, 'error');
           }
+          renderSettingsView();
+        } else {
+          e.target.checked = true;
+          if (auth.hasBiometric() && auth.isBiometricSupported()) {
+            const ok = await auth.authenticateBiometric();
+            if (demoMode || !appHydrated || mySeq !== hydrationSeq) return;
+            if (ok) {
+              auth.removeBiometric();
+              renderSettingsView();
+              showToast('Face ID desactivado. Tus datos siguen cifrados con tu PIN.', 'info');
+              return;
+            }
+          }
+          if (demoMode || !appHydrated || mySeq !== hydrationSeq) return;
+          lockUI.openLockPinMode('disable-bio-verify');
         }
-        lockUI.openLockPinMode('disable-bio-verify');
+      } finally {
+        securityToggleBusy = false;
       }
     });
 
@@ -1935,14 +2085,18 @@
         e.target.checked = state.settings.hideOnBackground !== false;
         return;
       }
-      const prev = state.settings.hideOnBackground;
+      const targetState = state;
+      const prev = targetState.settings.hideOnBackground;
       const next = Boolean(e.target.checked);
-      state.settings.hideOnBackground = next;
+      targetState.settings.hideOnBackground = next;
       if (!(await persistState())) {
-        state.settings.hideOnBackground = prev;
-        e.target.checked = prev !== false;
+        if (state === targetState) {
+          state.settings.hideOnBackground = prev;
+          e.target.checked = prev !== false;
+        }
         return;
       }
+      if (state !== targetState) return;
       if (!next) setPrivacyCurtain(false);
       showToast(
         next ? 'Ocultación en segundo plano activada.' : 'Ocultación en segundo plano desactivada.',
@@ -1980,15 +2134,31 @@
       showToast('Archivo de recuperación descargado.', 'success');
     });
     $('btn-reset-corrupt')?.addEventListener('click', async () => {
-      state = storage.createDefaultState();
-      if (await persistState()) {
-        storage.clearCorruptBackup();
-        pendingCorruptRaw = null;
-        itemModal.invalidateTotalsCache();
-        comparator.reset();
-        closeModal('modal-corrupt-recovery');
-        renderAll();
-        showToast('Almacenamiento reiniciado.', 'info');
+      if (resettingCorrupt) return;
+      resettingCorrupt = true;
+      const btn = $('btn-reset-corrupt');
+      if (btn) btn.disabled = true;
+      try {
+        const prevState = state;
+        const nextState = storage.createDefaultState();
+        state = nextState;
+        if (await persistState()) {
+          if (state !== nextState) return;
+          storage.clearCorruptBackup();
+          pendingCorruptRaw = null;
+          itemModal.invalidateTotalsCache();
+          comparator.reset();
+          applyTheme(state.settings.theme);
+          logos.setExternalEnabled(state.settings.autoLogos !== false);
+          closeModal('modal-corrupt-recovery');
+          renderAll();
+          showToast('Almacenamiento reiniciado.', 'info');
+        } else if (state === nextState) {
+          state = prevState;
+        }
+      } finally {
+        resettingCorrupt = false;
+        if (btn) btn.disabled = false;
       }
     });
 
@@ -2002,12 +2172,14 @@
         onConfirm: async () => {
           const prevState = state;
           const prevSettings = { ...state.settings };
-          state = storage.createDefaultState();
-          state.settings = prevSettings;
+          const nextState = storage.createDefaultState();
+          nextState.settings = prevSettings;
+          state = nextState;
           if (!(await persistState())) {
-            state = prevState;
+            if (state === nextState) state = prevState;
             return;
           }
+          if (state !== nextState) return;
           storage.clearLegacyV1Data();
           storage.clearCorruptBackup();
           if (aiStore) await aiStore.clearAll();
@@ -2055,11 +2227,15 @@
       confirmCallback = null;
       closeModal('modal-confirm');
     });
-    $('btn-confirm-ok').addEventListener('click', () => {
+    $('btn-confirm-ok').addEventListener('click', async () => {
       const cb = confirmCallback;
       confirmCallback = null;
-      closeModal('modal-confirm');
-      if (cb) cb();
+      closeModal('modal-confirm', { deferSwReload: true });
+      try {
+        if (cb) await cb();
+      } finally {
+        checkPendingSwReload();
+      }
     });
 
     // Cierre de modales (botón cerrar + clic en fondo)

@@ -489,6 +489,7 @@
         cancelLongPress();
         pressTimer = setTimeout(() => {
           pressTimer = null;
+          if (!trigger.isConnected) return;
           longPressFired = true;
           trigger.blur();
           if (navigator.vibrate) navigator.vibrate(15);

@@ -119,21 +119,20 @@
 
       const parseExpr = (depth) => {
         if (depth > MAX_MATH_DEPTH) throw new Error('Expresión demasiado anidada.');
-        let left = parseTerm(depth + 1);
+        let left = parseTerm(depth);
         while (peek() && peek().type === 'op' && (peek().value === '+' || peek().value === '-')) {
           const op = consume().value;
-          const right = parseTerm(depth + 1);
+          const right = parseTerm(depth);
           left = op === '+' ? left + right : left - right;
         }
         return left;
       };
 
       const parseTerm = (depth) => {
-        if (depth > MAX_MATH_DEPTH) throw new Error('Expresión demasiado anidada.');
-        let left = parseUnary(depth + 1);
+        let left = parseUnary(depth);
         while (peek() && peek().type === 'op' && (peek().value === '*' || peek().value === '/')) {
           const op = consume().value;
-          const right = parseUnary(depth + 1);
+          const right = parseUnary(depth);
           if (op === '/') {
             if (right === 0) throw new Error('División por cero.');
             left = left / right;
@@ -151,12 +150,11 @@
           const val = parseUnary(depth + 1);
           return op === '-' ? -val : val;
         }
-        return parsePower(depth + 1);
+        return parsePower(depth);
       };
 
       const parsePower = (depth) => {
-        if (depth > MAX_MATH_DEPTH) throw new Error('Expresión demasiado anidada.');
-        const base = parsePrimary(depth + 1);
+        const base = parsePrimary(depth);
         if (peek() && peek().type === 'op' && peek().value === '^') {
           consume();
           const exp = parseUnary(depth + 1);
@@ -283,7 +281,8 @@
     return out;
   }
 
-  function readSummaryTotals(state) {
+  function readSummaryTotals(state, options = {}) {
+    const anonymizeNames = Boolean(options?.anonymizeNames);
     const summary = MP.storage.computeSummary(state);
     const countsByCategory = { cuentas: 0, inversiones: 0, otros: 0, vivienda: 0, pasivos: 0 };
     const tagsByCategory = { cuentas: new Set(), inversiones: new Set(), otros: new Set(), vivienda: new Set(), pasivos: new Set() };
@@ -293,7 +292,16 @@
       countsByCategory[it.category] += 1;
       const customForCat = state.customTags?.[it.category] || [];
       const tag = MP.utils.getItemTagLabel(it, customForCat);
-      if (tag) tagsByCategory[it.category].add(tag);
+      if (tag) {
+        if (anonymizeNames) {
+          const builtIns = new Set((MP.utils.TAG_PRESETS[it.category] || []).map((t) => MP.utils.normalizeText(t).trim()));
+          if (builtIns.has(MP.utils.normalizeText(tag).trim())) {
+            tagsByCategory[it.category].add(tag);
+          }
+        } else {
+          tagsByCategory[it.category].add(tag);
+        }
+      }
     });
 
     const coreTotal = summary.coreAssets || 0;
@@ -330,13 +338,13 @@
         }
       },
       goal: {
-        title: state.goal?.title || 'Objetivo de Patrimonio',
+        title: anonymizeNames ? 'Objetivo de Patrimonio' : (state.goal?.title || 'Objetivo de Patrimonio'),
         target: goalTarget,
         progressPct: goalProgressPct,
         remaining: Math.max(0, MP.utils.roundMoney(goalTarget - summary.totalNet))
       },
-      customTags: state.customTags || {},
-      groupOverrides: state.groupOverrides || {},
+      customTags: anonymizeNames ? {} : (state.customTags || {}),
+      groupOverrides: anonymizeNames ? {} : (state.groupOverrides || {}),
       snapshotsCount: (state.snapshots || []).length
     };
   }
@@ -471,7 +479,7 @@
       if (Number.isFinite(Number(args.installmentAmount)) && Number(args.installmentAmount) > 0) {
         rawItem.installmentAmount = Number(args.installmentAmount);
       }
-      if (args.interestRate !== undefined && args.interestRate !== null && Number.isFinite(Number(args.interestRate))) {
+      if (args.interestRate !== undefined && args.interestRate !== null && args.interestRate !== '' && Number.isFinite(Number(args.interestRate))) {
         rawItem.interestRate = Number(args.interestRate);
       }
       if (Number.isFinite(Number(args.originalDebt)) && Number(args.originalDebt) > 0) {
@@ -498,7 +506,7 @@
       if (Number.isFinite(Number(args.areaSqm)) && Number(args.areaSqm) > 0) rawItem.areaSqm = Number(args.areaSqm);
       if (Number.isFinite(Number(args.ownershipPct)) && Number(args.ownershipPct) > 0) rawItem.ownershipPct = Number(args.ownershipPct);
       if (Number.isFinite(Number(args.monthlyRent)) && Number(args.monthlyRent) > 0) rawItem.monthlyRent = Number(args.monthlyRent);
-      if (args.annualExpenses !== undefined && args.annualExpenses !== null && Number.isFinite(Number(args.annualExpenses)) && Number(args.annualExpenses) >= 0) {
+      if (args.annualExpenses !== undefined && args.annualExpenses !== null && args.annualExpenses !== '' && Number.isFinite(Number(args.annualExpenses)) && Number(args.annualExpenses) >= 0) {
         rawItem.annualExpenses = Number(args.annualExpenses);
       }
       if (Number.isFinite(Number(args.purchaseYear)) && Number(args.purchaseYear) >= 1900) {
@@ -581,15 +589,19 @@
     return diff;
   }
 
-  function buildUpdateProposal(state, args = {}) {
+  function buildUpdateProposal(state, args = {}, options = {}) {
+    const anonymizeNames = Boolean(options?.anonymizeNames);
     const matches = findMatchingItems(state, args.itemId, args.nameMatch);
     if (matches.length === 0) {
       return { ok: false, error: 'No encontré ningún activo que coincida. Pide al usuario aclaración o usa buscar_activos.' };
     }
     if (matches.length > 1) {
+      const namesHint = anonymizeNames
+        ? ''
+        : ` (${matches.slice(0, 4).map((m) => m.name).join(', ')})`;
       return {
         ok: false,
-        error: `Hay ${matches.length} activos coincidentes (${matches.slice(0, 4).map((m) => m.name).join(', ')}). Especifica el itemId exacto o pregunta al usuario.`
+        error: `Hay ${matches.length} activos coincidentes${namesHint}. Especifica el itemId exacto o pregunta al usuario.`
       };
     }
 
@@ -600,20 +612,27 @@
       : existing.category;
     const mergedRaw = { ...existing, category: nextCategory, date: existing.date || MP.utils.getTodayISO() };
     let touchedNonDate = false;
+    let valueUpdated = false;
+    let sharesUpdated = false;
+    let unitPriceUpdated = false;
 
     if (typeof updates.name === 'string' && updates.name.trim()) {
       mergedRaw.name = updates.name.trim().slice(0, 100);
       touchedNonDate = true;
     }
     if (updates.category !== undefined && nextCategory !== existing.category) {
+      if (typeof updates.tag !== 'string') {
+        mergedRaw.tag = undefined;
+      }
       touchedNonDate = true;
     }
-    if (updates.value !== undefined && updates.value !== null) {
+    if (updates.value !== undefined && updates.value !== null && updates.value !== '') {
       const nextVal = Number(updates.value);
       if (!Number.isFinite(nextVal) || nextVal < 0 || nextVal > 1e12) {
         return { ok: false, error: 'El nuevo importe no es válido.' };
       }
       mergedRaw.value = MP.utils.roundMoney(nextVal);
+      valueUpdated = true;
       touchedNonDate = true;
     }
     if (typeof updates.tag === 'string') {
@@ -648,11 +667,28 @@
       }
       if (updates.shares !== undefined && Number.isFinite(Number(updates.shares)) && Number(updates.shares) >= 0) {
         mergedRaw.shares = Number(updates.shares) > 0 ? Number(updates.shares) : undefined;
+        sharesUpdated = true;
         touchedNonDate = true;
       }
       if (updates.unitPrice !== undefined && Number.isFinite(Number(updates.unitPrice)) && Number(updates.unitPrice) >= 0) {
         mergedRaw.unitPrice = Number(updates.unitPrice) > 0 ? Number(updates.unitPrice) : undefined;
+        unitPriceUpdated = true;
         touchedNonDate = true;
+      }
+      // Mantener coherencia entre value, shares y unitPrice igual que en item-modal.js
+      if ((sharesUpdated || unitPriceUpdated) && !valueUpdated) {
+        if (mergedRaw.shares > 0 && mergedRaw.unitPrice > 0) {
+          mergedRaw.value = MP.utils.roundMoney(mergedRaw.shares * mergedRaw.unitPrice);
+        }
+      } else if (valueUpdated && !unitPriceUpdated && mergedRaw.shares > 0) {
+        if (mergedRaw.value > 0) {
+          const rawUnit = mergedRaw.value / mergedRaw.shares;
+          const decimals = rawUnit >= 1 ? 4 : 8;
+          const roundedUnit = Number(rawUnit.toFixed(decimals));
+          mergedRaw.unitPrice = roundedUnit > 0 ? roundedUnit : undefined;
+        } else {
+          mergedRaw.unitPrice = undefined;
+        }
       }
     }
     if (nextCategory === 'vivienda') {
@@ -676,7 +712,10 @@
         mergedRaw.monthlyRent = Number(updates.monthlyRent) > 0 ? Number(updates.monthlyRent) : undefined;
         touchedNonDate = true;
       }
-      if (updates.annualExpenses !== undefined && updates.annualExpenses !== null && Number.isFinite(Number(updates.annualExpenses)) && Number(updates.annualExpenses) >= 0) {
+      if (updates.annualExpenses === '' || updates.annualExpenses === null) {
+        mergedRaw.annualExpenses = undefined;
+        touchedNonDate = true;
+      } else if (updates.annualExpenses !== undefined && Number.isFinite(Number(updates.annualExpenses)) && Number(updates.annualExpenses) >= 0) {
         mergedRaw.annualExpenses = Number(updates.annualExpenses);
         touchedNonDate = true;
       }
@@ -698,7 +737,10 @@
         mergedRaw.installmentAmount = Number(updates.installmentAmount) > 0 ? Number(updates.installmentAmount) : undefined;
         touchedNonDate = true;
       }
-      if (updates.interestRate !== undefined && updates.interestRate !== null && Number.isFinite(Number(updates.interestRate)) && Number(updates.interestRate) >= 0) {
+      if (updates.interestRate === '' || updates.interestRate === null) {
+        mergedRaw.interestRate = undefined;
+        touchedNonDate = true;
+      } else if (updates.interestRate !== undefined && Number.isFinite(Number(updates.interestRate)) && Number(updates.interestRate) >= 0) {
         mergedRaw.interestRate = Number(updates.interestRate);
         touchedNonDate = true;
       }
@@ -788,15 +830,19 @@
     return action;
   }
 
-  function buildDeleteProposal(state, args = {}) {
+  function buildDeleteProposal(state, args = {}, options = {}) {
+    const anonymizeNames = Boolean(options?.anonymizeNames);
     const matches = findMatchingItems(state, args.itemId, args.nameMatch);
     if (matches.length === 0) {
       return { ok: false, error: 'No encontré ningún activo para eliminar con ese nombre o ID.' };
     }
     if (matches.length > 1) {
+      const namesHint = anonymizeNames
+        ? ''
+        : ` (${matches.slice(0, 4).map((m) => m.name).join(', ')})`;
       return {
         ok: false,
-        error: `Hay ${matches.length} activos coincidentes (${matches.slice(0, 4).map((m) => m.name).join(', ')}). Especifica cuál eliminar.`
+        error: `Hay ${matches.length} activos coincidentes${namesHint}. Especifica cuál eliminar.`
       };
     }
     const target = matches[0];
@@ -933,7 +979,7 @@
     };
   }
 
-  function buildBulkUpdateProposal(state, args = {}) {
+  function buildBulkUpdateProposal(state, args = {}, options = {}) {
     const rawList = Array.isArray(args.cambios) ? args.cambios : [];
     if (rawList.length === 0) {
       return { ok: false, error: 'Debes indicar al menos un cambio en el lote.' };
@@ -944,7 +990,7 @@
 
     const proposals = [];
     for (const ch of rawList) {
-      const single = buildUpdateProposal(state, ch || {});
+      const single = buildUpdateProposal(state, ch || {}, options);
       if (!single.ok) {
         return { ok: false, error: single.error };
       }
@@ -957,6 +1003,14 @@
     };
   }
 
+  function countLinkedCustomTagItems(state, category, normTag) {
+    const customs = Array.isArray(state.customTags?.[category]) ? state.customTags[category] : [];
+    return (state.items || []).filter((it) => {
+      if (!it || it.category !== category) return false;
+      return MP.utils.normalizeText(MP.utils.getItemTagLabel(it, customs)).trim() === normTag;
+    }).length;
+  }
+
   function buildFolderProposal(state, args = {}) {
     const category = typeof args.categoria === 'string' ? args.categoria.trim().toLowerCase() : '';
     const tagRaw = typeof args.etiqueta === 'string' ? args.etiqueta.trim() : '';
@@ -967,7 +1021,37 @@
       return { ok: false, error: 'Indica la etiqueta original de la carpeta (ej: "ETF", "Fondo indexado", "Oro").' };
     }
     const normTag = MP.utils.normalizeText(tagRaw).trim();
-    const groupKey = `${category}::${normTag}`;
+    let groupKey = `${category}::${normTag}`;
+    let directionLabel = '';
+    if (category === 'pasivos') {
+      const rawDir = typeof args.direccion === 'string'
+        ? args.direccion.trim().toLowerCase()
+        : (typeof args.direction === 'string' ? args.direction.trim().toLowerCase() : '');
+      let resolvedDir = (rawDir === 'cobrar' || rawDir === 'pagar') ? rawDir : '';
+      if (!resolvedDir) {
+        const customForCat = state.customTags?.pasivos || [];
+        const dirs = new Set();
+        (state.items || []).forEach((it) => {
+          if (!it || it.category !== 'pasivos') return;
+          const eff = MP.utils.normalizeText(MP.utils.getItemTagLabel(it, customForCat)).trim();
+          if (eff === normTag) {
+            dirs.add(it.direction === 'cobrar' ? 'cobrar' : 'pagar');
+          }
+        });
+        if (dirs.size === 1) {
+          resolvedDir = [...dirs][0];
+        } else if (dirs.size > 1) {
+          return {
+            ok: false,
+            error: `Existen carpetas «${tagRaw}» tanto "A pagar" como "A cobrar". Especifica direccion ("pagar" o "cobrar").`
+          };
+        } else {
+          resolvedDir = 'pagar';
+        }
+      }
+      groupKey = `pasivos::${normTag}::${resolvedDir}`;
+      directionLabel = resolvedDir === 'cobrar' ? ' · A cobrar' : ' · A pagar';
+    }
     const reset = Boolean(args.restablecer);
     const name = typeof args.nombre === 'string' ? args.nombre.trim().slice(0, 40) : '';
     const logoQuery = typeof args.logoQuery === 'string' ? args.logoQuery.trim().slice(0, 40) : '';
@@ -989,7 +1073,7 @@
         id: MP.utils.generateId('act'),
         type: 'folder',
         status: 'pending',
-        summary: `Carpeta «${tagRaw}» (${getCategoryLabel(category)}): ${parts.join(' · ')}`,
+        summary: `Carpeta «${tagRaw}» (${getCategoryLabel(category)}${directionLabel}): ${parts.join(' · ')}`,
         payload: { groupKey, category, tagRaw, name, logoQuery, reset }
       }
     };
@@ -1017,6 +1101,15 @@
     }
     if (accion === 'eliminar' && !existing) {
       return { ok: false, error: `La etiqueta personalizada «${tag}» no existe en ${getCategoryLabel(category)}.` };
+    }
+    if (accion === 'eliminar') {
+      const linkedCount = countLinkedCustomTagItems(state, category, norm);
+      if (linkedCount > 0) {
+        return {
+          ok: false,
+          error: `No puedes eliminar «${tag}»: tiene ${linkedCount} ${linkedCount === 1 ? 'elemento vinculado' : 'elementos vinculados'}. Cambia primero su etiqueta.`
+        };
+      }
     }
 
     return {
@@ -1203,6 +1296,13 @@
           state.customTags[category] = [...list, tag];
         }
         return { ok: true, toast: `Etiqueta «${tag}» creada.` };
+      }
+      const linkedCount = countLinkedCustomTagItems(state, category, norm);
+      if (linkedCount > 0) {
+        return {
+          ok: false,
+          error: `No puedes eliminar «${tag}»: tiene ${linkedCount} ${linkedCount === 1 ? 'elemento vinculado' : 'elementos vinculados'}.`
+        };
       }
       state.customTags[category] = list.filter((t) => MP.utils.normalizeText(t).trim() !== norm);
       return { ok: true, toast: `Etiqueta «${tag}» eliminada.` };
@@ -1425,7 +1525,8 @@
             type: 'OBJECT',
             properties: {
               categoria: { type: 'STRING', enum: VALID_CATEGORIES },
-              etiqueta: { type: 'STRING', description: 'Etiqueta original de la carpeta (ej: "ETF", "Fondo indexado")' },
+              etiqueta: { type: 'STRING', description: 'Etiqueta original de la carpeta (ej: "ETF", "Fondo indexado", "Hipoteca")' },
+              direccion: { type: 'STRING', enum: ['pagar', 'cobrar'], description: 'Solo para pasivos: dirección de la carpeta (pagar o cobrar)' },
               nombre: { type: 'STRING', description: 'Nombre visible nuevo (opcional)' },
               logoQuery: { type: 'STRING', description: 'Marca o palabra clave para el logo (opcional)' },
               restablecer: { type: 'BOOLEAN', description: 'true para volver a nombre y logo automáticos' }
@@ -1524,7 +1625,7 @@
         return { response: { ok: false, error: 'Permiso de lectura del patrimonio desactivado en Ajustes.' }, accessedScope: null, proposal: null };
       }
       return {
-        response: readSummaryTotals(state),
+        response: readSummaryTotals(state, { anonymizeNames }),
         accessedScope: 'Totales',
         proposal: null
       };
@@ -1577,10 +1678,14 @@
       if (!allowActions) {
         return { response: { ok: false, error: 'Permiso para proponer cambios desactivado en Ajustes.' }, accessedScope: null, proposal: null };
       }
-      const res = buildUpdateProposal(state, args);
+      const res = buildUpdateProposal(state, args, { anonymizeNames });
       return {
         response: res.ok
-          ? { ok: true, pendingConfirmation: true, summary: res.proposal.summary }
+          ? {
+            ok: true,
+            pendingConfirmation: true,
+            summary: anonymizeNames ? 'Actualización propuesta (pendiente de confirmación del usuario).' : res.proposal.summary
+          }
           : { ok: false, error: res.error },
         accessedScope: res.ok ? `1 activo (${res.proposal.payload.itemName})` : null,
         proposal: res.ok ? res.proposal : null
@@ -1591,10 +1696,14 @@
       if (!allowActions) {
         return { response: { ok: false, error: 'Permiso para proponer cambios desactivado en Ajustes.' }, accessedScope: null, proposal: null };
       }
-      const res = buildDeleteProposal(state, args);
+      const res = buildDeleteProposal(state, args, { anonymizeNames });
       return {
         response: res.ok
-          ? { ok: true, pendingConfirmation: true, summary: res.proposal.summary }
+          ? {
+            ok: true,
+            pendingConfirmation: true,
+            summary: anonymizeNames ? 'Eliminación propuesta (pendiente de confirmación del usuario).' : res.proposal.summary
+          }
           : { ok: false, error: res.error },
         accessedScope: res.ok ? `1 activo (${res.proposal.payload.itemName})` : null,
         proposal: res.ok ? res.proposal : null
@@ -1647,14 +1756,16 @@
       if (!allowActions) {
         return { response: { ok: false, error: 'Permiso para proponer cambios desactivado en Ajustes.' }, accessedScope: null, proposal: null };
       }
-      const res = buildBulkUpdateProposal(state, args);
+      const res = buildBulkUpdateProposal(state, args, { anonymizeNames });
       return {
         response: res.ok
           ? {
             ok: true,
             pendingConfirmation: true,
             count: res.proposals.length,
-            summaries: res.proposals.map((p) => p.summary)
+            summaries: anonymizeNames
+              ? res.proposals.map((_, idx) => `Actualización #${idx + 1} propuesta`)
+              : res.proposals.map((p) => p.summary)
           }
           : { ok: false, error: res.error },
         accessedScope: res.ok ? `${res.proposals.length} activos` : null,

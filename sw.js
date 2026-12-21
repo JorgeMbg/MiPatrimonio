@@ -1,27 +1,27 @@
-const CACHE_NAME = 'mipatrimonio-v2-cache-v58';
+const CACHE_NAME = 'mipatrimonio-v2-cache-v59';
 const HTML_NETWORK_TIMEOUT_MS = 1500;
 const STATIC_MISS_TIMEOUT_MS = 8000;
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './manifest.json?v=58',
-  './icono.png?v=58',
-  './css/styles.css?v=58',
-  './js/boot.js?v=58',
-  './js/utils.js?v=58',
-  './js/logos.js?v=58',
-  './js/storage.js?v=58',
-  './js/auth.js?v=58',
-  './js/charts.js?v=58',
-  './js/lists.js?v=58',
-  './js/comparator.js?v=58',
-  './js/item-modal.js?v=58',
-  './js/lock-ui.js?v=58',
-  './js/demo.js?v=58',
-  './js/ai-store.js?v=58',
-  './js/ai-tools.js?v=58',
-  './js/ai-chat.js?v=58',
-  './js/app.js?v=58'
+  './manifest.json?v=59',
+  './icono.png?v=59',
+  './css/styles.css?v=59',
+  './js/boot.js?v=59',
+  './js/utils.js?v=59',
+  './js/logos.js?v=59',
+  './js/storage.js?v=59',
+  './js/auth.js?v=59',
+  './js/charts.js?v=59',
+  './js/lists.js?v=59',
+  './js/comparator.js?v=59',
+  './js/item-modal.js?v=59',
+  './js/lock-ui.js?v=59',
+  './js/demo.js?v=59',
+  './js/ai-store.js?v=59',
+  './js/ai-tools.js?v=59',
+  './js/ai-chat.js?v=59',
+  './js/app.js?v=59'
 ];
 
 const ALLOWED_CACHE_PATHS = new Set(
@@ -119,6 +119,12 @@ self.addEventListener('fetch', (event) => {
               .then((cache) => cache.put(event.request, copy))
               .catch(() => {})
           );
+          return response;
+        }
+        if (event.request.mode === 'navigate') {
+          return caches.match(event.request)
+            .then((cached) => cached || caches.match('./index.html'))
+            .then((cached) => cached || response);
         }
         return response;
       })

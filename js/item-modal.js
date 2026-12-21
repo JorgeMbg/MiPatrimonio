@@ -879,12 +879,20 @@
       const cb = (applyImmediately === true && typeof draftSaveAndApplyCallback === 'function')
         ? draftSaveAndApplyCallback
         : draftSaveCallback;
-      draftSaveCallback = null;
-      draftSaveAndApplyCallback = null;
-      draftProposedTag = '';
-      draftProposedCat = '';
-      host.closeModal('modal-item');
-      await cb(next);
+      savingItem = true;
+      try {
+        draftSaveCallback = null;
+        draftSaveAndApplyCallback = null;
+        draftProposedTag = '';
+        draftProposedCat = '';
+        host.closeModal('modal-item', { deferSwReload: true });
+        await cb(next);
+        if (typeof host.checkPendingSwReload === 'function') {
+          host.checkPendingSwReload();
+        }
+      } finally {
+        savingItem = false;
+      }
       return;
     }
 

@@ -99,6 +99,7 @@
   let host = null;
   let currentConv = null;
   let loadedRealHistory = false;
+  let convSessionSeq = 0;
   let isSending = false;
   let sendSeq = 0;
   let isApplyingAction = false;
@@ -253,7 +254,11 @@
   // =========================================================================
   async function fetchWithSignal(url, options, timeoutMs, externalSignal = null) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
     const onExtAbort = () => controller.abort();
     if (externalSignal) {
       if (externalSignal.aborted) controller.abort();
@@ -261,6 +266,14 @@
     }
     try {
       return await fetch(url, { ...options, signal: controller.signal });
+    } catch (err) {
+      if (timedOut && !externalSignal?.aborted) {
+        const timeoutErr = new Error('Tiempo de espera agotado.');
+        timeoutErr.name = 'TimeoutError';
+        timeoutErr.isTimeout = true;
+        throw timeoutErr;
+      }
+      throw err;
     } finally {
       clearTimeout(timer);
       if (externalSignal) externalSignal.removeEventListener('abort', onExtAbort);
@@ -334,7 +347,7 @@
     if (providerId === 'gemini') {
       const lite = models.filter((m) => m.id.toLowerCase().includes('flash-lite'));
       const primary = (lite[0] || models[0]).id;
-      const fallback = (lite[0] && lite[0].id !== primary) ? lite[0].id : (lite[1]?.id || primary);
+      const fallback = lite[1]?.id || models.find((m) => m.id !== primary)?.id || primary;
       return { primary, fallback };
     }
     const primary = models[0].id;
@@ -446,9 +459,10 @@
       cachedModelsByKey[cacheSlot] = { provider: meta.id, key: cleanKey, models: filtered };
       return filtered;
     } catch (err) {
-      if (err?.name === 'AbortError') {
+      if (err?.isTimeout || err?.name === 'TimeoutError' || err?.name === 'AbortError') {
         const abortErr = new Error(`Tiempo de espera agotado al conectar con ${meta.label}.`);
-        abortErr.name = 'AbortError';
+        abortErr.name = err?.isTimeout ? 'TimeoutError' : 'AbortError';
+        if (err?.isTimeout) abortErr.isTimeout = true;
         throw abortErr;
       }
       throw err;
@@ -458,31 +472,68 @@
   // =========================================================================
   // Adaptadores de llamada con herramientas (Gemini, Anthropic, OpenAI-compat)
   // =========================================================================
-  function getCleanHistoryMessages(messages) {
+  function getCleanHistoryMessages(messages, options = {}) {
+    const anonymizeNames = Boolean(options?.anonymizeNames);
     const statusLabels = {
       confirmed: 'Confirmada',
       discarded: 'Descartada',
       pending: 'Pendiente'
     };
-    return (Array.isArray(messages) ? messages : [])
-      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && m.text.trim())
+    const mapped = (Array.isArray(messages) ? messages : [])
+      .filter((m) => m && !m.isError && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && m.text.trim())
       .slice(-MAX_HISTORY_TURNS)
       .map((m) => {
         let text = m.text;
         if (m.role === 'assistant' && Array.isArray(m.actions) && m.actions.length > 0) {
-          const parts = m.actions
-            .filter((a) => a && typeof a.summary === 'string' && a.summary.trim())
-            .map((a) => `"${a.summary.trim()}" → ${statusLabels[a.status] || 'Pendiente'}`);
-          if (parts.length > 0) {
-            text = `${text}\n[Estado de propuestas: ${parts.join(' | ')}]`;
+          const validActions = m.actions.filter((a) => a && typeof a.summary === 'string' && a.summary.trim());
+          if (validActions.length > 0) {
+            if (anonymizeNames) {
+              const counts = {};
+              validActions.forEach((a) => {
+                const lbl = statusLabels[a.status] || 'Pendiente';
+                counts[lbl] = (counts[lbl] || 0) + 1;
+              });
+              const parts = Object.entries(counts).map(([lbl, cnt]) => `${cnt} ${lbl}`);
+              text = `${text}\n[Estado de propuestas: ${parts.join(', ')}]`;
+            } else {
+              const parts = validActions.map((a) => `"${a.summary.trim()}" → ${statusLabels[a.status] || 'Pendiente'}`);
+              text = `${text}\n[Estado de propuestas: ${parts.join(' | ')}]`;
+            }
           }
         }
         return { role: m.role, text };
       });
+
+    // Garantizar que el historial empieza por 'user', alterna estrictamente y no termina en 'user' huérfano
+    while (mapped.length > 0 && mapped[0].role !== 'user') {
+      mapped.shift();
+    }
+    const alternating = [];
+    for (const entry of mapped) {
+      const prev = alternating[alternating.length - 1];
+      if (prev && prev.role === entry.role) {
+        prev.text = `${prev.text}\n${entry.text}`;
+      } else {
+        alternating.push({ role: entry.role, text: entry.text });
+      }
+    }
+    while (alternating.length > 0 && alternating[alternating.length - 1].role === 'user') {
+      alternating.pop();
+    }
+    return alternating;
   }
 
   function buildProviderErrorPayload(err, providerId) {
     const meta = getProviderMeta(providerId);
+    if (err?.isTimeout || err?.name === 'TimeoutError') {
+      return {
+        text: `**${meta.label}** tardó demasiado en responder (tiempo de espera agotado). Puedes volver a intentarlo o cambiar de modelo.`,
+        limitsUrl: '',
+        limitsLabel: '',
+        showConfigBtn: true,
+        canRetry: true
+      };
+    }
     if (err?.name === 'AbortError') {
       return { text: 'Solicitud cancelada o tiempo de espera agotado.', limitsUrl: '', limitsLabel: '', showConfigBtn: false, canRetry: true };
     }
@@ -580,7 +631,7 @@
     });
 
     const turnContents = [
-      ...getCleanHistoryMessages(historyMessages).map((m) => ({
+      ...getCleanHistoryMessages(historyMessages, { anonymizeNames: settings.anonymizeNames }).map((m) => ({
         role: m.role === 'user' ? 'user' : 'model',
         parts: [{ text: m.text }]
       })),
@@ -591,13 +642,13 @@
     const proposals = [];
     let finalText = '';
 
-    const callOne = async (modelId) => {
+    const callOne = async (modelId, allowTools = true) => {
       const body = {
         systemInstruction: { parts: [{ text: systemInstruction }] },
         contents: turnContents,
-        generationConfig: { temperature: 0.25, maxOutputTokens: 1200 }
+        generationConfig: { temperature: 0.25, maxOutputTokens: 4096 }
       };
-      if (toolDeclarations.length > 0) {
+      if (allowTools && toolDeclarations.length > 0) {
         body.tools = [{ functionDeclarations: toolDeclarations }];
       }
       const resp = await fetchWithSignal(
@@ -620,7 +671,8 @@
     };
 
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
-      const { data, modelUsed } = await invokeWith429Fallback(callOne, activeModel, fallbackModel, canFallback);
+      const allowTools = round < MAX_TOOL_ROUNDS;
+      const { data, modelUsed } = await invokeWith429Fallback((m) => callOne(m, allowTools), activeModel, fallbackModel, canFallback);
       activeModel = modelUsed;
 
       const modelContent = data?.candidates?.[0]?.content;
@@ -672,7 +724,7 @@
     });
 
     const messages = [
-      ...getCleanHistoryMessages(historyMessages).map((m) => ({
+      ...getCleanHistoryMessages(historyMessages, { anonymizeNames: settings.anonymizeNames }).map((m) => ({
         role: m.role === 'user' ? 'user' : 'assistant',
         content: m.text
       })),
@@ -683,14 +735,14 @@
     const proposals = [];
     let finalText = '';
 
-    const callOne = async (modelId) => {
+    const callOne = async (modelId, allowTools = true) => {
       const body = {
         model: modelId,
-        max_tokens: 1400,
+        max_tokens: 2048,
         system: systemInstruction,
         messages
       };
-      if (tools.length > 0) body.tools = tools;
+      if (allowTools && tools.length > 0) body.tools = tools;
       const resp = await fetchWithSignal(
         PROVIDERS.anthropic.chatUrl,
         {
@@ -714,7 +766,8 @@
     };
 
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
-      const { data, modelUsed } = await invokeWith429Fallback(callOne, activeModel, fallbackModel, canFallback);
+      const allowTools = round < MAX_TOOL_ROUNDS;
+      const { data, modelUsed } = await invokeWith429Fallback((m) => callOne(m, allowTools), activeModel, fallbackModel, canFallback);
       activeModel = modelUsed;
 
       const blocks = Array.isArray(data?.content) ? data.content : [];
@@ -770,7 +823,7 @@
 
     const messages = [
       { role: 'system', content: systemInstruction },
-      ...getCleanHistoryMessages(historyMessages).map((m) => ({
+      ...getCleanHistoryMessages(historyMessages, { anonymizeNames: settings.anonymizeNames }).map((m) => ({
         role: m.role === 'user' ? 'user' : 'assistant',
         content: m.text
       })),
@@ -781,19 +834,19 @@
     const proposals = [];
     let finalText = '';
 
-    const callOne = async (modelId) => {
-      const isOpenAiReasoning = meta.id === 'openai' && /^(o[1-9]|gpt-5)/i.test(modelId);
+    const callOne = async (modelId, allowTools = true) => {
+      const isOpenAiReasoning = (meta.id === 'openai' || meta.id === 'openrouter') && /^(?:openai\/)?(o[1-9]|gpt-5)/i.test(modelId);
       const body = {
         model: modelId,
         messages
       };
       if (!isOpenAiReasoning) {
         body.temperature = 0.25;
-        body.max_tokens = 1400;
+        body.max_tokens = 2048;
       } else {
-        body.max_completion_tokens = 1600;
+        body.max_completion_tokens = 4096;
       }
-      if (tools.length > 0) {
+      if (allowTools && tools.length > 0) {
         body.tools = tools;
         body.tool_choice = 'auto';
       }
@@ -820,7 +873,8 @@
     };
 
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
-      const { data, modelUsed } = await invokeWith429Fallback(callOne, activeModel, fallbackModel, canFallback);
+      const allowTools = round < MAX_TOOL_ROUNDS;
+      const { data, modelUsed } = await invokeWith429Fallback((m) => callOne(m, allowTools), activeModel, fallbackModel, canFallback);
       activeModel = modelUsed;
 
       const msg = data?.choices?.[0]?.message;
@@ -836,10 +890,29 @@
       for (const tc of toolCalls) {
         const fnName = tc?.function?.name || '';
         let parsedArgs = {};
-        try {
-          parsedArgs = tc?.function?.arguments ? JSON.parse(tc.function.arguments) : {};
-        } catch {
-          parsedArgs = {};
+        let parseFailed = false;
+        if (tc?.function?.arguments) {
+          try {
+            const parsed = JSON.parse(tc.function.arguments);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              parsedArgs = parsed;
+            } else {
+              parseFailed = true;
+            }
+          } catch {
+            parseFailed = true;
+          }
+        }
+        if (parseFailed) {
+          messages.push({
+            role: 'tool',
+            tool_call_id: tc.id,
+            content: JSON.stringify({
+              ok: false,
+              error: 'Los argumentos JSON de la herramienta están incompletos o malformados. Reintenta con JSON válido.'
+            })
+          });
+          continue;
         }
         const exec = aiTools.executeToolCall(fnName, parsedArgs, state, settings);
         if (exec.accessedScope && !accessedScopes.includes(exec.accessedScope)) {
@@ -912,6 +985,7 @@
 
   function isFailoverEligibleError(err, currentStep, nextStep) {
     if (!nextStep) return false;
+    if (err?.isTimeout || err?.name === 'TimeoutError') return true;
     if (err?.name === 'AbortError') return false;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
 
@@ -1078,13 +1152,19 @@
     return currentConv;
   }
 
-  async function persistCurrentConversation() {
-    if (isDemo() || !currentConv || currentConv.messages.length === 0) return;
+  async function persistConversation(conv) {
+    if (isDemo() || !conv || !Array.isArray(conv.messages)) return;
+    const cleanMsgs = conv.messages.filter((m) => !m.isError);
+    if (cleanMsgs.length === 0) return;
     const vaultKey = getVaultKeyForStore();
     // Fail-closed: nunca guardar chats sin cifrar si el bloqueo AES-256 está activado
     if (host?.isLockEnabled && host.isLockEnabled() && !vaultKey) return;
-    currentConv.updatedAt = Date.now();
-    await aiStore.saveConversation(currentConv, vaultKey);
+    conv.updatedAt = Date.now();
+    await aiStore.saveConversation({ ...conv, messages: cleanMsgs }, vaultKey);
+  }
+
+  async function persistCurrentConversation() {
+    return persistConversation(currentConv);
   }
 
   function buildActionCardHtml(action) {
@@ -1355,11 +1435,28 @@
       return;
     }
     if (!isDemo() && !loadedRealHistory) {
+      const mySessionSeq = convSessionSeq;
       loadedRealHistory = true;
       const list = await aiStore.listConversations(getVaultKeyForStore());
-      if (list.length > 0) {
+      if (
+        mySessionSeq !== convSessionSeq ||
+        isDemo() ||
+        (host?.isLockEnabled && host.isLockEnabled() && !getVaultKeyForStore())
+      ) {
+        return;
+      }
+      if (list.length > 0 && !(currentConv && currentConv.messages.length > 0)) {
         const latest = await aiStore.getConversation(list[0].id, getVaultKeyForStore());
-        if (latest) currentConv = latest;
+        if (
+          mySessionSeq !== convSessionSeq ||
+          isDemo() ||
+          (host?.isLockEnabled && host.isLockEnabled() && !getVaultKeyForStore())
+        ) {
+          return;
+        }
+        if (latest && !(currentConv && currentConv.messages.length > 0)) {
+          currentConv = latest;
+        }
       }
     }
     renderChatView();
@@ -1375,6 +1472,7 @@
   }
 
   function startNewConversation() {
+    convSessionSeq += 1;
     abortActiveTurn();
     currentConv = {
       id: utils.generateId('chat'),
@@ -1453,10 +1551,10 @@
         fallbackLabel: result.fallbackLabel || '',
         createdAt: Date.now()
       });
-      await persistCurrentConversation();
+      await persistConversation(conv);
     } catch (err) {
       if (mySeq !== sendSeq || currentConv !== conv) return;
-      if (err?.name !== 'AbortError') {
+      if (err?.isTimeout || err?.name !== 'AbortError') {
         const errPayload = buildProviderErrorPayload(err, err?.providerId || activeChain[0]?.provider || settings.provider);
         conv.messages.push({
           id: utils.generateId('msg'),
@@ -1489,6 +1587,15 @@
     const errMsg = currentConv.messages[idx];
     const prompt = errMsg?.retryPrompt;
     if (!prompt) return;
+    if (buildExecutionChain(getAiSettings()).length === 0) {
+      host?.showToast('Configura primero tu clave API y modelo en Ajustes.', 'info');
+      openSetupModal();
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      host?.showToast('Sin conexión a internet. Conéctate para usar el Asistente IA.', 'error');
+      return;
+    }
     currentConv.messages.splice(idx, 1);
     const hasTrailingSameUser = currentConv.messages.length > 0 &&
       currentConv.messages[currentConv.messages.length - 1].role === 'user' &&
@@ -1532,8 +1639,9 @@
 
   async function handleBatchActionDecision(msgId, confirm) {
     if (isApplyingAction) return;
-    if (!currentConv || !Array.isArray(currentConv.messages)) return;
-    const msg = currentConv.messages.find((m) => m.id === msgId);
+    const targetConv = currentConv;
+    if (!targetConv || !Array.isArray(targetConv.messages)) return;
+    const msg = targetConv.messages.find((m) => m.id === msgId);
     if (!msg || !Array.isArray(msg.actions)) return;
     const pending = msg.actions.filter((a) => a.status === 'pending');
     if (pending.length === 0) return;
@@ -1542,8 +1650,8 @@
     try {
       if (!confirm) {
         pending.forEach((a) => { a.status = 'discarded'; });
-        await persistCurrentConversation();
-        renderChatView();
+        await persistConversation(targetConv);
+        if (currentConv === targetConv) renderChatView();
         return;
       }
 
@@ -1553,8 +1661,8 @@
 
       if (res?.ok) {
         pending.forEach((a) => { a.status = 'confirmed'; });
-        await persistCurrentConversation();
-        renderChatView();
+        await persistConversation(targetConv);
+        if (currentConv === targetConv) renderChatView();
       } else if (res?.error) {
         host?.showToast(res.error, 'error');
       }
@@ -1574,8 +1682,9 @@
   }
 
   function handleEditPendingAction(actionId) {
+    const targetConv = currentConv;
     const action = findActionInCurrentConv(actionId);
-    if (!action || action.status !== 'pending') return;
+    if (!targetConv || !action || action.status !== 'pending') return;
     if (action.type !== 'create' && action.type !== 'update') return;
     const draftItem = action.type === 'create' ? action.payload?.item : action.payload?.nextItem;
     if (!draftItem || !host?.openAiActionEditor) return;
@@ -1585,8 +1694,8 @@
       saveLabel: 'Guardar',
       onSaveDraft: async (editedItem) => {
         aiTools.rebuildActionFromEditedItem(host.getState(), action, editedItem);
-        await persistCurrentConversation();
-        renderChatView();
+        await persistConversation(targetConv);
+        if (currentConv === targetConv) renderChatView();
         host.showToast('Tarjeta actualizada. Pulsa Confirmar para guardarla.', 'info');
       },
       onSaveAndApply: async (editedItem) => {
@@ -1597,11 +1706,11 @@
           const res = await host.executeAiAction(action);
           if (res?.ok) {
             action.status = 'confirmed';
-            await persistCurrentConversation();
-            renderChatView();
+            await persistConversation(targetConv);
+            if (currentConv === targetConv) renderChatView();
           } else {
-            await persistCurrentConversation();
-            renderChatView();
+            await persistConversation(targetConv);
+            if (currentConv === targetConv) renderChatView();
             if (res?.error) host.showToast(res.error, 'error');
           }
         } finally {
@@ -1613,23 +1722,24 @@
 
   async function handleActionDecision(actionId, confirm) {
     if (isApplyingAction) return;
+    const targetConv = currentConv;
     const action = findActionInCurrentConv(actionId);
-    if (!action || action.status !== 'pending') return;
+    if (!targetConv || !action || action.status !== 'pending') return;
 
     isApplyingAction = true;
     try {
       if (!confirm) {
         action.status = 'discarded';
-        await persistCurrentConversation();
-        renderChatView();
+        await persistConversation(targetConv);
+        if (currentConv === targetConv) renderChatView();
         return;
       }
 
       const res = await host.executeAiAction(action);
       if (res?.ok) {
         action.status = 'confirmed';
-        await persistCurrentConversation();
-        renderChatView();
+        await persistConversation(targetConv);
+        if (currentConv === targetConv) renderChatView();
       } else if (res?.error) {
         host?.showToast(res.error, 'error');
       }
@@ -1784,9 +1894,10 @@
 
     const autoFallbackOn = $('ai-toggle-autofallback')?.checked !== false;
     draftPriorityOrder = normalizePriorityOrder(draftPriorityOrder);
-    listEl.innerHTML = draftPriorityOrder.map((slot, idx) => {
-      const info = getSlotPreviewFromModal(slot);
-      const isPaused = !autoFallbackOn && idx > 0;
+    const previews = draftPriorityOrder.map((slot) => ({ slot, info: getSlotPreviewFromModal(slot) }));
+    const firstConfiguredIdx = previews.findIndex((p) => !p.info.isEmpty);
+    listEl.innerHTML = previews.map(({ slot, info }, idx) => {
+      const isPaused = !autoFallbackOn && !info.isEmpty && firstConfiguredIdx !== -1 && idx > firstConfiguredIdx;
       const detailText = isPaused
         ? (info.isEmpty ? info.detailText : `${info.detailText} · pausado (respaldo desactivado)`)
         : info.detailText;
@@ -2154,6 +2265,7 @@
   }
 
   function clearTransientSession({ resetHistoryFlag = true } = {}) {
+    convSessionSeq += 1;
     abortActiveTurn();
     setupModalSeq += 1;
     abortTestForSlot(1);
@@ -2272,18 +2384,24 @@
       if (delBtn) {
         const id = delBtn.dataset.aiDelChat;
         if (currentConv && currentConv.id === id) {
+          convSessionSeq += 1;
           abortActiveTurn();
           currentConv = null;
         }
         await aiStore.deleteConversation(id);
-        await openHistoryModal();
+        if ($('modal-ai-history')?.classList.contains('is-open')) {
+          await openHistoryModal();
+        }
         renderChatView();
         return;
       }
       const openBtn = e.target.closest('[data-ai-open-chat]');
       if (openBtn) {
+        convSessionSeq += 1;
+        const mySeq = convSessionSeq;
         abortActiveTurn();
         const conv = await aiStore.getConversation(openBtn.dataset.aiOpenChat, getVaultKeyForStore());
+        if (mySeq !== convSessionSeq) return;
         if (conv) {
           currentConv = conv;
           host?.closeModal('modal-ai-history');
@@ -2478,14 +2596,20 @@
     $('btn-ai-disconnect')?.addEventListener('click', handleDisconnectAi);
   }
 
+  function isBusy() {
+    return Boolean(isSending || isApplyingAction || isSavingSetup);
+  }
+
   MP.aiChat = {
     PROVIDERS,
     getProviderMeta,
     detectProviderFromKey,
+    pickDefaultModels,
     buildProviderErrorPayload,
     buildExecutionChain,
     formatAccessedScopesLabel,
     getCleanHistoryMessages,
+    isBusy,
     init,
     bindEvents,
     onViewActivated,

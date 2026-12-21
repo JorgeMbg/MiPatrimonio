@@ -819,6 +819,7 @@
 
     const run = async () => {
       if (typeof options.shouldAbort === 'function' && options.shouldAbort()) {
+        lastSaveError = 'aborted';
         return false;
       }
       try {
@@ -826,6 +827,7 @@
           ? await encryptVaultStateJson(jsonSnapshot, vaultKey)
           : jsonSnapshot;
         if (typeof options.shouldAbort === 'function' && options.shouldAbort()) {
+          lastSaveError = 'aborted';
           return false;
         }
         localStorage.setItem(STORAGE_KEY, payloadToStore);
@@ -841,6 +843,10 @@
     const task = saveQueue.then(run, run);
     saveQueue = task.then(() => {}, () => {});
     return task;
+  }
+
+  function waitForPendingSaves() {
+    return saveQueue;
   }
 
   function getStorageUsage() {
@@ -1258,6 +1264,7 @@
     loadStateAsync,
     saveState,
     saveStateAsync,
+    waitForPendingSaves,
     getLastSaveError,
     getStorageUsage,
     getCorruptBackupRaw,

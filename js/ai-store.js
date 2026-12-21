@@ -58,6 +58,7 @@
 
   function sanitizeMessage(msg) {
     if (!msg || typeof msg !== 'object') return null;
+    if (msg.isError === true) return null;
     const role = msg.role === 'user' ? 'user' : 'assistant';
     const text = typeof msg.text === 'string' ? msg.text.slice(0, MAX_MSG_TEXT_LEN) : '';
     const out = {
@@ -76,7 +77,7 @@
       out.modelUsed = msg.modelUsed.slice(0, 64);
     }
     if (Array.isArray(msg.actions) && msg.actions.length > 0) {
-      const cleanActions = msg.actions.map(sanitizeActionForStorage).filter(Boolean).slice(0, 8);
+      const cleanActions = msg.actions.map(sanitizeActionForStorage).filter(Boolean).slice(0, 25);
       if (cleanActions.length > 0) out.actions = cleanActions;
     }
     return out;

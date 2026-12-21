@@ -14,7 +14,9 @@
   let pendingBioPrf = null;
   let lockTransitionTimer = null;
   let lockShakeTimer = null;
+  let faceIdAutoTimer = null;
   let lockoutTimer = null;
+  let defaultPinSubtitle = '';
 
   const PIN_LENGTH_HINTS = {
     4: {
@@ -61,8 +63,10 @@
   function clearLockTimers() {
     clearTimeout(lockTransitionTimer);
     clearTimeout(lockShakeTimer);
+    clearTimeout(faceIdAutoTimer);
     lockTransitionTimer = null;
     lockShakeTimer = null;
+    faceIdAutoTimer = null;
   }
 
   function stopLockoutCountdown() {
@@ -159,13 +163,15 @@
     lockTargetLength = auth.normalizePinLength(length);
     lockPinBuffer = '';
     syncPinLengthUI(lockTargetLength);
+    defaultPinSubtitle = sub.textContent;
     renderLockDots(lockTargetLength);
     const sub = $('lock-pin-subtitle');
     if (sub) {
       sub.classList.remove('is-error');
-      sub.textContent = lockMode === 'setup-first'
+      defaultPinSubtitle = lockMode === 'setup-first'
         ? `Paso 1 de 2 · Elige ${lockTargetLength} dígitos (cifra tus datos locales)`
         : `Elige tu nuevo código de ${lockTargetLength} dígitos`;
+      sub.textContent = defaultPinSubtitle;
     }
   }
 
@@ -198,7 +204,11 @@
     }
     stopLockoutCountdown();
     sub.classList.remove('is-error');
-    if (lockMode === 'unlock') sub.textContent = `PIN de respaldo de ${auth.getPinLength()} dígitos`;
+    if (defaultPinSubtitle) {
+      sub.textContent = defaultPinSubtitle;
+    } else if (lockMode === 'unlock') {
+      sub.textContent = `PIN de respaldo de ${auth.getPinLength()} dígitos`;
+    }
     return false;
   }
 
@@ -229,8 +239,8 @@
       host.onUnlocked();
     } else {
       host.onClosedWhileHydrated();
+      host.checkPendingSwReload();
     }
-    host.checkPendingSwReload();
   }
 
   function openLockPinMode(mode, preferredLen = null) {
@@ -305,6 +315,7 @@
       cancelBtn.classList.remove('hidden');
     }
 
+    defaultPinSubtitle = sub.textContent;
     renderLockDots(lockTargetLength);
     showLockSubview('lock-view-pin');
     document.documentElement.classList.add('is-app-locked');
@@ -331,7 +342,10 @@
       showLockSubview('lock-view-faceid');
 
       // Intento automático suave al abrir (si iOS exige toque, el botón queda listo sin error)
-      setTimeout(() => triggerFaceIdUnlock(true), 120);
+      faceIdAutoTimer = setTimeout(() => {
+        faceIdAutoTimer = null;
+        triggerFaceIdUnlock(true);
+      }, 120);
     } else {
       openLockPinMode('unlock');
     }
@@ -339,6 +353,8 @@
 
   async function triggerFaceIdUnlock(silent = false) {
     if (faceIdBusy || lockMode !== 'unlock') return;
+    const faceView = $('lock-view-faceid');
+    if (faceView && faceView.classList.contains('hidden')) return;
     faceIdBusy = true;
     const statusEl = $('lock-faceid-status');
     if (!silent) {
@@ -349,6 +365,7 @@
     const ok = await auth.authenticateBiometric();
     faceIdBusy = false;
 
+    if (lockMode !== 'unlock') return;
     if (ok) {
       closeLockGate(true);
     } else if (!silent) {
@@ -447,7 +464,9 @@
         if (ok) {
           setBusySubtitle('Quitando cifrado...');
           await yieldPaintFrame();
+          if (lockMode !== 'disable-verify') return;
           const disabledOk = await host.decryptAndDisableLock();
+          if (lockMode !== 'disable-verify') return;
           closeLockGate(false);
           if (disabledOk) {
             host.showToast('Bloqueo y cifrado local desactivados.', 'info');
@@ -567,6 +586,7 @@
         if (pendingBioPrf) {
           const res = await auth.completeBiometricPrfRegistration(pendingBioPrf);
           pendingBioPrf = null;
+          if (lockMode !== 'bio-offer') return;
           closeLockGate(false);
           if (res.ok) {
             host.showToast('Face ID activado y vinculado al cifrado AES-256.', 'success');
@@ -577,6 +597,7 @@
         }
 
         const res = await auth.registerBiometric();
+        if (lockMode !== 'bio-offer') return;
         if (res.needsSecondStep && res.pendingBio) {
           pendingBioPrf = res.pendingBio;
           syncBioOfferUI(true);
@@ -604,6 +625,10 @@
     });
   }
 
+  function getLockMode() {
+    return lockMode;
+  }
+
   MP.lockUI = {
     init,
     bindEvents,
@@ -613,6 +638,7 @@
     closeLockGate,
     clearTimersAndState,
     isOpen,
+    getLockMode,
     handleKeydown
   };
 })();
