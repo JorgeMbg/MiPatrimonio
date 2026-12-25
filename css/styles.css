@@ -2011,21 +2011,30 @@ button:focus:not(:focus-visible),
 
 @media (max-width: 580px) {
   .floating-nav-wrap {
-    padding: 0 8px;
+    padding: 0 18px;
   }
 
   .floating-nav.has-4-tabs,
   .floating-nav.has-5-tabs {
     width: 100%;
-    max-width: 440px;
-    justify-content: space-between;
+    max-width: 100%;
+    display: grid;
+    align-items: center;
     gap: 2px;
-    padding: 5px;
+    padding: 4px;
+  }
+
+  .floating-nav.has-4-tabs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .floating-nav.has-5-tabs {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr) minmax(0, 1fr) minmax(0, 0.86fr) minmax(0, 1fr);
   }
 
   .floating-nav.has-4-tabs .nav-pill-btn,
   .floating-nav.has-5-tabs .nav-pill-btn {
-    flex: 1;
+    width: 100%;
     min-width: 0;
     flex-direction: column;
     gap: 3px;
@@ -2036,31 +2045,19 @@ button:focus:not(:focus-visible),
 
   .floating-nav.has-4-tabs .nav-pill-btn svg,
   .floating-nav.has-5-tabs .nav-pill-btn svg {
-    width: 19px;
-    height: 19px;
-  }
-
-  .floating-nav.has-4-tabs .nav-pill-btn[data-nav="suscripciones"] {
-    flex: 1.25;
+    width: 18px;
+    height: 18px;
   }
 
   .floating-nav.has-5-tabs .nav-pill-btn {
     padding: 7px 2px;
     font-size: 10px;
   }
-
-  .floating-nav.has-5-tabs .nav-pill-btn[data-nav="suscripciones"] {
-    flex: 1.42;
-  }
-
-  .floating-nav.has-5-tabs .nav-pill-btn[data-nav="ia"] {
-    flex: 0.72;
-  }
 }
 
 @media (max-width: 375px) {
   .floating-nav.has-5-tabs .nav-pill-btn {
-    font-size: 9.5px;
+    font-size: 9.2px;
     letter-spacing: -0.2px;
   }
 }

@@ -179,7 +179,7 @@
     if (!hydratedOk) return;
     window.scrollTo(0, 0);
     checkHeaderScroll();
-    showToast('Has salido del Modo Demo. Tus datos reales siguen intactos.', 'success');
+    showToast('Has salido del Modo Demo.', 'success');
     checkPendingSwReload();
   }
 
