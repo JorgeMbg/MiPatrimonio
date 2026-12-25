@@ -111,7 +111,7 @@
     { keys: ['apple', 'aapl'], domain: 'apple.com', label: 'AAPL', bg: '#111827', fg: '#ffffff' },
     { keys: ['nvidia', 'nvda'], domain: 'nvidia.com', label: 'NVDA', bg: '#76b900', fg: '#0b0d12' },
     { keys: ['microsoft', 'msft'], domain: 'microsoft.com', label: 'MSFT', bg: '#00a4ef', fg: '#ffffff' },
-    { keys: ['amazon', 'amzn'], domain: 'amazon.com', label: 'AMZN', bg: '#ff9900', fg: '#0b0d12' },
+    { keys: ['amazon', 'amazon prime', 'prime video', 'amzn'], domain: 'amazon.com', label: 'AMZN', bg: '#ff9900', fg: '#0b0d12' },
     { keys: ['google', 'alphabet', 'googl', 'goog'], domain: 'google.com', label: 'GOOG', bg: '#4285f4', fg: '#ffffff' },
     { keys: ['meta', 'facebook'], domain: 'meta.com', label: 'META', bg: '#0668e1', fg: '#ffffff' },
     { keys: ['tesla', 'tsla'], domain: 'tesla.com', label: 'TSLA', bg: '#cc0000', fg: '#ffffff' },
@@ -176,7 +176,49 @@
     { keys: ['longines'], domain: 'longines.com', label: 'LNG', bg: '#0b2545', fg: '#ffffff' },
     { keys: ['tissot'], domain: 'tissotwatches.com', label: 'TIS', bg: '#dc2626', fg: '#ffffff' },
     { keys: ['casio', 'g-shock', 'gshock'], domain: 'casio.com', label: 'CSO', bg: '#1d4ed8', fg: '#ffffff' },
-    { keys: ['pokemon'], domain: 'pokemon.com', label: 'PKM', bg: '#facc15', fg: '#1e3a8a' }
+    { keys: ['pokemon'], domain: 'pokemon.com', label: 'PKM', bg: '#facc15', fg: '#1e3a8a' },
+
+    // Suscripciones: Streaming, IA, Software, Telco, Gym y Seguros
+    { keys: ['hbo', 'hbo max', 'hbomax'], domain: 'max.com', label: 'MAX', bg: '#002be7', fg: '#ffffff' },
+    { keys: ['youtube', 'youtube premium', 'youtube music'], domain: 'youtube.com', label: 'YT', bg: '#ff0000', fg: '#ffffff' },
+    { keys: ['icloud', 'icloud+'], domain: 'icloud.com', label: 'iC+', bg: '#3b82f6', fg: '#ffffff' },
+    { keys: ['google one', 'google workspace'], domain: 'one.google.com', label: 'G1', bg: '#4285f4', fg: '#ffffff' },
+    { keys: ['chatgpt', 'openai'], domain: 'openai.com', label: 'GPT', bg: '#10a37f', fg: '#ffffff' },
+    { keys: ['claude', 'anthropic'], domain: 'claude.ai', label: 'CLD', bg: '#d97757', fg: '#ffffff' },
+    { keys: ['dazn'], domain: 'dazn.com', label: 'DAZN', bg: '#0c161c', fg: '#f8f8f5' },
+    { keys: ['filmin'], domain: 'filmin.es', label: 'FLM', bg: '#02ffa1', fg: '#0b0d12' },
+    { keys: ['crunchyroll'], domain: 'crunchyroll.com', label: 'CR', bg: '#f47521', fg: '#ffffff' },
+    { keys: ['skyshowtime'], domain: 'skyshowtime.com', label: 'SKY', bg: '#0b1026', fg: '#ffffff' },
+    { keys: ['twitch'], domain: 'twitch.tv', label: 'TW', bg: '#9146ff', fg: '#ffffff' },
+    { keys: ['audible'], domain: 'audible.com', label: 'AUD', bg: '#f8991d', fg: '#0b0d12' },
+    { keys: ['canva'], domain: 'canva.com', label: 'CNV', bg: '#00c4cc', fg: '#ffffff' },
+    { keys: ['notion'], domain: 'notion.so', label: 'NTN', bg: '#111111', fg: '#ffffff' },
+    { keys: ['dropbox'], domain: 'dropbox.com', label: 'DBX', bg: '#0061ff', fg: '#ffffff' },
+    { keys: ['github', 'copilot'], domain: 'github.com', label: 'GH', bg: '#181717', fg: '#ffffff' },
+    { keys: ['cursor'], domain: 'cursor.com', label: 'CUR', bg: '#111827', fg: '#ffffff' },
+    { keys: ['figma'], domain: 'figma.com', label: 'FIG', bg: '#a259ff', fg: '#ffffff' },
+    { keys: ['1password'], domain: '1password.com', label: '1P', bg: '#0094f5', fg: '#ffffff' },
+    { keys: ['bitwarden'], domain: 'bitwarden.com', label: 'BW', bg: '#175ddc', fg: '#ffffff' },
+    { keys: ['proton', 'protonmail', 'protonvpn'], domain: 'proton.me', label: 'PRT', bg: '#6d4aff', fg: '#ffffff' },
+    { keys: ['nordvpn'], domain: 'nordvpn.com', label: 'VPN', bg: '#4687ff', fg: '#ffffff' },
+    { keys: ['duolingo'], domain: 'duolingo.com', label: 'DUO', bg: '#58cc02', fg: '#ffffff' },
+    { keys: ['strava'], domain: 'strava.com', label: 'STR', bg: '#fc4c02', fg: '#ffffff' },
+    { keys: ['digi', 'digi movil'], domain: 'digimobil.es', label: 'DIGI', bg: '#0056b3', fg: '#ffffff' },
+    { keys: ['orange'], domain: 'orange.es', label: 'ORG', bg: '#ff7900', fg: '#ffffff' },
+    { keys: ['vodafone'], domain: 'vodafone.es', label: 'VDF', bg: '#e60000', fg: '#ffffff' },
+    { keys: ['o2'], domain: 'o2online.es', label: 'O2', bg: '#0019a5', fg: '#ffffff' },
+    { keys: ['pepephone'], domain: 'pepephone.com', label: 'PEPE', bg: '#e60026', fg: '#ffffff' },
+    { keys: ['lowi'], domain: 'lowi.es', label: 'LOWI', bg: '#7c3aed', fg: '#ffffff' },
+    { keys: ['basic-fit', 'basicfit', 'basic fit'], domain: 'basic-fit.com', label: 'BF', bg: '#ff7000', fg: '#ffffff' },
+    { keys: ['mcfit'], domain: 'mcfit.com', label: 'MCF', bg: '#111827', fg: '#facc15' },
+    { keys: ['vivagym'], domain: 'vivagym.es', label: 'VG', bg: '#f97316', fg: '#ffffff' },
+    { keys: ['altafit'], domain: 'altafitgymclub.com', label: 'ALTA', bg: '#dc2626', fg: '#ffffff' },
+    { keys: ['mapfre'], domain: 'mapfre.es', label: 'MAP', bg: '#d81e05', fg: '#ffffff' },
+    { keys: ['mutua', 'mutua madrilena'], domain: 'mutua.es', label: 'MM', bg: '#0055a5', fg: '#ffffff' },
+    { keys: ['linea directa'], domain: 'lineadirecta.com', label: 'LD', bg: '#dc2626', fg: '#ffffff' },
+    { keys: ['sanitas'], domain: 'sanitas.es', label: 'SAN', bg: '#0079c8', fg: '#ffffff' },
+    { keys: ['adeslas'], domain: 'segurcaixaadeslas.es', label: 'ADE', bg: '#009ee0', fg: '#ffffff' },
+    { keys: ['dkv'], domain: 'dkv.es', label: 'DKV', bg: '#84bd00', fg: '#0b0d12' }
   ];
 
   // Palabras personales o genéricas donde NO tiene sentido adivinar un dominio .com
@@ -187,6 +229,7 @@
     'reloj', 'relojes', 'joya', 'joyas', 'anillo', 'pulsera', 'diamante', 'bienes', 'digitales', 'dominio', 'licencia', 'coleccion',
     'hipoteca', 'prestamo', 'financiacion', 'deuda', 'fianza', 'hacienda', 'impuesto', 'irpf', 'iva', 'plazos', 'fraccionado', 'cuotas',
     'amigo', 'familiar', 'hermano', 'hermana', 'padre', 'madre', 'padres', 'pareja', 'dinero', 'devolucion',
+    'gimnasio', 'gym', 'seguro', 'seguros', 'fibra', 'movil', 'telefono', 'internet', 'luz', 'electricidad', 'agua', 'gas', 'alquiler', 'comunidad', 'suscripcion', 'bono', 'cuota', 'parking', 'academia', 'clases',
     'otros', 'otro', 'varios', 'general', 'personal', 'principal', 'secundaria', 'segunda'
   ]);
 
@@ -625,6 +668,47 @@
     };
   }
 
+  function resolveSubscriptionLogoSpec(sub, options = {}) {
+    const { autoLogos = true } = options;
+    const allowExternal = canUseExternalLogos(autoLogos);
+    const name = String(sub?.name || '').trim();
+
+    const brand = findCatalogBrand(name, {
+      allowCrypto: false,
+      allowInvestmentOnly: true
+    });
+    if (brand) {
+      return buildBrandSpec(brand, 'name', allowExternal);
+    }
+
+    if (allowExternal && name) {
+      const guessedUrl = inferSmartUrl(name, {
+        category: 'otros',
+        effectiveTag: '',
+        isFromCustomTag: false
+      });
+      if (guessedUrl) {
+        return {
+          source: 'name',
+          imgUrl: guessedUrl,
+          fallbackBadge: null
+        };
+      }
+    }
+
+    return {
+      source: 'category',
+      imgUrl: null,
+      fallbackBadge: null
+    };
+  }
+
+  function renderSubscriptionIconElement(sub, catMeta, options = {}) {
+    const spec = resolveSubscriptionLogoSpec(sub, options);
+    const iconClass = catMeta?.iconClass || 'sub-cat-otros';
+    return renderSpecElement(spec, catMeta, iconClass);
+  }
+
   function renderGroupIconElement(tagLabel, items, catMeta, iconClass, options = {}) {
     const spec = resolveGroupLogoSpec(tagLabel, items, catMeta?.key || 'otros', options);
     return renderSpecElement(spec, catMeta, iconClass);
@@ -637,7 +721,9 @@
     clearCache,
     resolveLogoSpec,
     resolveGroupLogoSpec,
+    resolveSubscriptionLogoSpec,
     renderIconElement,
-    renderGroupIconElement
+    renderGroupIconElement,
+    renderSubscriptionIconElement
   };
 })();

@@ -135,7 +135,7 @@ function loadAppModules({ locked = false, withCryptoSubtle = true, credentials =
   sandbox.isSecureContext = withCryptoSubtle;
 
   const ctx = vm.createContext(sandbox);
-  for (const rel of ['js/utils.js', 'js/logos.js', 'js/storage.js', 'js/auth.js', 'js/charts.js', 'js/lists.js', 'js/comparator.js', 'js/demo.js', 'js/ai-store.js', 'js/ai-tools.js', 'js/ai-chat.js']) {
+  for (const rel of ['js/utils.js', 'js/logos.js', 'js/storage.js', 'js/auth.js', 'js/charts.js', 'js/lists.js', 'js/comparator.js', 'js/subscriptions.js', 'js/demo.js', 'js/ai-store.js', 'js/ai-tools.js', 'js/ai-chat.js']) {
     const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     vm.runInContext(code, ctx, { filename: rel });
   }
@@ -162,6 +162,7 @@ test('Sintaxis válida en todos los scripts del proyecto', () => {
     'js/lists.js',
     'js/comparator.js',
     'js/item-modal.js',
+    'js/subscriptions.js',
     'js/lock-ui.js',
     'js/demo.js',
     'js/ai-store.js',
@@ -2440,13 +2441,16 @@ test('index.html, css/styles.css, manifest.json y sw.js v59: z-index modal-confi
   assert.equal(indexHtml.indexOf('id="modal-confirm"') > indexHtml.indexOf('id="modal-ai-history"'), true);
   assert.equal(/#modal-confirm\s*\{[^}]*z-index:\s*95/m.test(stylesCss), true);
 
-  // 2. Versionado v59 consistente sin restos de v58
-  assert.equal(indexHtml.includes('?v=58'), false);
-  assert.equal(indexHtml.includes('?v=59'), true);
-  assert.equal(manifestJson.includes('?v=58'), false);
-  assert.equal(manifestJson.includes('?v=59'), true);
-  assert.equal(swCode.includes('v58'), false);
-  assert.equal(swCode.includes('mipatrimonio-v2-cache-v59'), true);
+  // 2. Versionado consistente en sw.js, index.html y manifest.json (sin versiones mezcladas)
+  const cacheMatch = swCode.match(/mipatrimonio-v2-cache-(v\d+)/);
+  assert.equal(Boolean(cacheMatch), true);
+  const currentVer = cacheMatch[1];
+  const allHtmlVers = Array.from(indexHtml.matchAll(/\?v=(\d+)/g)).map((m) => `v${m[1]}`);
+  const allManifestVers = Array.from(manifestJson.matchAll(/\?v=(\d+)/g)).map((m) => `v${m[1]}`);
+  const allSwVers = Array.from(swCode.matchAll(/\?v=(\d+)/g)).map((m) => `v${m[1]}`);
+  assert.equal(allHtmlVers.length > 0 && allHtmlVers.every((v) => v === currentVer), true);
+  assert.equal(allManifestVers.length > 0 && allManifestVers.every((v) => v === currentVer), true);
+  assert.equal(allSwVers.length > 0 && allSwVers.every((v) => v === currentVer), true);
 
   // 3. sw.js hace fallback a caché en navegación cuando la red devuelve HTTP 500
   const listeners = new Map();
@@ -2492,4 +2496,165 @@ test('index.html, css/styles.css, manifest.json y sw.js v59: z-index modal-confi
   });
   const res = await respondedPromise;
   assert.equal(res, cachedIndex);
+});
+
+test('subscriptions.js, storage.js, logos.js y demo.js v60: prorrateo en céntimos, vigencias 1-24 meses, bonos, calendario anual, logos y backups', () => {
+  const { MP, localStorage } = loadAppModules();
+  const S = MP.subscriptions;
+
+  // 1. Caso exacto de 200 € en enero durante 6 meses (bono manual y recurrente automático)
+  const gymBono = MP.storage.normalizeSubscription({
+    id: 'sub_gym',
+    name: 'Gimnasio Basic-Fit',
+    amount: 200,
+    intervalMonths: 6,
+    startMonth: '2026-01',
+    autoRenew: false,
+    category: 'salud'
+  });
+
+  // Enero: se paga 200 €, cubre Ene -> Jun (mes 1 de 6), prorrateo 33,33 €/mes, anual exacto 400 €
+  const janSt = S.getSubscriptionStatusInMonth(gymBono, '2026-01');
+  assert.equal(janSt.isPaymentMonth, true);
+  assert.equal(janSt.isCovered, true);
+  assert.equal(janSt.isExpired, false);
+  assert.equal(janSt.cycleStart, '2026-01');
+  assert.equal(janSt.cycleEnd, '2026-06');
+  assert.equal(janSt.monthInCycle, 1);
+  assert.equal(janSt.monthlyEquivalent, 33.33);
+  assert.equal(janSt.annualEquivalent, 400);
+
+  // Marzo: no se cobra, pero sigue cubierto (mes 3 de 6 = 50%)
+  const marSt = S.getSubscriptionStatusInMonth(gymBono, '2026-03');
+  assert.equal(marSt.isPaymentMonth, false);
+  assert.equal(marSt.isCovered, true);
+  assert.equal(marSt.monthInCycle, 3);
+  assert.equal(marSt.progressPct, 50);
+
+  // Junio: último mes cubierto
+  const junSt = S.getSubscriptionStatusInMonth(gymBono, '2026-06');
+  assert.equal(junSt.isCovered, true);
+  assert.equal(junSt.isLastMonth, true);
+  assert.equal(junSt.monthInCycle, 6);
+
+  // Julio (bono sin autorrenovación): vencido y no cubierto
+  const julBonoSt = S.getSubscriptionStatusInMonth(gymBono, '2026-07');
+  assert.equal(julBonoSt.isPaymentMonth, false);
+  assert.equal(julBonoSt.isCovered, false);
+  assert.equal(julBonoSt.isExpired, true);
+
+  // Mismo pago en modo recurrente automático: en Julio arranca ciclo Jul -> Dic con nuevo cobro de 200 €
+  const gymAuto = { ...gymBono, autoRenew: true };
+  const julAutoSt = S.getSubscriptionStatusInMonth(gymAuto, '2026-07');
+  assert.equal(julAutoSt.isPaymentMonth, true);
+  assert.equal(julAutoSt.isCovered, true);
+  assert.equal(julAutoSt.cycleStart, '2026-07');
+  assert.equal(julAutoSt.cycleEnd, '2026-12');
+  assert.equal(julAutoSt.monthInCycle, 1);
+
+  // 2. Periodicidad arbitraria (5 meses y 24 meses) cruzando cambio de año sin fallos de días 28/29/30/31
+  const gym5m = MP.storage.normalizeSubscription({
+    id: 'sub_5m',
+    name: 'Bono 5 meses',
+    amount: 150,
+    intervalMonths: 5,
+    startMonth: '2026-10',
+    autoRenew: true,
+    category: 'salud'
+  });
+  const feb27 = S.getSubscriptionStatusInMonth(gym5m, '2027-02');
+  assert.equal(feb27.isCovered, true);
+  assert.equal(feb27.isLastMonth, true);
+  assert.equal(feb27.cycleStart, '2026-10');
+  assert.equal(feb27.cycleEnd, '2027-02');
+  assert.equal(feb27.nextPaymentMonth, '2027-03');
+  assert.equal(S.getSubscriptionStatusInMonth(gym5m, '2027-03').isPaymentMonth, true);
+
+  // Clamping de intervalMonths a [1..24] y fecha inválida en normalizeSubscription
+  assert.equal(MP.storage.normalizeSubscription({ name: 'X', amount: 50, intervalMonths: 48 }).intervalMonths, 24);
+  assert.equal(MP.storage.normalizeSubscription({ name: 'X', amount: -10, intervalMonths: 0 }).amount, 0);
+  assert.equal(MP.storage.normalizeSubscription({ name: 'X', amount: 10, intervalMonths: 0 }).intervalMonths, 1);
+
+  // 3. Resumen, desglose mensual, pausadas y calendario anual 12 meses
+  const subs = [
+    MP.storage.normalizeSubscription({ id: 's1', name: 'Netflix', amount: 13.99, intervalMonths: 1, startMonth: '2026-01', category: 'streaming' }),
+    gymBono,
+    MP.storage.normalizeSubscription({ id: 's3', name: 'DAZN', amount: 29.99, intervalMonths: 1, startMonth: '2026-01', category: 'streaming', paused: true })
+  ];
+
+  const sumMar = S.computeSubscriptionsSummary(subs, '2026-03');
+  assert.equal(sumMar.activeCount, 2);
+  assert.equal(sumMar.pausedCount, 1);
+  assert.equal(sumMar.monthlyTotal, 47.32); // 13.99 + 33.33
+  assert.equal(sumMar.annualTotal, 567.88); // 167.88 + 400.00
+  assert.equal(sumMar.currentMonthCashflow, 13.99); // En marzo solo se cobra Netflix
+  assert.equal(Object.values(sumMar.pctRounded).reduce((a, b) => a + b, 0), 100);
+
+  // En julio, gymBono ya venció y sale del run-rate mensual activo
+  const sumJul = S.computeSubscriptionsSummary(subs, '2026-07');
+  assert.equal(sumJul.activeCount, 1);
+  assert.equal(sumJul.expiredCount, 1);
+  assert.equal(sumJul.monthlyTotal, 13.99);
+
+  // Desglose de Enero vs Marzo
+  const bdJan = S.getMonthBreakdown(subs, '2026-01');
+  assert.equal(bdJan.paymentsDue.length, 2);
+  assert.equal(bdJan.coveredFromEarlier.length, 0);
+  assert.equal(bdJan.totalDue, 213.99);
+
+  const bdMar = S.getMonthBreakdown(subs, '2026-03');
+  assert.equal(bdMar.paymentsDue.length, 1);
+  assert.equal(bdMar.coveredFromEarlier.length, 1);
+  assert.equal(bdMar.coveredFromEarlier[0].sub.id, 'sub_gym');
+  assert.equal(bdMar.totalDue, 13.99);
+  assert.equal(bdMar.totalProrated, 47.32);
+
+  // Calendario anual 2026
+  const cal2026 = S.buildYearCalendarData(subs, 2026);
+  assert.equal(cal2026.length, 12);
+  assert.equal(cal2026[0].totalDue, 213.99); // Enero pico 100%
+  assert.equal(cal2026[0].intensityPct, 100);
+  assert.equal(cal2026[0].multiMonthPayments.length, 1);
+  assert.equal(cal2026[2].totalDue, 13.99); // Marzo
+  assert.equal(cal2026[2].coveredMultiMonth.length, 1);
+
+  // 4. Logos de suscripciones y kill-switch
+  MP.logos.setExternalEnabled(true);
+  assert.equal(MP.logos.resolveSubscriptionLogoSpec({ name: 'ChatGPT Plus', category: 'software' }, { autoLogos: true }).imgUrl.includes('openai.com'), true);
+  assert.equal(MP.logos.resolveSubscriptionLogoSpec({ name: 'HBO Max', category: 'streaming' }, { autoLogos: true }).imgUrl.includes('max.com'), true);
+  assert.equal(MP.logos.resolveSubscriptionLogoSpec({ name: 'Gimnasio Basic-Fit', category: 'salud' }, { autoLogos: true }).imgUrl.includes('basic-fit.com'), true);
+  assert.equal(MP.logos.resolveSubscriptionLogoSpec({ name: 'Seguro Coche Mapfre', category: 'seguros' }, { autoLogos: true }).imgUrl.includes('mapfre.es'), true);
+  assert.equal(MP.logos.resolveSubscriptionLogoSpec({ name: 'Gimnasio del barrio', category: 'salud' }, { autoLogos: true }).imgUrl, null);
+  assert.equal(MP.logos.resolveSubscriptionLogoSpec({ name: 'ChatGPT Plus', category: 'software' }, { autoLogos: false }).imgUrl, null);
+
+  // 5. Backups JSON con suscripciones y retrocompatibilidad sin suscripciones
+  const st = MP.storage.createDefaultState();
+  st.items = [MP.storage.normalizeItem({ id: 'a1', name: 'BBVA', category: 'cuentas', value: 5000 })];
+  st.subscriptions = subs;
+  const backupStr = JSON.stringify(MP.storage.buildBackupPayload(st));
+  const restored = MP.storage.parseBackupJson(backupStr, null);
+  assert.equal(restored.ok, true);
+  assert.equal(restored.subscriptionsCount, 3);
+  assert.equal(restored.state.subscriptions.find((s) => s.id === 'sub_gym').intervalMonths, 6);
+  // Balance neto intacto (suscripciones NO contaminan patrimonio)
+  assert.equal(MP.storage.computeSummary(restored.state).totalNet, 5000);
+
+  const legacyBackup = MP.storage.parseBackupJson(JSON.stringify({ version: '2.0', items: [], snapshots: [] }), null);
+  assert.equal(legacyBackup.ok, true);
+  assert.equal(legacyBackup.subscriptionsCount, 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(legacyBackup.state.subscriptions)), []);
+
+  // 6. Modo Demo trae suscripciones variadas sin tocar localStorage
+  const demoState = MP.demo.createDemoState({ theme: 'dark', autoLogos: true });
+  assert.equal(demoState.subscriptions.length >= 8, true);
+  assert.equal(demoState.subscriptions.some((s) => s.intervalMonths === 6 && s.autoRenew === false), true);
+  assert.equal(demoState.subscriptions.some((s) => s.paused === true), true);
+  assert.equal(localStorage.length, 0);
+
+  // 7. DOM de index.html tiene pestaña fija Suscripciones y modal #modal-subscription antes de #modal-confirm
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.equal(indexHtml.includes('data-nav="suscripciones"'), true);
+  assert.equal(indexHtml.includes('data-view="suscripciones"'), true);
+  assert.equal(indexHtml.indexOf('id="modal-subscription"') > 0, true);
+  assert.equal(indexHtml.indexOf('id="modal-confirm"') > indexHtml.indexOf('id="modal-subscription"'), true);
 });

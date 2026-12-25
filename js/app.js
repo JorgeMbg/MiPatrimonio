@@ -1,6 +1,6 @@
 (() => {
   const MP = window.MiPatrimonio;
-  const { utils, logos, storage, auth, charts, lists, comparator, itemModal, lockUI, demo, aiStore, aiTools, aiChat } = MP;
+  const { utils, logos, storage, auth, charts, lists, comparator, itemModal, subscriptions, lockUI, demo, aiStore, aiTools, aiChat } = MP;
 
   let state = storage.createDefaultState();
   let demoMode = false;
@@ -46,6 +46,7 @@
   // Control de vistas pendientes de renderizado (evita trabajo en vistas ocultas)
   const dirtyViews = {
     resumen: true,
+    suscripciones: true,
     historico: true,
     ia: true,
     ajustes: true
@@ -116,6 +117,7 @@
     expandedGroups.clear();
     itemModal.invalidateTotalsCache();
     comparator.reset();
+    if (subscriptions) subscriptions.resetUiState();
   }
 
   function applyActiveViewDom(viewName) {
@@ -127,6 +129,12 @@
     document.querySelectorAll('[data-nav]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.nav === viewName);
     });
+    const addBtn = $('btn-open-add');
+    if (addBtn) {
+      const isSubView = viewName === 'suscripciones';
+      addBtn.title = isSubView ? 'Añadir suscripción' : 'Añadir nuevo';
+      addBtn.setAttribute('aria-label', isSubView ? 'Añadir suscripción' : 'Añadir nuevo elemento');
+    }
     if (viewName === 'ia') {
       window.scrollTo(0, 0);
     }
@@ -243,6 +251,7 @@
   function clearSensitiveDomAndMemory() {
     hydrationSeq += 1;
     itemModal.cleanup();
+    if (subscriptions) subscriptions.clearDomForLock();
     lockUI.clearTimersAndState();
     if (aiChat) aiChat.clearTransientSession({ resetHistoryFlag: true });
     auth.clearVaultKey();
@@ -262,6 +271,7 @@
     syncAiNavVisibility();
     appHydrated = false;
     dirtyViews.resumen = true;
+    dirtyViews.suscripciones = true;
     dirtyViews.historico = true;
     dirtyViews.ia = true;
     dirtyViews.ajustes = true;
@@ -275,7 +285,7 @@
     importDecryptSeq += 1;
 
     document.querySelectorAll('.modal-overlay.is-open').forEach((m) => closeModal(m.id, { deferSwReload: true }));
-    ['form-item', 'form-folder', 'form-goal', 'form-snapshot', 'form-export', 'form-import-password', 'form-ai-setup', 'form-ai-composer'].forEach((id) => {
+    ['form-item', 'form-subscription', 'form-folder', 'form-goal', 'form-snapshot', 'form-export', 'form-import-password', 'form-ai-setup', 'form-ai-composer'].forEach((id) => {
       const form = $(id);
       if (form && typeof form.reset === 'function') form.reset();
     });
@@ -318,6 +328,20 @@
       showToast,
       checkPendingSwReload
     });
+
+    if (subscriptions) {
+      subscriptions.init({
+        getState: () => state,
+        persistState,
+        renderAll,
+        openModal,
+        closeModal,
+        openConfirm,
+        showToast,
+        checkPendingSwReload,
+        toggleDiscreetMode: () => setDiscreetMode(!state.settings.discreetMode)
+      });
+    }
 
     lockUI.init({
       onUnlocked: () => {
@@ -579,7 +603,8 @@
       navBtn.classList.toggle('hidden', !enabled);
     }
     if (navBar) {
-      navBar.classList.toggle('has-4-tabs', enabled);
+      navBar.classList.toggle('has-4-tabs', !enabled);
+      navBar.classList.toggle('has-5-tabs', enabled);
     }
     if (!enabled && activeView === 'ia') {
       applyActiveViewDom('resumen');
@@ -603,6 +628,9 @@
   function closeModal(id, { deferSwReload = false } = {}) {
     if (id === 'modal-item') {
       itemModal.cleanup();
+    }
+    if (id === 'modal-subscription' && subscriptions) {
+      subscriptions.cleanup();
     }
     if (id === 'modal-folder') {
       clearTimeout(folderLogoPreviewTimer);
@@ -749,7 +777,10 @@
   // =========================================================================
   function renderActiveView() {
     if (activeView === 'resumen') renderSummaryView();
-    else if (activeView === 'historico') renderHistoryView();
+    else if (activeView === 'suscripciones') {
+      dirtyViews.suscripciones = false;
+      if (subscriptions) subscriptions.renderView();
+    } else if (activeView === 'historico') renderHistoryView();
     else if (activeView === 'ia') {
       dirtyViews.ia = false;
       if (aiChat) aiChat.onViewActivated();
@@ -772,6 +803,7 @@
     updateBrandGreeting();
     syncAiNavVisibility();
     dirtyViews.resumen = true;
+    dirtyViews.suscripciones = true;
     dirtyViews.historico = true;
     dirtyViews.ia = true;
     dirtyViews.ajustes = true;
@@ -1594,9 +1626,13 @@
       ? ` Avisos: ${result.warnings.join('; ')}.`
       : '';
 
+    const subsNote = result.subscriptionsCount > 0
+      ? `, ${result.subscriptionsCount} suscripciones`
+      : '';
+
     openConfirm({
       title: `Importar copia (${result.sourceVersion})`,
-      message: `Se han detectado ${result.itemsCount} elementos y ${result.snapshotsCount} snapshots.${warningsNote} Esto sustituirá tus datos actuales. ¿Continuar?`,
+      message: `Se han detectado ${result.itemsCount} elementos${subsNote} y ${result.snapshotsCount} snapshots.${warningsNote} Esto sustituirá tus datos actuales. ¿Continuar?`,
       confirmText: 'Importar datos',
       danger: false,
       onConfirm: async () => {
@@ -1807,7 +1843,10 @@
 
     // Header & empty state CTA
     $('btn-discreet-header').addEventListener('click', () => setDiscreetMode(!state.settings.discreetMode));
-    $('btn-open-add').addEventListener('click', () => itemModal.openItemModal(null));
+    $('btn-open-add').addEventListener('click', () => {
+      if (activeView === 'suscripciones' && subscriptions) subscriptions.openModal(null);
+      else itemModal.openItemModal(null);
+    });
     $('btn-empty-add').addEventListener('click', () => itemModal.openItemModal(null));
     $('btn-empty-demo')?.addEventListener('click', () => enterDemoMode());
     $('btn-exit-demo')?.addEventListener('click', exitDemoMode);
@@ -2196,6 +2235,7 @@
 
     // Eventos de módulos especializados
     itemModal.bindEvents();
+    if (subscriptions) subscriptions.bindEvents();
     lockUI.bindEvents();
     if (aiChat) aiChat.bindEvents();
 

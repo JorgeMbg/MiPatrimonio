@@ -13,6 +13,8 @@
   const PRETTY_EXPORT_MAX_BYTES = 300 * 1024;
   const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
   const VALID_CATEGORIES = new Set(MP.utils.CATEGORY_KEYS);
+  const SUBSCRIPTION_CATEGORY_KEYS = ['streaming', 'software', 'salud', 'hogar', 'seguros', 'otros'];
+  const VALID_SUBSCRIPTION_CATEGORIES = new Set(SUBSCRIPTION_CATEGORY_KEYS);
   let lastSaveError = null;
   let saveQueue = Promise.resolve();
 
@@ -142,6 +144,7 @@
       version: '2.0',
       items: [],
       snapshots: [],
+      subscriptions: [],
       customTags: createEmptyCustomTags(),
       groupOverrides: {},
       goal: {
@@ -214,6 +217,55 @@
       seen.add(id);
       return id === entry.id ? entry : { ...entry, id };
     });
+  }
+
+  function getCurrentYearMonth() {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  function isValidYearMonth(ym) {
+    if (typeof ym !== 'string') return false;
+    const clean = ym.trim();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(clean)) return false;
+    const year = Number(clean.slice(0, 4));
+    return year >= 1970 && year <= 2150;
+  }
+
+  function normalizeSubscription(raw, fallbackIdx = 0) {
+    const cleanName = typeof raw?.name === 'string' ? raw.name.trim().slice(0, 80) : '';
+    const rawAmount = Number(raw?.amount);
+    const amount = Number.isFinite(rawAmount) && rawAmount >= 0
+      ? MP.utils.roundMoney(Math.min(rawAmount, 1e9))
+      : 0;
+    const rawInterval = Math.round(Number(raw?.intervalMonths));
+    const intervalMonths = Number.isFinite(rawInterval)
+      ? Math.max(1, Math.min(24, rawInterval))
+      : 1;
+    const rawStart = typeof raw?.startMonth === 'string' ? raw.startMonth.trim() : '';
+    const startMonth = isValidYearMonth(rawStart) ? rawStart : getCurrentYearMonth();
+    const category = VALID_SUBSCRIPTION_CATEGORIES.has(raw?.category) ? raw.category : 'otros';
+
+    const sub = {
+      id: String(raw?.id || `sub_${Date.now()}_${fallbackIdx}`).trim().slice(0, 80) || `sub_${Date.now()}_${fallbackIdx}`,
+      name: cleanName || 'Suscripción',
+      amount,
+      intervalMonths,
+      startMonth,
+      autoRenew: raw?.autoRenew !== false,
+      category,
+      paused: Boolean(raw?.paused)
+    };
+
+    const cleanNotes = typeof raw?.notes === 'string' ? raw.notes.trim().slice(0, 200) : '';
+    if (cleanNotes) sub.notes = cleanNotes;
+
+    const createdAtNum = Number(raw?.createdAt);
+    if (Number.isFinite(createdAtNum) && createdAtNum > 0) {
+      sub.createdAt = createdAtNum;
+    }
+
+    return sub;
   }
 
   function normalizeItem(raw, fallbackIdx = 0) {
@@ -595,6 +647,9 @@
       : [];
     state.snapshots = Array.isArray(parsed.snapshots)
       ? sortSnapshotsDesc(dedupeEntriesById(parsed.snapshots.filter(isPlainObject).map((s, i) => normalizeSnapshot(s, i)), 'snap'))
+      : [];
+    state.subscriptions = Array.isArray(parsed.subscriptions)
+      ? dedupeEntriesById(parsed.subscriptions.filter(isPlainObject).map((sub, i) => normalizeSubscription(sub, i)), 'sub')
       : [];
     state.customTags = normalizeCustomTags(parsed.customTags, state.items);
     state.groupOverrides = normalizeGroupOverrides(parsed.groupOverrides);
@@ -1109,6 +1164,7 @@
       exportedAt: new Date().toISOString(),
       items: state.items,
       snapshots: state.snapshots,
+      subscriptions: Array.isArray(state.subscriptions) ? state.subscriptions : [],
       customTags: state.customTags || createEmptyCustomTags(),
       groupOverrides: state.groupOverrides || {},
       goal: state.goal,
@@ -1166,11 +1222,14 @@
 
     const rawItemsAll = isV2 ? parsed.items : parsed.assets;
     const rawSnapshotsAll = Array.isArray(parsed.snapshots) ? parsed.snapshots : [];
+    const rawSubsAll = Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [];
 
     const validRawItems = rawItemsAll.filter(isPlainObject);
     const validRawSnapshots = rawSnapshotsAll.filter(isPlainObject);
+    const validRawSubs = rawSubsAll.filter(isPlainObject);
     const skippedItems = rawItemsAll.length - validRawItems.length;
     const skippedSnapshots = rawSnapshotsAll.length - validRawSnapshots.length;
+    const skippedSubs = rawSubsAll.length - validRawSubs.length;
 
     if (rawItemsAll.length > 0 && validRawItems.length === 0) {
       return { ok: false, error: 'La copia no contiene elementos válidos.' };
@@ -1205,6 +1264,10 @@
         'snap'
       )
     );
+    nextState.subscriptions = dedupeEntriesById(
+      validRawSubs.map((sub, idx) => normalizeSubscription(sub, idx)),
+      'sub'
+    );
     nextState.customTags = normalizeCustomTags(parsed.customTags, nextState.items);
     nextState.groupOverrides = normalizeGroupOverrides(parsed.groupOverrides);
 
@@ -1221,6 +1284,7 @@
     const warnings = [];
     if (skippedItems > 0) warnings.push(`${skippedItems} elementos corruptos ignorados`);
     if (skippedSnapshots > 0) warnings.push(`${skippedSnapshots} snapshots corruptos ignorados`);
+    if (skippedSubs > 0) warnings.push(`${skippedSubs} suscripciones corruptas ignoradas`);
     if (negativeValuesFixed > 0) warnings.push(`${negativeValuesFixed} importes negativos ajustados a 0 €`);
     if (invalidValuesFixed > 0) warnings.push(`${invalidValuesFixed} importes inválidos o fuera de rango ajustados`);
     if (invalidDatesFixed > 0) warnings.push(`${invalidDatesFixed} fechas inválidas ajustadas a hoy`);
@@ -1231,6 +1295,7 @@
       sourceVersion: isV1 ? 'V1' : 'V2',
       itemsCount: nextState.items.length,
       snapshotsCount: nextState.snapshots.length,
+      subscriptionsCount: nextState.subscriptions.length,
       warnings,
       state: nextState
     };
@@ -1243,6 +1308,8 @@
     ENCRYPTED_BACKUP_FORMAT,
     VAULT_FORMAT,
     MAX_SAFE_STORAGE_BYTES,
+    SUBSCRIPTION_CATEGORY_KEYS,
+    isValidYearMonth,
     isEncryptedVaultJson,
     isPortfolioCategory,
     createDefaultState,
@@ -1255,6 +1322,7 @@
     normalizeGroupOverrides,
     createEmptyCustomTags,
     normalizeCustomTags,
+    normalizeSubscription,
     normalizeItem,
     normalizeSnapshot,
     computeTotalsFromItems,

@@ -517,6 +517,126 @@
     return storage.sortSnapshotsDesc(snaps);
   }
 
+  function yearMonthOffset(monthOffset) {
+    const now = new Date();
+    const target = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+    return `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  function buildDemoSubscriptions() {
+    const baseCreated = Date.now() - 1000 * 60 * 60 * 24 * 120;
+    let seq = 1;
+    const nextCreated = () => baseCreated + (seq++) * 60000;
+
+    const rawSubs = [
+      {
+        id: 'demo_sub_netflix',
+        name: 'Netflix Estándar',
+        amount: 13.99,
+        intervalMonths: 1,
+        startMonth: yearMonthOffset(-6),
+        autoRenew: true,
+        category: 'streaming',
+        paused: false,
+        createdAt: nextCreated()
+      },
+      {
+        id: 'demo_sub_spotify',
+        name: 'Spotify Duo',
+        amount: 14.99,
+        intervalMonths: 1,
+        startMonth: yearMonthOffset(-6),
+        autoRenew: true,
+        category: 'streaming',
+        paused: false,
+        notes: 'Plan compartido',
+        createdAt: nextCreated()
+      },
+      {
+        id: 'demo_sub_chatgpt',
+        name: 'ChatGPT Plus',
+        amount: 22.00,
+        intervalMonths: 1,
+        startMonth: yearMonthOffset(-5),
+        autoRenew: true,
+        category: 'software',
+        paused: false,
+        createdAt: nextCreated()
+      },
+      {
+        id: 'demo_sub_icloud',
+        name: 'iCloud+ 200 GB',
+        amount: 2.99,
+        intervalMonths: 1,
+        startMonth: yearMonthOffset(-6),
+        autoRenew: true,
+        category: 'software',
+        paused: false,
+        createdAt: nextCreated()
+      },
+      {
+        id: 'demo_sub_digi',
+        name: 'Digi Fibra + Móvil',
+        amount: 30.00,
+        intervalMonths: 1,
+        startMonth: yearMonthOffset(-6),
+        autoRenew: true,
+        category: 'hogar',
+        paused: false,
+        createdAt: nextCreated()
+      },
+      {
+        id: 'demo_sub_gym',
+        name: 'Gimnasio Basic-Fit',
+        amount: 200.00,
+        intervalMonths: 6,
+        startMonth: yearMonthOffset(-2),
+        autoRenew: false,
+        category: 'salud',
+        paused: false,
+        notes: 'Bono 6 meses sin autorrenovación',
+        createdAt: nextCreated()
+      },
+      {
+        id: 'demo_sub_prime',
+        name: 'Amazon Prime',
+        amount: 49.90,
+        intervalMonths: 12,
+        startMonth: yearMonthOffset(-4),
+        autoRenew: true,
+        category: 'streaming',
+        paused: false,
+        createdAt: nextCreated()
+      },
+      {
+        id: 'demo_sub_seguro',
+        name: 'Seguro Coche Mapfre',
+        amount: 480.00,
+        intervalMonths: 12,
+        startMonth: yearMonthOffset(-1),
+        autoRenew: true,
+        category: 'seguros',
+        paused: false,
+        notes: 'Todo riesgo con franquicia',
+        createdAt: nextCreated()
+      },
+      {
+        id: 'demo_sub_dazn',
+        name: 'DAZN',
+        amount: 29.99,
+        intervalMonths: 1,
+        startMonth: yearMonthOffset(-4),
+        autoRenew: true,
+        category: 'streaming',
+        paused: true,
+        notes: 'Pausado fuera de temporada',
+        createdAt: nextCreated()
+      }
+    ];
+
+    return rawSubs.map((sub, idx) => storage.normalizeSubscription(sub, idx));
+  }
+
   function createDemoState(baseSettings = {}) {
     const state = storage.createDefaultState();
     const groupOverrides = {
@@ -528,6 +648,7 @@
     state.items = items;
     state.groupOverrides = groupOverrides;
     state.snapshots = buildDemoSnapshots(items, groupOverrides);
+    state.subscriptions = buildDemoSubscriptions();
     state.goal = {
       title: 'Independencia Financiera · 1,5M',
       target: 1500000
