@@ -9,15 +9,15 @@
 
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com https://assets.coincap.io; connect-src 'self' https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://openrouter.ai https://api.deepseek.com https://api.x.ai; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- PWA & iOS -->
-  <link rel="manifest" href="./manifest.json?v=68">
+  <link rel="manifest" href="./manifest.json?v=69">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="./icono.png?v=68">
-  <link rel="icon" type="image/png" href="./icono.png?v=68">
+  <link rel="apple-touch-icon" href="./icono.png?v=69">
+  <link rel="icon" type="image/png" href="./icono.png?v=69">
 
-  <link rel="stylesheet" href="./css/styles.css?v=68">
-  <script src="./js/boot.js?v=68"></script>
+  <link rel="stylesheet" href="./css/styles.css?v=69">
+  <script src="./js/boot.js?v=69"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -367,6 +367,15 @@
 
             <div class="card empty-state hidden" id="sub-month-empty">
               Sin cobros ni pagos vigentes registrados en este mes.
+            </div>
+
+            <div class="category-block hidden" id="sub-all-upcoming-block">
+              <div class="category-header">
+                <div class="category-header-left">
+                  <h3 class="category-title">Próximas (programadas)</h3>
+                </div>
+              </div>
+              <div class="fintech-list" id="sub-all-upcoming-list"></div>
             </div>
 
             <div class="category-block hidden" id="sub-all-expired-block">
@@ -1332,9 +1341,9 @@
         <div class="sub-interval-chips" role="group" aria-label="Accesos rápidos de periodicidad">
           <button type="button" class="sub-interval-chip is-active" data-sub-interval="1">1 mes</button>
           <button type="button" class="sub-interval-chip" data-sub-interval="3">3 meses</button>
-          <button type="button" class="sub-interval-chip" data-sub-interval="5">5 meses</button>
           <button type="button" class="sub-interval-chip" data-sub-interval="6">6 meses</button>
           <button type="button" class="sub-interval-chip" data-sub-interval="12">12 meses</button>
+          <button type="button" class="sub-interval-chip" data-sub-interval="24">24 meses</button>
         </div>
 
         <div class="inv-metrics-card" id="sub-live-metrics" aria-live="polite">
@@ -1473,7 +1482,7 @@
     <!-- Sub-vista 1: Face ID Protagonista -->
     <div class="lock-subview hidden" id="lock-view-faceid">
       <div class="lock-brand-avatar">
-        <img src="./icono.png?v=68" alt="MiPatrimonio" decoding="async">
+        <img src="./icono.png?v=69" alt="MiPatrimonio" decoding="async">
       </div>
       <h2 class="lock-heading">MiPatrimonio</h2>
       <p class="lock-caption" id="lock-faceid-status">Protegido con Face ID</p>
@@ -1568,7 +1577,7 @@
   <!-- CORTINA DE PRIVACIDAD EN SEGUNDO PLANO -->
   <div class="privacy-curtain" id="privacy-curtain" aria-hidden="true">
     <div class="lock-brand-avatar">
-      <img src="./icono.png?v=68" alt="" decoding="async">
+      <img src="./icono.png?v=69" alt="" decoding="async">
     </div>
     <span class="privacy-curtain-title">MiPatrimonio</span>
   </div>
@@ -1577,20 +1586,20 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=68"></script>
-  <script defer src="./js/logos.js?v=68"></script>
-  <script defer src="./js/storage.js?v=68"></script>
-  <script defer src="./js/auth.js?v=68"></script>
-  <script defer src="./js/charts.js?v=68"></script>
-  <script defer src="./js/lists.js?v=68"></script>
-  <script defer src="./js/comparator.js?v=68"></script>
-  <script defer src="./js/item-modal.js?v=68"></script>
-  <script defer src="./js/subscriptions.js?v=68"></script>
-  <script defer src="./js/lock-ui.js?v=68"></script>
-  <script defer src="./js/demo.js?v=68"></script>
-  <script defer src="./js/ai-store.js?v=68"></script>
-  <script defer src="./js/ai-tools.js?v=68"></script>
-  <script defer src="./js/ai-chat.js?v=68"></script>
-  <script defer src="./js/app.js?v=68"></script>
+  <script defer src="./js/utils.js?v=69"></script>
+  <script defer src="./js/logos.js?v=69"></script>
+  <script defer src="./js/storage.js?v=69"></script>
+  <script defer src="./js/auth.js?v=69"></script>
+  <script defer src="./js/charts.js?v=69"></script>
+  <script defer src="./js/lists.js?v=69"></script>
+  <script defer src="./js/comparator.js?v=69"></script>
+  <script defer src="./js/item-modal.js?v=69"></script>
+  <script defer src="./js/subscriptions.js?v=69"></script>
+  <script defer src="./js/lock-ui.js?v=69"></script>
+  <script defer src="./js/demo.js?v=69"></script>
+  <script defer src="./js/ai-store.js?v=69"></script>
+  <script defer src="./js/ai-tools.js?v=69"></script>
+  <script defer src="./js/ai-chat.js?v=69"></script>
+  <script defer src="./js/app.js?v=69"></script>
 </body>
 </html>

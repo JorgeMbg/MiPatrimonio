@@ -2339,12 +2339,12 @@ test('ai-chat.js v59: timeout failover, alternancia historial, pickDefaultModels
   assert.equal(JSON.parse(badToolReply.content).error.includes('JSON'), true);
   assert.equal(orRes.actions.length, 0);
 
-  // 4. En la última ronda (MAX_TOOL_ROUNDS) se omiten tools para obligar a sintetizar respuesta de texto
+  // 4. En la última ronda (MAX_TOOL_ROUNDS) se conservan tools y se deshabilita tool_choice='none' para evitar HTTP 400
   const roundsBodies = [];
   mockHandler = async (_url, opts) => {
     const body = JSON.parse(opts.body);
     roundsBodies.push(body);
-    if (body.tools) {
+    if (body.tools && body.tool_choice !== 'none') {
       return {
         ok: true,
         status: 200,
@@ -2387,7 +2387,9 @@ test('ai-chat.js v59: timeout failover, alternancia historial, pickDefaultModels
   });
   assert.equal(roundsBodies.length, 6);
   assert.equal(Boolean(roundsBodies[4].tools), true);
-  assert.equal(roundsBodies[5].tools, undefined);
+  assert.equal(roundsBodies[4].tool_choice, 'auto');
+  assert.equal(Boolean(roundsBodies[5].tools), true);
+  assert.equal(roundsBodies[5].tool_choice, 'none');
   assert.equal(maxRoundRes.text, 'Respuesta final sintetizada sin tools.');
 
   // 5. TimeoutError activa failover y genera mensaje amigable reintentable
@@ -2847,4 +2849,478 @@ test('ai-tools.js, ai-chat.js, ai-store.js y subscriptions.js v63: integración 
   const decChat = await MP.aiStore.decryptRecordPayload(encChat, vKey);
   assert.equal(decChat.messages[0].actions.length, 2);
   assert.equal(decChat.messages[0].actions[0].type, 'sub-create');
+});
+
+test('v69 auditoría: lock-ui TDZ y WebAuthn, parches IA sin sobrescritura, ronda final Anthropic/Gemini, validaciones y Suscripciones (pastCycles, próximas y 24 meses)', async () => {
+  // 1. lock-ui.js: setDraftPinLength sin ReferenceError (TDZ) y ocultar Volver a Face ID sin soporte WebAuthn
+  const lockDom = new Map();
+  const makeLockEl = (id) => {
+    const cls = new Set();
+    const listeners = {};
+    const el = {
+      id,
+      textContent: '',
+      className: '',
+      dataset: {},
+      children: [],
+      _innerHTML: '',
+      classList: {
+        add: (...c) => c.forEach((x) => cls.add(x)),
+        remove: (...c) => c.forEach((x) => cls.delete(x)),
+        toggle: (c, force) => (force === undefined ? (cls.has(c) ? cls.delete(c) : cls.add(c)) : (force ? cls.add(c) : cls.delete(c))),
+        contains: (c) => cls.has(c)
+      },
+      set innerHTML(v) { this._innerHTML = String(v); this.children = []; },
+      get innerHTML() { return this._innerHTML; },
+      appendChild(node) {
+        if (node && node._isFrag) this.children.push(...node.children);
+        else this.children.push(node);
+        return node;
+      },
+      setAttribute() {},
+      addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+      click() { (listeners.click || []).forEach((fn) => fn()); }
+    };
+    lockDom.set(id, el);
+    return el;
+  };
+  [
+    'lock-gate', 'lock-view-faceid', 'lock-view-pin', 'lock-view-bio-offer',
+    'lock-pin-title', 'lock-pin-subtitle', 'lock-pin-dots', 'lock-pin-length-wrap',
+    'lock-pin-length-hint', 'btn-switch-to-faceid', 'btn-lock-cancel', 'btn-unlock-faceid',
+    'btn-switch-to-pin', 'btn-lock-backspace', 'btn-offer-enable-faceid', 'btn-offer-skip-faceid',
+    'lock-bio-offer-title', 'lock-bio-offer-desc', 'lock-faceid-status'
+  ].forEach(makeLockEl);
+  const lenBtns = [4, 5, 6, 7, 8].map((n) => {
+    const b = makeLockEl(`len-${n}`);
+    b.dataset.pinLen = String(n);
+    return b;
+  });
+
+  const lockStorage = createMockLocalStorage();
+  const docClassSet = new Set();
+  const lockSandbox = {
+    window: null,
+    console,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    Set,
+    Map,
+    Date,
+    JSON,
+    RegExp,
+    Uint8Array,
+    TextEncoder,
+    TextDecoder,
+    btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
+    atob: (b) => Buffer.from(b, 'base64').toString('binary'),
+    crypto: webcrypto,
+    localStorage: lockStorage,
+    location: { origin: 'http://insecure.local' },
+    navigator: { onLine: true },
+    isSecureContext: false,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    document: {
+      documentElement: {
+        classList: {
+          add: (c) => docClassSet.add(c),
+          remove: (c) => docClassSet.delete(c),
+          contains: (c) => docClassSet.has(c)
+        }
+      },
+      getElementById: (id) => lockDom.get(id) || null,
+      createElement: (tag) => makeLockEl(`tmp-${tag}`),
+      createDocumentFragment: () => ({ _isFrag: true, children: [], appendChild(n) { this.children.push(n); } }),
+      querySelectorAll: (sel) => {
+        if (sel === '[data-pin-len]') return lenBtns;
+        if (sel === '#lock-pin-dots .lock-dot') return lockDom.get('lock-pin-dots').children;
+        return [];
+      }
+    }
+  };
+  lockSandbox.window = lockSandbox;
+  const lockCtx = vm.createContext(lockSandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/auth.js'), 'utf8'), lockCtx, { filename: 'js/auth.js' });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/lock-ui.js'), 'utf8'), lockCtx, { filename: 'js/lock-ui.js' });
+  const lockMP = lockSandbox.MiPatrimonio;
+  lockMP.lockUI.init({
+    onUnlocked: () => {},
+    onClosedWhileHydrated: () => {},
+    encryptCurrentState: async () => true,
+    decryptAndDisableLock: async () => true,
+    setPrivacyCurtain: () => {},
+    showToast: () => {},
+    checkPendingSwReload: () => {}
+  });
+  lockMP.lockUI.bindEvents();
+  lockMP.lockUI.openLockPinMode('setup-first');
+  assert.equal(lockDom.get('lock-pin-dots').children.length, 6);
+  // Al pulsar longitud 8 no debe lanzar ReferenceError y debe renderizar 8 puntos y actualizar subtítulo
+  assert.doesNotThrow(() => lenBtns[4].click());
+  assert.equal(lockDom.get('lock-pin-dots').children.length, 8);
+  assert.equal(lockDom.get('lock-pin-subtitle').textContent.includes('8 dígitos'), true);
+  assert.doesNotThrow(() => lenBtns[0].click());
+  assert.equal(lockDom.get('lock-pin-dots').children.length, 4);
+  assert.equal(lockDom.get('lock-pin-subtitle').textContent.includes('4 dígitos'), true);
+
+  // Sin soporte WebAuthn (contexto inseguro), aunque existan claves bio en storage, no mostrar "Volver a Face ID"
+  lockStorage.setItem(lockMP.auth.LOCK_ENABLED_KEY, '1');
+  lockStorage.setItem(lockMP.auth.DEK_PIN_KEY, '{"v":1}');
+  lockStorage.setItem(lockMP.auth.BIO_CRED_KEY, 'cred123');
+  lockStorage.setItem(lockMP.auth.DEK_BIO_KEY, '{"v":1}');
+  lockMP.lockUI.openLockPinMode('unlock');
+  assert.equal(lockDom.get('btn-switch-to-faceid').classList.contains('hidden'), true);
+
+  // 2. ai-tools.js: parches en vivo sin pérdida de datos, matchedTotal con signo, validaciones de cotas y value=0
+  let mockHandler = async () => ({ ok: true, status: 200, json: async () => ({}) });
+  const { MP } = loadAppModules({
+    fetchImpl: async (url, opts) => mockHandler(url, opts)
+  });
+
+  const st = MP.storage.createDefaultState();
+  st.items = [
+    MP.storage.normalizeItem({ id: 'bbva_cta', name: 'BBVA Cuenta', category: 'cuentas', value: 14200, date: '2026-01-10' }),
+    MP.storage.normalizeItem({ id: 'bbva_hip', name: 'Hipoteca BBVA', category: 'pasivos', direction: 'pagar', value: 168000, interestRate: 2.6, date: '2026-01-10' }),
+    MP.storage.normalizeItem({ id: 'inv_nq', name: 'Invesco Nasdaq 100', category: 'inversiones', value: 34800, date: '2026-01-10' }),
+    MP.storage.normalizeItem({ id: 'viv_1', name: 'Piso Madrid', category: 'vivienda', value: 300000, ownershipPct: 100, purchaseYear: 2020, date: '2026-01-10' })
+  ];
+  st.subscriptions = [
+    MP.storage.normalizeSubscription({ id: 'sub_nf', name: 'Netflix', amount: 13.99, intervalMonths: 1, startMonth: '2026-01', category: 'streaming' })
+  ];
+
+  // 2a. Dos propuestas sobre el mismo activo no se sobrescriben entre sí, y una edición manual intermedia se conserva
+  const propVal = MP.aiTools.executeToolCall('proponer_actualizar_activo', { itemId: 'bbva_cta', updates: { value: 15000 } }, st, { allowActions: true });
+  const propNote = MP.aiTools.executeToolCall('proponer_actualizar_activo', { itemId: 'bbva_cta', updates: { notes: 'Cuenta nómina' } }, st, { allowActions: true });
+  assert.equal(propVal.response.ok, true);
+  assert.equal(propNote.response.ok, true);
+  assert.equal(MP.aiTools.applyProposedAction(st, propVal.proposal).ok, true);
+  assert.equal(MP.aiTools.applyProposedAction(st, propNote.proposal).ok, true);
+  const bbvaAfter = st.items.find((i) => i.id === 'bbva_cta');
+  assert.equal(bbvaAfter.value, 15000);
+  assert.equal(bbvaAfter.notes, 'Cuenta nómina');
+
+  // Edición manual previa a confirmar una tarjeta pendiente de nota
+  const propNote2 = MP.aiTools.executeToolCall('proponer_actualizar_activo', { itemId: 'bbva_cta', updates: { notes: 'Principal' } }, st, { allowActions: true });
+  st.items[0] = { ...st.items[0], value: 16500 }; // edición manual en Resumen
+  assert.equal(MP.aiTools.applyProposedAction(st, propNote2.proposal).ok, true);
+  assert.equal(st.items[0].value, 16500);
+  assert.equal(st.items[0].notes, 'Principal');
+
+  // Lo mismo en suscripciones (dos sub-update en el mismo turno)
+  const subPropAmt = MP.aiTools.executeToolCall('proponer_actualizar_suscripcion', { subId: 'sub_nf', updates: { amount: 17.99 } }, st, { allowActions: true });
+  const subPropPause = MP.aiTools.executeToolCall('proponer_actualizar_suscripcion', { subId: 'sub_nf', updates: { paused: true } }, st, { allowActions: true });
+  assert.equal(MP.aiTools.applyProposedAction(st, subPropAmt.proposal).ok, true);
+  assert.equal(MP.aiTools.applyProposedAction(st, subPropPause.proposal).ok, true);
+  assert.equal(st.subscriptions[0].amount, 17.99);
+  assert.equal(st.subscriptions[0].paused, true);
+
+  // 2b. searchPortfolioItems resta deudas a pagar en matchedTotal y desglosa activos/pasivos
+  const bbvaSearch = MP.aiTools.searchPortfolioItems(st, { consulta: 'BBVA' });
+  assert.equal(bbvaSearch.matchedAssetsTotal, 16500);
+  assert.equal(bbvaSearch.matchedLiabilitiesTotal, 168000);
+  assert.equal(bbvaSearch.matchedTotal, -151500);
+
+  // 2c. Validación de cotas superiores, unitPrice sin shares y sin cambios reales (sin cambio fantasma de fecha)
+  assert.equal(MP.aiTools.executeToolCall('proponer_actualizar_activo', { itemId: 'bbva_hip', updates: { interestRate: 150 } }, st, { allowActions: true }).response.ok, false);
+  assert.equal(MP.aiTools.executeToolCall('proponer_actualizar_activo', { itemId: 'viv_1', updates: { ownershipPct: 120 } }, st, { allowActions: true }).response.ok, false);
+  assert.equal(MP.aiTools.executeToolCall('proponer_actualizar_activo', { itemId: 'viv_1', updates: { purchaseYear: 2200 } }, st, { allowActions: true }).response.ok, false);
+  assert.equal(MP.aiTools.executeToolCall('proponer_actualizar_activo', { itemId: 'inv_nq', updates: { unitPrice: 120 } }, st, { allowActions: true }).response.ok, false);
+  assert.equal(MP.aiTools.executeToolCall('proponer_actualizar_activo', { itemId: 'inv_nq', updates: { value: 34800 } }, st, { allowActions: true }).response.ok, false);
+
+  // 2d. proponer_crear_activo permite importe 0 €
+  const zeroAcc = MP.aiTools.executeToolCall('proponer_crear_activo', { name: 'MyInvestor Vacía', category: 'cuentas', value: 0 }, st, { allowActions: true });
+  assert.equal(zeroAcc.response.ok, true);
+  assert.equal(zeroAcc.proposal.payload.item.value, 0);
+
+  // 3. ai-chat.js: ronda final (MAX_TOOL_ROUNDS) conserva tools y desactiva llamadas en Anthropic y Gemini
+  const anthBodies = [];
+  mockHandler = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    anthBodies.push(body);
+    if (body.tools && body.tool_choice?.type !== 'none') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          content: [{ type: 'tool_use', id: `tu_${anthBodies.length}`, name: 'calcular_expresion', input: { expresion: '2+2' } }]
+        })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ content: [{ type: 'text', text: 'Síntesis Anthropic OK' }] })
+    };
+  };
+  const anthRes = await MP.aiChat.runAiTurn({
+    userText: 'Calcula',
+    historyMessages: [],
+    state: st,
+    settings: { provider: 'anthropic', apiKey: 'sk-ant-test', model: 'claude-sonnet-4-20250514', autoFallback: false, allowReadPortfolio: true, allowActions: true }
+  });
+  assert.equal(anthBodies.length, 6);
+  assert.equal(Array.isArray(anthBodies[5].tools) && anthBodies[5].tools.length > 0, true);
+  assert.deepEqual(anthBodies[5].tool_choice, { type: 'none' });
+  assert.equal(anthRes.text, 'Síntesis Anthropic OK');
+
+  const gemBodies = [];
+  mockHandler = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    gemBodies.push(body);
+    if (body.tools && body.toolConfig?.functionCallingConfig?.mode !== 'NONE') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'calcular_expresion', args: { expresion: '3+3' } } }] } }]
+        })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ candidates: [{ content: { role: 'model', parts: [{ text: 'Síntesis Gemini OK' }] } }] })
+    };
+  };
+  const gemRes = await MP.aiChat.runAiTurn({
+    userText: 'Calcula',
+    historyMessages: [],
+    state: st,
+    settings: { provider: 'gemini', apiKey: 'AIzaTest', model: 'gemini-2.5-flash', autoFallback: false, allowReadPortfolio: true, allowActions: true }
+  });
+  assert.equal(gemBodies.length, 6);
+  assert.equal(Array.isArray(gemBodies[5].tools) && gemBodies[5].tools.length > 0, true);
+  assert.equal(gemBodies[5].toolConfig?.functionCallingConfig?.mode, 'NONE');
+  assert.equal(gemRes.text, 'Síntesis Gemini OK');
+
+  // 4. Suscripciones: pastCycles en renovación manual, futuras (isBeforeStart) excluidas del mes actual y chip 24 meses
+  const S = MP.subscriptions;
+  const gymRenewed = MP.storage.normalizeSubscription({
+    id: 'gym_1',
+    name: 'Gimnasio Basic-Fit',
+    amount: 200,
+    intervalMonths: 6,
+    startMonth: '2026-05',
+    autoRenew: false,
+    category: 'salud',
+    pastCycles: [{ startMonth: '2025-11', intervalMonths: 6, amount: 200 }]
+  });
+  // Abril 2026 sigue cubierto gracias a pastCycles (mes 6 de 6, ya renovado para Mayo 2026)
+  const aprSt = S.getSubscriptionStatusInMonth(gymRenewed, '2026-04');
+  assert.equal(aprSt.isCovered, true);
+  assert.equal(aprSt.isFromPastCycle, true);
+  assert.equal(aprSt.isLastMonth, true);
+  assert.equal(aprSt.monthInCycle, 6);
+  assert.equal(aprSt.nextPaymentMonth, '2026-05');
+  // Mayo 2026 arranca el nuevo ciclo
+  const maySt = S.getSubscriptionStatusInMonth(gymRenewed, '2026-05');
+  assert.equal(maySt.isPaymentMonth, true);
+  assert.equal(maySt.isFromPastCycle, false);
+  assert.equal(maySt.cycleStart, '2026-05');
+  assert.equal(maySt.cycleEnd, '2026-10');
+
+  // Suscripción futura (startMonth posterior al mes consultado) NO suma en monthlyTotal y se cuenta en upcomingCount
+  const futureSub = MP.storage.normalizeSubscription({
+    id: 'fut_1',
+    name: 'Seguro Futuro',
+    amount: 480,
+    intervalMonths: 12,
+    startMonth: '2027-01',
+    autoRenew: true,
+    category: 'seguros'
+  });
+  const sumApr = S.computeSubscriptionsSummary([gymRenewed, futureSub], '2026-04');
+  assert.equal(sumApr.activeCount, 1);
+  assert.equal(sumApr.upcomingCount, 1);
+  assert.equal(sumApr.monthlyTotal, 33.33);
+  assert.equal(S.getMonthBreakdown([gymRenewed, futureSub], '2026-04').totalProrated, 33.33);
+
+  // Backup conserva pastCycles
+  const bState = MP.storage.createDefaultState();
+  bState.subscriptions = [gymRenewed];
+  const parsedB = MP.storage.parseBackupJson(JSON.stringify(MP.storage.buildBackupPayload(bState)), null);
+  assert.equal(parsedB.ok, true);
+  assert.equal(parsedB.state.subscriptions[0].pastCycles.length, 1);
+  assert.equal(parsedB.state.subscriptions[0].pastCycles[0].startMonth, '2025-11');
+
+  // HTML: chips de periodicidad tienen 1, 3, 6, 12 y 24 meses (sin 5 meses) y bloque Próximas
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.equal(indexHtml.includes('data-sub-interval="5"'), false);
+  assert.equal(indexHtml.includes('data-sub-interval="24">24 meses</button>'), true);
+  assert.equal(indexHtml.includes('id="sub-all-upcoming-block"'), true);
+  assert.equal(indexHtml.includes('id="sub-all-upcoming-list"'), true);
+
+  // 5. Prueba DOM de subscriptions.js: renovar desde mes futuro en Demo + readStartMonthValue nativo vacío + bloque Próximas
+  const subDom = new Map();
+  const makeSubEl = (id, tag = 'div') => {
+    const cls = new Set();
+    const listeners = {};
+    const el = {
+      id,
+      tagName: tag.toUpperCase(),
+      value: '',
+      checked: false,
+      disabled: false,
+      textContent: '',
+      className: '',
+      style: {},
+      dataset: {},
+      children: [],
+      _innerHTML: '',
+      classList: {
+        add: (...c) => c.forEach((x) => cls.add(x)),
+        remove: (...c) => c.forEach((x) => cls.delete(x)),
+        toggle: (c, force) => (force === undefined ? (cls.has(c) ? cls.delete(c) : cls.add(c)) : (force ? cls.add(c) : cls.delete(c))),
+        contains: (c) => cls.has(c)
+      },
+      set innerHTML(v) { this._innerHTML = String(v); this.children = []; },
+      get innerHTML() { return this._innerHTML; },
+      appendChild(n) {
+        if (n && n._isFrag) this.children.push(...n.children);
+        else this.children.push(n);
+        return n;
+      },
+      setAttribute() {},
+      blur() {},
+      focus() {},
+      querySelector(sel) {
+        if (sel === '.row-icon-slot') return { replaceWith() {} };
+        return null;
+      },
+      addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+      dispatch(ev, evtObj = {}) {
+        (listeners[ev] || []).forEach((fn) => fn(evtObj));
+      }
+    };
+    if (id) subDom.set(id, el);
+    return el;
+  };
+  [
+    'sub-hero-amount', 'sub-hero-annual', 'sub-hero-month-cashflow-label', 'sub-hero-month-cashflow',
+    'sub-empty-state', 'sub-content-wrap', 'sub-calendar-year-title', 'btn-sub-year-prev', 'btn-sub-year-next',
+    'btn-sub-today', 'sub-calendar-grid', 'sub-distribution-card', 'sub-legend-list', 'sub-dist-annual-pill',
+    'sub-bar-streaming', 'sub-bar-software', 'sub-bar-salud', 'sub-bar-hogar', 'sub-bar-seguros', 'sub-bar-otros',
+    'sub-month-header-title', 'sub-month-header-totals', 'sub-month-payments-block', 'sub-month-payments-list',
+    'sub-month-payments-total', 'sub-month-covered-block', 'sub-month-covered-list', 'sub-month-empty',
+    'sub-all-upcoming-block', 'sub-all-upcoming-list', 'sub-all-expired-block', 'sub-all-expired-list',
+    'sub-all-paused-block', 'sub-all-paused-list', 'modal-subscription', 'sub-modal-title', 'btn-save-sub',
+    'sub-id', 'sub-name', 'sub-amount', 'sub-interval', 'sub-start-month-label', 'sub-start-month-native',
+    'sub-start-month-fallback', 'sub-start-month-select', 'sub-start-year-select', 'sub-category',
+    'sub-auto-renew', 'sub-auto-renew-desc', 'sub-paused', 'sub-notes', 'sub-notes-counter',
+    'sub-quick-catalog-wrap', 'sub-quick-chips', 'sub-paused-wrap', 'sub-delete-wrap', 'sub-renew-wrap',
+    'sub-resume-wrap', 'sub-draft-actions-wrap', 'sub-live-metrics', 'sub-metric-monthly', 'sub-metric-annual',
+    'sub-metric-validity-wrap', 'sub-metric-validity', 'sub-metric-validity-label', 'sub-logo-preview',
+    'form-subscription', 'btn-sub-empty-add', 'btn-sub-draft-save-only', 'btn-sub-draft-save-apply',
+    'btn-delete-sub', 'btn-renew-sub', 'btn-resume-sub'
+  ].forEach((id) => makeSubEl(id));
+
+  const subSandbox = {
+    window: null,
+    console,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    Set,
+    Map,
+    Date,
+    JSON,
+    RegExp,
+    Intl,
+    localStorage: createMockLocalStorage(),
+    navigator: { onLine: true },
+    setTimeout,
+    clearTimeout,
+    document: {
+      documentElement: { classList: { contains: () => false, add() {}, remove() {} } },
+      getElementById: (id) => subDom.get(id) || null,
+      createElement: (tag) => {
+        const el = makeSubEl('', tag);
+        if (tag === 'input') {
+          let val = '';
+          Object.defineProperty(el, 'value', {
+            get: () => val,
+            set: (v) => { val = (el.type === 'month' && v === 'not-a-month') ? '' : String(v ?? ''); }
+          });
+        }
+        return el;
+      },
+      createDocumentFragment: () => ({ _isFrag: true, children: [], appendChild(n) { this.children.push(n); } }),
+      querySelectorAll: () => []
+    }
+  };
+  subSandbox.window = subSandbox;
+  const subCtx = vm.createContext(subSandbox);
+  for (const rel of ['js/utils.js', 'js/logos.js', 'js/storage.js', 'js/subscriptions.js', 'js/demo.js']) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, rel), 'utf8'), subCtx, { filename: rel });
+  }
+  const subMP = subSandbox.MiPatrimonio;
+  const subState = subMP.demo.createDemoState({ theme: 'dark', autoLogos: false });
+  subState.subscriptions.push(subMP.storage.normalizeSubscription({
+    id: 'sub_future_test',
+    name: 'Dominio 2029',
+    amount: 24,
+    intervalMonths: 24,
+    startMonth: '2029-06',
+    autoRenew: true,
+    category: 'software'
+  }));
+  const subToasts = [];
+  subMP.subscriptions.init({
+    getState: () => subState,
+    persistState: async () => true,
+    renderAll: () => subMP.subscriptions.renderView(),
+    openModal: (id) => subDom.get(id)?.classList.add('is-open'),
+    closeModal: (id) => {
+      subDom.get(id)?.classList.remove('is-open');
+      if (id === 'modal-subscription') subMP.subscriptions.cleanup();
+    },
+    openConfirm: () => {},
+    showToast: (msg, type) => subToasts.push({ msg, type }),
+    checkPendingSwReload: () => {},
+    toggleDiscreetMode: () => {}
+  });
+  subMP.subscriptions.bindEvents();
+  subMP.subscriptions.renderView();
+
+  // Bloque Próximas visible con la suscripción de 2029
+  assert.equal(subDom.get('sub-all-upcoming-block').classList.contains('hidden'), false);
+  assert.equal(subDom.get('sub-all-upcoming-list').children.length, 1);
+
+  // Renovar Gimnasio Basic-Fit desde su último mes futuro (+3 meses): debe pasar a start+6 (no al mes actual) y conservar pastCycles
+  const gymBefore = subState.subscriptions.find((s) => s.id === 'demo_sub_gym');
+  const expectedNextStart = subMP.subscriptions.fromMonthIndex(subMP.subscriptions.toMonthIndex(gymBefore.startMonth) + 6);
+  const gymLastMonth = subMP.subscriptions.fromMonthIndex(subMP.subscriptions.toMonthIndex(gymBefore.startMonth) + 5);
+  subDom.get('sub-calendar-grid').dispatch('click', {
+    target: { closest: (sel) => (sel === '[data-sub-month]' ? { dataset: { subMonth: gymLastMonth } } : null) }
+  });
+  subDom.get('sub-content-wrap').dispatch('click', {
+    stopPropagation() {},
+    target: { closest: (sel) => (sel === '[data-sub-renew]' ? { dataset: { subRenew: 'demo_sub_gym' } } : null) }
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  const gymAfter = subState.subscriptions.find((s) => s.id === 'demo_sub_gym');
+  assert.equal(gymAfter.startMonth, expectedNextStart);
+  assert.equal(gymAfter.pastCycles.length, 1);
+  assert.equal(gymAfter.pastCycles[0].startMonth, gymBefore.startMonth);
+  assert.equal(subMP.subscriptions.getSubscriptionStatusInMonth(gymAfter, subMP.subscriptions.getCurrentYearMonth()).isCovered, true);
+
+  // Vaciar el input nativo month debe rechazar el guardado en lugar de leer el <select> fallback oculto
+  subMP.subscriptions.openModal(null);
+  subDom.get('sub-name').value = 'Prueba Vacía';
+  subDom.get('sub-amount').value = '10';
+  subDom.get('sub-interval').value = '1';
+  subDom.get('sub-start-month-native').value = '';
+  const countBefore = subState.subscriptions.length;
+  subDom.get('btn-save-sub').dispatch('click');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(subState.subscriptions.length, countBefore);
+  assert.equal(subToasts.some((t) => t.type === 'error' && t.msg.includes('mes y año')), true);
 });

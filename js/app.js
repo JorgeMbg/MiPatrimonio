@@ -22,6 +22,7 @@
 
   let appHydrated = false;
   let hydrationSeq = 0;
+  let storageSyncSeq = 0;
   let backgroundedAt = 0;
   let swRegistration = null;
   let lastSwUpdateCheckAt = 0;
@@ -379,7 +380,8 @@
         openModal,
         closeModal,
         openConfirm,
-        showToast
+        showToast,
+        checkPendingSwReload
       });
     }
 
@@ -1649,6 +1651,8 @@
         if (state !== nextState) return;
         itemModal.invalidateTotalsCache();
         comparator.reset();
+        expandedGroups.clear();
+        if (subscriptions) subscriptions.resetUiState();
         renderAll();
         showToast(`Copia ${result.sourceVersion} importada con éxito.`, 'success');
       }
@@ -1819,9 +1823,11 @@
         return;
       }
       if (e.key === storage.STORAGE_KEY && appHydrated && !demoMode) {
+        const myHydration = hydrationSeq;
+        const mySync = ++storageSyncSeq;
         const vaultKey = auth.isLockEnabled() ? auth.getVaultKey() : null;
         storage.loadStateAsync(vaultKey).then((reloaded) => {
-          if (!appHydrated || demoMode) return;
+          if (!appHydrated || demoMode || myHydration !== hydrationSeq || mySync !== storageSyncSeq) return;
           if (reloaded.locked) {
             clearSensitiveDomAndMemory();
             lockUI.openLockForUnlock();
@@ -2190,6 +2196,8 @@
           pendingCorruptRaw = null;
           itemModal.invalidateTotalsCache();
           comparator.reset();
+          expandedGroups.clear();
+          if (subscriptions) subscriptions.resetUiState();
           applyTheme(state.settings.theme);
           logos.setExternalEnabled(state.settings.autoLogos !== false);
           closeModal('modal-corrupt-recovery');
@@ -2230,6 +2238,7 @@
           itemModal.invalidateTotalsCache();
           comparator.reset();
           expandedGroups.clear();
+          if (subscriptions) subscriptions.resetUiState();
           renderAll();
           showToast('Datos restablecidos.', 'info');
         }

@@ -648,8 +648,11 @@
         contents: turnContents,
         generationConfig: { temperature: 0.25, maxOutputTokens: 4096 }
       };
-      if (allowTools && toolDeclarations.length > 0) {
+      if (toolDeclarations.length > 0) {
         body.tools = [{ functionDeclarations: toolDeclarations }];
+        if (!allowTools) {
+          body.toolConfig = { functionCallingConfig: { mode: 'NONE' } };
+        }
       }
       const resp = await fetchWithSignal(
         `${PROVIDERS.gemini.chatBaseUrl}/models/${encodeURIComponent(modelId)}:generateContent`,
@@ -742,7 +745,12 @@
         system: systemInstruction,
         messages
       };
-      if (allowTools && tools.length > 0) body.tools = tools;
+      if (tools.length > 0) {
+        body.tools = tools;
+        if (!allowTools) {
+          body.tool_choice = { type: 'none' };
+        }
+      }
       const resp = await fetchWithSignal(
         PROVIDERS.anthropic.chatUrl,
         {
@@ -846,9 +854,9 @@
       } else {
         body.max_completion_tokens = 4096;
       }
-      if (allowTools && tools.length > 0) {
+      if (tools.length > 0) {
         body.tools = tools;
-        body.tool_choice = 'auto';
+        body.tool_choice = allowTools ? 'auto' : 'none';
       }
       const resp = await fetchWithSignal(
         meta.chatUrl,
@@ -1656,6 +1664,7 @@
         isSending = false;
         activeAbortController = null;
         renderChatView();
+        host?.checkPendingSwReload?.();
       }
     }
   }
@@ -1748,6 +1757,7 @@
       }
     } finally {
       isApplyingAction = false;
+      host?.checkPendingSwReload?.();
     }
   }
 
@@ -1862,6 +1872,7 @@
       }
     } finally {
       isApplyingAction = false;
+      host?.checkPendingSwReload?.();
     }
   }
 
@@ -2137,7 +2148,7 @@
     $('ai-toggle-allow-read').checked = settings.allowReadPortfolio;
     $('ai-toggle-allow-actions').checked = settings.allowActions;
     $('ai-toggle-anonymize').checked = settings.anonymizeNames;
-    $('ai-disconnect-wrap')?.classList.toggle('hidden', !settings.apiKey && !settings.apiKey2);
+    $('ai-disconnect-wrap')?.classList.toggle('hidden', !settings.apiKey && !(settings.dualKeysEnabled && settings.apiKey2));
 
     updatePrivacyNoticeForProvider(settings.provider);
     const models1 = (cachedModelsByKey[1].provider === settings.provider && cachedModelsByKey[1].key === settings.apiKey)
@@ -2283,6 +2294,7 @@
       const anonymizeNames = Boolean($('ai-toggle-anonymize')?.checked);
 
       const hasAnyActiveKey = Boolean(apiKey || (dualKeysEnabled && apiKey2));
+      const finalApiKey2 = dualKeysEnabled ? apiKey2 : '';
       const st = host.getState();
       const prevAi = JSON.parse(JSON.stringify(st.settings.ai || {}));
       st.settings.ai = {
@@ -2292,10 +2304,10 @@
         model: apiKey ? model : '',
         fallbackModel: apiKey ? fallbackModel : '',
         dualKeysEnabled,
-        provider2,
-        apiKey2,
-        model2: apiKey2 ? model2 : '',
-        fallbackModel2: apiKey2 ? fallbackModel2 : '',
+        provider2: dualKeysEnabled ? provider2 : 'gemini',
+        apiKey2: finalApiKey2,
+        model2: finalApiKey2 ? model2 : '',
+        fallbackModel2: finalApiKey2 ? fallbackModel2 : '',
         priorityOrder: normalizePriorityOrder(draftPriorityOrder),
         autoFallback,
         allowReadPortfolio,
@@ -2306,6 +2318,11 @@
       if (!(await host.persistState())) {
         st.settings.ai = prevAi;
         return;
+      }
+
+      if (!dualKeysEnabled) {
+        cachedModelsByKey[2] = { provider: '', key: '', models: [] };
+        verifiedKeyBySlot[2] = { provider: '', key: '' };
       }
 
       host.closeModal('modal-ai-setup');
@@ -2331,6 +2348,7 @@
         saveBtn.textContent = 'Guardar';
       }
       if (discBtn) discBtn.disabled = false;
+      host?.checkPendingSwReload?.();
     }
   }
 
@@ -2378,6 +2396,7 @@
       isSavingSetup = false;
       if (saveBtn) saveBtn.disabled = false;
       if (discBtn) discBtn.disabled = false;
+      host?.checkPendingSwReload?.();
     }
   }
 
@@ -2650,11 +2669,10 @@
         const row = handle.closest('.ai-priority-row');
         if (!row) return;
         e.preventDefault();
-        try { handle.setPointerCapture?.(e.pointerId); } catch {}
+        try { priorityListEl.setPointerCapture?.(e.pointerId); } catch {}
         row.classList.add('is-dragging');
         dragState = {
           pointerId: e.pointerId,
-          handle,
           row,
           slot: row.dataset.prioritySlot
         };
@@ -2696,7 +2714,7 @@
       const finishDrag = (e) => {
         if (!dragState || (e && e.pointerId !== dragState.pointerId)) return;
         dragState.row.classList.remove('is-dragging');
-        try { dragState.handle.releasePointerCapture?.(dragState.pointerId); } catch {}
+        try { priorityListEl.releasePointerCapture?.(dragState.pointerId); } catch {}
         dragState = null;
         renderPriorityList();
       };

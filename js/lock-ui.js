@@ -160,10 +160,10 @@
 
   function setDraftPinLength(length) {
     if (lockMode !== 'setup-first' && lockMode !== 'change-new') return;
+    if (pinBusy || lockTransitionTimer || lockShakeTimer) return;
     lockTargetLength = auth.normalizePinLength(length);
     lockPinBuffer = '';
     syncPinLengthUI(lockTargetLength);
-    defaultPinSubtitle = sub.textContent;
     renderLockDots(lockTargetLength);
     const sub = $('lock-pin-subtitle');
     if (sub) {
@@ -267,7 +267,7 @@
       lockTargetLength = savedLen;
       title.textContent = 'Introduce tu PIN';
       sub.textContent = `PIN de respaldo de ${lockTargetLength} dígitos`;
-      backBio.classList.toggle('hidden', !auth.hasBiometric());
+      backBio.classList.toggle('hidden', !(auth.hasBiometric() && auth.isBiometricSupported()));
       cancelBtn.classList.add('hidden');
     } else if (mode === 'setup-first') {
       lockTargetLength = preferredLen !== null ? auth.normalizePinLength(preferredLen) : 6;
@@ -560,7 +560,8 @@
     $('btn-unlock-faceid').addEventListener('click', () => triggerFaceIdUnlock(false));
     $('btn-switch-to-pin').addEventListener('click', () => openLockPinMode('unlock'));
     $('btn-switch-to-faceid').addEventListener('click', () => {
-      if (auth.hasBiometric()) {
+      if (auth.hasBiometric() && auth.isBiometricSupported()) {
+        stopLockoutCountdown();
         showLockSubview('lock-view-faceid');
         triggerFaceIdUnlock(false);
       }

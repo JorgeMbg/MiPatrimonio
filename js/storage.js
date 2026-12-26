@@ -265,6 +265,31 @@
       sub.createdAt = createdAtNum;
     }
 
+    if (Array.isArray(raw?.pastCycles) && raw.pastCycles.length > 0) {
+      const toYmIdx = (ym) => Number(ym.slice(0, 4)) * 12 + (Number(ym.slice(5, 7)) - 1);
+      const subStartIdx = toYmIdx(startMonth);
+      const seenStarts = new Set();
+      const cleanCycles = [];
+      raw.pastCycles.forEach((entry) => {
+        if (!isPlainObject(entry)) return;
+        const cStart = typeof entry.startMonth === 'string' ? entry.startMonth.trim() : '';
+        if (!isValidYearMonth(cStart) || seenStarts.has(cStart)) return;
+        const cIntRaw = Math.round(Number(entry.intervalMonths));
+        const cInterval = Number.isFinite(cIntRaw) ? Math.max(1, Math.min(24, cIntRaw)) : intervalMonths;
+        if (toYmIdx(cStart) + cInterval > subStartIdx) return;
+        const cAmtRaw = Number(entry.amount);
+        const cAmount = Number.isFinite(cAmtRaw) && cAmtRaw >= 0
+          ? MP.utils.roundMoney(Math.min(cAmtRaw, 1e9))
+          : amount;
+        seenStarts.add(cStart);
+        cleanCycles.push({ startMonth: cStart, intervalMonths: cInterval, amount: cAmount });
+      });
+      if (cleanCycles.length > 0) {
+        cleanCycles.sort((a, b) => a.startMonth.localeCompare(b.startMonth));
+        sub.pastCycles = cleanCycles.slice(-24);
+      }
+    }
+
     return sub;
   }
 

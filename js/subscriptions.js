@@ -174,6 +174,7 @@
       isCovered: false,
       isExpired: false,
       isLastMonth: false,
+      isFromPastCycle: false,
       cycleStart: sub?.startMonth || yearMonth,
       cycleEnd: Number.isFinite(startIdx) ? fromMonthIndex(startIdx + n - 1) : yearMonth,
       nextPaymentMonth: null,
@@ -187,6 +188,43 @@
     }
 
     if (targetIdx < startIdx) {
+      if (Array.isArray(sub?.pastCycles) && sub.pastCycles.length > 0) {
+        for (let i = sub.pastCycles.length - 1; i >= 0; i--) {
+          const cycle = sub.pastCycles[i];
+          const cStartIdx = toMonthIndex(cycle?.startMonth);
+          const cN = Math.max(1, Math.min(24, Math.round(Number(cycle?.intervalMonths) || n)));
+          if (!Number.isFinite(cStartIdx)) continue;
+          const cEndIdx = cStartIdx + cN - 1;
+          if (targetIdx >= cStartIdx && targetIdx <= cEndIdx) {
+            const cEq = computeEquivalentCents(cycle?.amount ?? sub?.amount ?? 0, cN);
+            const nextCycle = sub.pastCycles[i + 1];
+            const nextYm = (nextCycle && toMonthIndex(nextCycle.startMonth) >= cEndIdx + 1)
+              ? nextCycle.startMonth
+              : fromMonthIndex(startIdx);
+            const monthInCycle = (targetIdx - cStartIdx) + 1;
+            return {
+              ...base,
+              intervalMonths: cN,
+              amount: utils.fromCents(cEq.amountC),
+              monthlyEquivalent: utils.fromCents(cEq.monthlyC),
+              annualEquivalent: utils.fromCents(cEq.annualC),
+              monthlyCents: cEq.monthlyC,
+              annualCents: cEq.annualC,
+              amountCents: cEq.amountC,
+              isPaymentMonth: targetIdx === cStartIdx,
+              isCovered: true,
+              isFromPastCycle: true,
+              cycleStart: fromMonthIndex(cStartIdx),
+              cycleEnd: fromMonthIndex(cEndIdx),
+              nextPaymentMonth: nextYm,
+              monthInCycle,
+              totalMonths: cN,
+              isLastMonth: cN > 1 && monthInCycle === cN,
+              progressPct: Math.round((monthInCycle / cN) * 100)
+            };
+          }
+        }
+      }
       base.isBeforeStart = true;
       base.nextPaymentMonth = fromMonthIndex(startIdx);
       return base;
@@ -229,10 +267,8 @@
 
   function isCountedInActiveRunRate(sub, refYearMonth) {
     if (!sub || sub.paused) return false;
-    if (sub.autoRenew !== false) return true;
-    // Para bonos sin autorrenovación, cuenta mientras no haya vencido respecto al mes de referencia
     const status = getSubscriptionStatusInMonth(sub, refYearMonth);
-    return !status.isExpired;
+    return status.isCovered;
   }
 
   function computeSubscriptionsSummary(subscriptions, refYearMonth = getCurrentYearMonth()) {
@@ -243,6 +279,7 @@
     let activeCount = 0;
     let pausedCount = 0;
     let expiredCount = 0;
+    let upcomingCount = 0;
 
     const catMonthlyC = {};
     SUB_CATEGORY_KEYS.forEach((k) => { catMonthlyC[k] = 0; });
@@ -256,6 +293,10 @@
       const status = getSubscriptionStatusInMonth(sub, refYearMonth);
       if (status.isExpired) {
         expiredCount += 1;
+        return;
+      }
+      if (status.isBeforeStart || !status.isCovered) {
+        upcomingCount += 1;
         return;
       }
       activeCount += 1;
@@ -286,6 +327,7 @@
       activeCount,
       pausedCount,
       expiredCount,
+      upcomingCount,
       totalCount: list.length,
       byCategory,
       pctRounded,
@@ -390,10 +432,13 @@
   // =========================================================================
   // Controlador UI y Modal de Suscripciones
   // =========================================================================
+  const MIN_SUB_YEAR = 1990;
+  const MAX_SUB_YEAR = 2099;
   let host = null;
   let selectedYear = new Date().getFullYear();
   let selectedMonth = getCurrentYearMonth();
   let subLogoPreviewTimer = null;
+  let subModalFocusTimer = null;
   let savingSub = false;
   let draftSaveCallback = null;
   let draftSaveAndApplyCallback = null;
@@ -413,14 +458,16 @@
 
   function cleanup() {
     clearTimeout(subLogoPreviewTimer);
+    clearTimeout(subModalFocusTimer);
     subLogoPreviewTimer = null;
-    savingSub = false;
+    subModalFocusTimer = null;
     draftSaveCallback = null;
     draftSaveAndApplyCallback = null;
   }
 
   function clearDomForLock() {
     cleanup();
+    savingSub = false;
     resetUiState();
     const form = $('form-subscription');
     if (form && typeof form.reset === 'function') form.reset();
@@ -432,7 +479,7 @@
       const el = $(id);
       if (el) el.textContent = '';
     });
-    ['sub-calendar-grid', 'sub-legend-list', 'sub-month-payments-list', 'sub-month-covered-list', 'sub-all-expired-list', 'sub-all-paused-list', 'sub-logo-preview'].forEach((id) => {
+    ['sub-calendar-grid', 'sub-legend-list', 'sub-month-payments-list', 'sub-month-covered-list', 'sub-all-upcoming-list', 'sub-all-expired-list', 'sub-all-paused-list', 'sub-logo-preview'].forEach((id) => {
       const el = $(id);
       if (el) el.innerHTML = '';
     });
@@ -474,6 +521,12 @@
       rightPrimary = `${utils.formatCurrency(status.monthlyEquivalent, discreet)}/mes`;
       rightSecondary = `${utils.formatCurrency(status.amount, discreet)} en ${paidMonthOnly}`;
       metaPrefix = formatIntervalLabel(status.intervalMonths, status.autoRenew);
+    } else if (mode === 'upcoming') {
+      rightPrimary = utils.formatCurrency(status.amount, discreet);
+      rightSecondary = `Empieza ${formatYearMonthShort(sub.startMonth)}`;
+      metaPrefix = isMulti
+        ? formatIntervalLabel(status.intervalMonths, status.autoRenew)
+        : catMeta.shortTitle;
     } else {
       // mode === 'expired'
       rightPrimary = utils.formatCurrency(status.amount, discreet);
@@ -482,7 +535,7 @@
     }
 
     let validityHtml = '';
-    if (isMulti && mode !== 'paused' && !status.isBeforeStart) {
+    if (isMulti && mode !== 'paused' && mode !== 'upcoming' && !status.isBeforeStart) {
       const total = Math.max(2, status.totalMonths);
       const filled = Math.max(0, Math.min(total, status.monthInCycle));
       let segClass = status.autoRenew ? 'is-auto' : 'is-manual';
@@ -495,9 +548,9 @@
         validityRight = 'Finalizado';
       } else {
         if (status.isLastMonth) {
-          segClass = 'is-manual';
+          segClass = status.isFromPastCycle ? 'is-auto' : 'is-manual';
           validityLeft = `Último mes (${filled}/${total})`;
-          validityRight = status.autoRenew && status.nextPaymentMonth
+          validityRight = (status.autoRenew || status.isFromPastCycle) && status.nextPaymentMonth
             ? `Renueva ${formatYearMonthShort(status.nextPaymentMonth)}`
             : `Fin ${formatYearMonthShort(status.cycleEnd)}`;
         } else {
@@ -523,7 +576,7 @@
     }
 
     let actionPillHtml = '';
-    if (mode === 'expired' || (!status.autoRenew && status.isLastMonth && mode !== 'paused')) {
+    if (mode === 'expired' || (!status.autoRenew && status.isLastMonth && !status.isFromPastCycle && mode !== 'paused' && mode !== 'upcoming')) {
       actionPillHtml = `<button type="button" class="sub-inline-action-btn" data-sub-renew="${utils.escapeHtml(sub.id)}">Renovar</button>`;
     }
 
@@ -601,6 +654,11 @@
     // 3. Calendario Anual 12 Meses
     const yearTitle = $('sub-calendar-year-title');
     if (yearTitle) yearTitle.textContent = String(selectedYear);
+
+    const prevYearBtn = $('btn-sub-year-prev');
+    if (prevYearBtn) prevYearBtn.disabled = selectedYear <= MIN_SUB_YEAR;
+    const nextYearBtn = $('btn-sub-year-next');
+    if (nextYearBtn) nextYearBtn.disabled = selectedYear >= MAX_SUB_YEAR;
 
     const todayBtn = $('btn-sub-today');
     if (todayBtn) {
@@ -728,6 +786,7 @@
   }
 
   function renderInactiveSubscriptions(subs, nowYm, discreet, autoLogos) {
+    const upcomingEntries = [];
     const expiredEntries = [];
     const pausedEntries = [];
 
@@ -735,8 +794,27 @@
       if (!sub) return;
       const status = getSubscriptionStatusInMonth(sub, nowYm);
       if (sub.paused) pausedEntries.push({ sub, status });
+      else if (status.isBeforeStart) upcomingEntries.push({ sub, status });
       else if (status.isExpired) expiredEntries.push({ sub, status });
     });
+
+    upcomingEntries.sort((a, b) => String(a.sub.startMonth).localeCompare(String(b.sub.startMonth)));
+
+    const upBlock = $('sub-all-upcoming-block');
+    const upList = $('sub-all-upcoming-list');
+    if (upBlock && upList) {
+      upList.innerHTML = '';
+      if (upcomingEntries.length > 0) {
+        upBlock.classList.remove('hidden');
+        const frag = document.createDocumentFragment();
+        upcomingEntries.forEach(({ sub, status }) => {
+          frag.appendChild(createSubscriptionCardElement(sub, status, { mode: 'upcoming', discreet, autoLogos }));
+        });
+        upList.appendChild(frag);
+      } else {
+        upBlock.classList.add('hidden');
+      }
+    }
 
     const expBlock = $('sub-all-expired-block');
     const expList = $('sub-all-expired-list');
@@ -826,8 +904,7 @@
 
   function readStartMonthValue() {
     if (supportsNativeMonthInput()) {
-      const val = ($('sub-start-month-native')?.value || '').trim();
-      if (val) return val;
+      return ($('sub-start-month-native')?.value || '').trim();
     }
     const monthVal = $('sub-start-month-select')?.value || '';
     const yearVal = $('sub-start-year-select')?.value || '';
@@ -977,7 +1054,7 @@
     let showRenew = false;
     if (isEdit && !existing.paused && existing.autoRenew === false) {
       const stNow = getSubscriptionStatusInMonth(existing, getCurrentYearMonth());
-      showRenew = stNow.isExpired || stNow.isLastMonth;
+      showRenew = !stNow.isFromPastCycle && (stNow.isExpired || stNow.isLastMonth);
     }
 
     populateSubscriptionModalFields(existing, {
@@ -993,8 +1070,14 @@
     });
 
     host.openModal('modal-subscription');
+    clearTimeout(subModalFocusTimer);
     if (!isEdit) {
-      setTimeout(() => $('sub-name')?.focus(), 140);
+      subModalFocusTimer = setTimeout(() => {
+        subModalFocusTimer = null;
+        if ($('modal-subscription')?.classList.contains('is-open')) {
+          $('sub-name')?.focus();
+        }
+      }, 140);
     }
   }
 
@@ -1091,6 +1174,12 @@
       if (!Array.isArray(targetState.subscriptions)) targetState.subscriptions = [];
       const prevSubs = targetState.subscriptions;
       const existing = id ? prevSubs.find((s) => s.id === id) : null;
+      if (id && !existing) {
+        host.closeModal('modal-subscription');
+        host.renderAll();
+        host.showToast('Esta suscripción ya no existe (puede haberse eliminado en otra pestaña).', 'error');
+        return;
+      }
 
       const nextSub = storage.normalizeSubscription({
         id: existing ? existing.id : utils.generateId('sub'),
@@ -1102,7 +1191,8 @@
         category,
         paused: existing ? paused : false,
         notes: notes || undefined,
-        createdAt: existing?.createdAt || Date.now()
+        createdAt: existing?.createdAt || Date.now(),
+        pastCycles: existing?.pastCycles
       });
 
       targetState.subscriptions = existing
@@ -1131,7 +1221,7 @@
   }
 
   function requestDeleteSubscription(subId) {
-    if (!host) return;
+    if (!host || savingSub) return;
     const state = host.getState();
     const sub = (state.subscriptions || []).find((s) => s.id === subId);
     if (!sub) return;
@@ -1142,17 +1232,29 @@
       confirmText: 'Eliminar',
       danger: true,
       onConfirm: async () => {
-        const targetState = host.getState();
-        const prevSubs = targetState.subscriptions || [];
-        targetState.subscriptions = prevSubs.filter((s) => s.id !== sub.id);
-        if (!(await host.persistState())) {
-          if (host.getState() === targetState) targetState.subscriptions = prevSubs;
-          return;
+        if (savingSub) return;
+        savingSub = true;
+        const saveBtn = $('btn-save-sub');
+        const delBtn = $('btn-delete-sub');
+        if (saveBtn) saveBtn.disabled = true;
+        if (delBtn) delBtn.disabled = true;
+        try {
+          const targetState = host.getState();
+          const prevSubs = targetState.subscriptions || [];
+          targetState.subscriptions = prevSubs.filter((s) => s.id !== sub.id);
+          if (!(await host.persistState())) {
+            if (host.getState() === targetState) targetState.subscriptions = prevSubs;
+            return;
+          }
+          if (host.getState() !== targetState) return;
+          host.closeModal('modal-subscription', { deferSwReload: true });
+          host.renderAll();
+          host.showToast('Suscripción eliminada.', 'info');
+        } finally {
+          savingSub = false;
+          if (saveBtn) saveBtn.disabled = false;
+          if (delBtn) delBtn.disabled = false;
         }
-        if (host.getState() !== targetState) return;
-        host.closeModal('modal-subscription', { deferSwReload: true });
-        host.renderAll();
-        host.showToast('Suscripción eliminada.', 'info');
       }
     });
   }
@@ -1167,16 +1269,34 @@
       if (!existing) return;
 
       const nowYm = getCurrentYearMonth();
-      const status = getSubscriptionStatusInMonth(existing, nowYm);
-      // Si aún está en el último mes cubierto, renueva desde el mes siguiente; si ya venció, desde el mes actual
-      const nextStartYm = (!status.isExpired && status.isLastMonth)
-        ? fromMonthIndex(toMonthIndex(status.cycleEnd) + 1)
+      const statusNow = getSubscriptionStatusInMonth(existing, nowYm);
+      const existingStartIdx = toMonthIndex(existing.startMonth);
+      const existingInterval = Math.max(1, Math.min(24, Math.round(Number(existing.intervalMonths) || 1)));
+      const existingEndIdx = Number.isFinite(existingStartIdx) ? existingStartIdx + existingInterval - 1 : toMonthIndex(nowYm);
+
+      // Si el ciclo vigente aún no ha vencido (en curso o futuro), encadena justo tras su fin; si ya venció, arranca este mes
+      const nextStartYm = !statusNow.isExpired
+        ? fromMonthIndex(existingEndIdx + 1)
         : nowYm;
+      if (!storage.isValidYearMonth(nextStartYm)) {
+        host.showToast('La fecha de renovación queda fuera del rango permitido.', 'error');
+        return;
+      }
+
+      const prevCycles = Array.isArray(existing.pastCycles) ? existing.pastCycles.slice() : [];
+      if (storage.isValidYearMonth(existing.startMonth) && existingEndIdx < toMonthIndex(nextStartYm)) {
+        prevCycles.push({
+          startMonth: existing.startMonth,
+          intervalMonths: existingInterval,
+          amount: existing.amount
+        });
+      }
 
       const updated = storage.normalizeSubscription({
         ...existing,
         startMonth: nextStartYm,
-        paused: false
+        paused: false,
+        pastCycles: prevCycles
       });
 
       targetState.subscriptions = prevSubs.map((s) => (s.id === existing.id ? updated : s));
@@ -1243,6 +1363,7 @@
     $('btn-sub-empty-add')?.addEventListener('click', () => openSubscriptionModal(null));
 
     $('btn-sub-year-prev')?.addEventListener('click', () => {
+      if (selectedYear <= MIN_SUB_YEAR) return;
       selectedYear -= 1;
       const { month } = parseYearMonth(selectedMonth);
       selectedMonth = `${selectedYear}-${String(month).padStart(2, '0')}`;
@@ -1250,6 +1371,7 @@
     });
 
     $('btn-sub-year-next')?.addEventListener('click', () => {
+      if (selectedYear >= MAX_SUB_YEAR) return;
       selectedYear += 1;
       const { month } = parseYearMonth(selectedMonth);
       selectedMonth = `${selectedYear}-${String(month).padStart(2, '0')}`;

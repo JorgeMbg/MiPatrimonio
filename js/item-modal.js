@@ -897,6 +897,8 @@
     }
 
     savingItem = true;
+    const saveBtn = $('btn-save-item');
+    if (saveBtn) saveBtn.disabled = true;
     try {
       const prevItems = [...state.items];
       let toastMsg = 'Elemento añadido.';
@@ -915,19 +917,22 @@
       }
 
       if (!(await host.persistState())) {
-        state.items = prevItems;
+        if (getState() === state) state.items = prevItems;
         return;
       }
+      if (getState() !== state) return;
       invalidateTotalsCache();
       host.closeModal('modal-item');
       host.renderAll();
       host.showToast(toastMsg, 'success');
     } finally {
       savingItem = false;
+      if (saveBtn) saveBtn.disabled = false;
     }
   }
 
   function requestDeleteCurrentItem() {
+    if (savingItem) return;
     const state = getState();
     const id = $('item-id').value;
     const item = state.items.find((i) => i.id === id);
@@ -939,17 +944,30 @@
       confirmText: 'Eliminar',
       danger: true,
       onConfirm: async () => {
-        const curState = getState();
-        const prevItems = curState.items;
-        curState.items = curState.items.filter((i) => i.id !== id);
-        if (!(await host.persistState())) {
-          curState.items = prevItems;
-          return;
+        if (savingItem) return;
+        savingItem = true;
+        const saveBtn = $('btn-save-item');
+        const delBtn = $('btn-delete-item');
+        if (saveBtn) saveBtn.disabled = true;
+        if (delBtn) delBtn.disabled = true;
+        try {
+          const curState = getState();
+          const prevItems = curState.items;
+          curState.items = curState.items.filter((i) => i.id !== id);
+          if (!(await host.persistState())) {
+            if (getState() === curState) curState.items = prevItems;
+            return;
+          }
+          if (getState() !== curState) return;
+          invalidateTotalsCache();
+          host.closeModal('modal-item', { deferSwReload: true });
+          host.renderAll();
+          host.showToast('Elemento eliminado.', 'success');
+        } finally {
+          savingItem = false;
+          if (saveBtn) saveBtn.disabled = false;
+          if (delBtn) delBtn.disabled = false;
         }
-        invalidateTotalsCache();
-        host.closeModal('modal-item');
-        host.renderAll();
-        host.showToast('Elemento eliminado.', 'success');
       }
     });
   }

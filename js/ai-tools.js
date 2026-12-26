@@ -393,12 +393,24 @@
     const sanitized = capped.map((entry, idx) =>
       sanitizeItemForAi(entry.item, entry.customForCat, { anonymizeNames, anonIndex: idx + 1 })
     );
-    const matchedTotalCents = matched.reduce((acc, entry) => acc + MP.utils.toCents(entry.item.value), 0);
+    let matchedAssetsCents = 0;
+    let matchedLiabilitiesCents = 0;
+    matched.forEach((entry) => {
+      const valC = MP.utils.toCents(entry.item.value);
+      if (entry.item.category === 'pasivos' && entry.item.direction !== 'cobrar') {
+        matchedLiabilitiesCents += valC;
+      } else {
+        matchedAssetsCents += valC;
+      }
+    });
+    const matchedNetCents = matchedAssetsCents - matchedLiabilitiesCents;
 
     return {
       matchedCount: matched.length,
       truncated: matched.length > capped.length,
-      matchedTotal: MP.utils.fromCents(matchedTotalCents),
+      matchedTotal: MP.utils.fromCents(matchedNetCents),
+      matchedAssetsTotal: MP.utils.fromCents(matchedAssetsCents),
+      matchedLiabilitiesTotal: MP.utils.fromCents(matchedLiabilitiesCents),
       items: sanitized
     };
   }
@@ -440,10 +452,43 @@
     });
   }
 
+  const ITEM_PATCH_KEYS = [
+    'name', 'category', 'value', 'date', 'tag', 'notes',
+    'groupByTag', 'includeInPortfolio', 'originalCost',
+    'ticker', 'shares', 'unitPrice',
+    'location', 'cadastralRef', 'areaSqm', 'ownershipPct', 'monthlyRent', 'annualExpenses', 'purchaseYear',
+    'direction', 'paymentFrequency', 'installmentAmount', 'interestRate', 'originalDebt', 'dueDate'
+  ];
+  const SUB_PATCH_KEYS = ['name', 'amount', 'intervalMonths', 'startMonth', 'autoRenew', 'category', 'paused', 'notes'];
+
+  function buildObjectPatch(prevObj, nextObj, keys) {
+    const patch = {};
+    keys.forEach((k) => {
+      const prevVal = prevObj?.[k];
+      const nextVal = nextObj?.[k];
+      if (prevVal !== nextVal) {
+        patch[k] = nextVal === undefined ? null : nextVal;
+      }
+    });
+    return patch;
+  }
+
+  function applyObjectPatch(liveObj, patch) {
+    const merged = { ...liveObj };
+    Object.keys(patch || {}).forEach((k) => {
+      if (patch[k] === null || patch[k] === undefined) {
+        delete merged[k];
+      } else {
+        merged[k] = patch[k];
+      }
+    });
+    return merged;
+  }
+
   function buildCreateProposal(state, args = {}) {
     const name = typeof args.name === 'string' ? args.name.trim().slice(0, 100) : '';
     const category = typeof args.category === 'string' ? args.category.trim().toLowerCase() : '';
-    let rawValue = Number(args.value);
+    let rawValue = (args.value !== undefined && args.value !== null && args.value !== '') ? Number(args.value) : NaN;
     if ((!Number.isFinite(rawValue) || rawValue <= 0) && category === 'inversiones') {
       const sh = Number(args.shares);
       const up = Number(args.unitPrice);
@@ -456,8 +501,8 @@
     if (!VALID_CATEGORIES.includes(category)) {
       return { ok: false, error: `Categoría inválida. Usa una de: ${VALID_CATEGORIES.join(', ')}.` };
     }
-    if (!Number.isFinite(rawValue) || rawValue <= 0 || rawValue > 1e12) {
-      return { ok: false, error: 'El importe debe ser un número mayor que 0.' };
+    if (!Number.isFinite(rawValue) || rawValue < 0 || rawValue > 1e12) {
+      return { ok: false, error: 'El importe debe ser un número mayor o igual a 0.' };
     }
 
     const today = MP.utils.getTodayISO();
@@ -655,11 +700,16 @@
       touchedNonDate = true;
     }
     if (updates.originalCost !== undefined && updates.originalCost !== null && nextCategory !== 'cuentas' && nextCategory !== 'pasivos') {
-      const nextCost = Number(updates.originalCost);
-      if (Number.isFinite(nextCost) && nextCost >= 0) {
+      if (updates.originalCost === '') {
+        mergedRaw.originalCost = undefined;
+      } else {
+        const nextCost = Number(updates.originalCost);
+        if (!Number.isFinite(nextCost) || nextCost < 0 || nextCost > 1e12) {
+          return { ok: false, error: 'El coste original debe ser un importe válido entre 0 y 1 billón €.' };
+        }
         mergedRaw.originalCost = nextCost > 0 ? nextCost : undefined;
-        touchedNonDate = true;
       }
+      touchedNonDate = true;
     }
     if (typeof updates.groupByTag === 'boolean') {
       mergedRaw.groupByTag = updates.groupByTag;
@@ -674,15 +724,34 @@
         mergedRaw.ticker = updates.ticker.trim() || undefined;
         touchedNonDate = true;
       }
-      if (updates.shares !== undefined && Number.isFinite(Number(updates.shares)) && Number(updates.shares) >= 0) {
-        mergedRaw.shares = Number(updates.shares) > 0 ? Number(updates.shares) : undefined;
+      if (updates.shares !== undefined && updates.shares !== null) {
+        if (updates.shares === '') {
+          mergedRaw.shares = undefined;
+        } else {
+          const nextShares = Number(updates.shares);
+          if (!Number.isFinite(nextShares) || nextShares < 0 || nextShares > 1e12) {
+            return { ok: false, error: 'Las acciones / unidades deben ser un número válido mayor o igual a 0.' };
+          }
+          mergedRaw.shares = nextShares > 0 ? nextShares : undefined;
+        }
         sharesUpdated = true;
         touchedNonDate = true;
       }
-      if (updates.unitPrice !== undefined && Number.isFinite(Number(updates.unitPrice)) && Number(updates.unitPrice) >= 0) {
-        mergedRaw.unitPrice = Number(updates.unitPrice) > 0 ? Number(updates.unitPrice) : undefined;
+      if (updates.unitPrice !== undefined && updates.unitPrice !== null) {
+        if (updates.unitPrice === '') {
+          mergedRaw.unitPrice = undefined;
+        } else {
+          const nextUnit = Number(updates.unitPrice);
+          if (!Number.isFinite(nextUnit) || nextUnit < 0 || nextUnit > 1e9) {
+            return { ok: false, error: 'El precio unitario debe ser un importe válido mayor o igual a 0.' };
+          }
+          mergedRaw.unitPrice = nextUnit > 0 ? nextUnit : undefined;
+        }
         unitPriceUpdated = true;
         touchedNonDate = true;
+      }
+      if (unitPriceUpdated && mergedRaw.unitPrice > 0 && !(mergedRaw.shares > 0)) {
+        return { ok: false, error: 'Para guardar un precio unitario, indica también las acciones / unidades.' };
       }
       // Mantener coherencia entre value, shares y unitPrice igual que en item-modal.js
       if ((sharesUpdated || unitPriceUpdated) && !valueUpdated) {
@@ -709,27 +778,62 @@
         mergedRaw.cadastralRef = updates.cadastralRef.trim() || undefined;
         touchedNonDate = true;
       }
-      if (updates.areaSqm !== undefined && Number.isFinite(Number(updates.areaSqm)) && Number(updates.areaSqm) >= 0) {
-        mergedRaw.areaSqm = Number(updates.areaSqm) > 0 ? Number(updates.areaSqm) : undefined;
+      if (updates.areaSqm !== undefined && updates.areaSqm !== null) {
+        if (updates.areaSqm === '') {
+          mergedRaw.areaSqm = undefined;
+        } else {
+          const nextSqm = Number(updates.areaSqm);
+          if (!Number.isFinite(nextSqm) || nextSqm < 0 || nextSqm > 1e7) {
+            return { ok: false, error: 'La superficie (m²) debe ser un número válido entre 0 y 10.000.000.' };
+          }
+          mergedRaw.areaSqm = nextSqm > 0 ? nextSqm : undefined;
+        }
         touchedNonDate = true;
       }
-      if (updates.ownershipPct !== undefined && Number.isFinite(Number(updates.ownershipPct)) && Number(updates.ownershipPct) >= 0) {
-        mergedRaw.ownershipPct = Number(updates.ownershipPct) > 0 ? Number(updates.ownershipPct) : undefined;
+      if (updates.ownershipPct !== undefined && updates.ownershipPct !== null) {
+        if (updates.ownershipPct === '') {
+          mergedRaw.ownershipPct = undefined;
+        } else {
+          const nextOwn = Number(updates.ownershipPct);
+          if (!Number.isFinite(nextOwn) || nextOwn < 0 || nextOwn > 100) {
+            return { ok: false, error: 'El porcentaje de propiedad debe estar entre 0% y 100%.' };
+          }
+          mergedRaw.ownershipPct = nextOwn > 0 ? nextOwn : undefined;
+        }
         touchedNonDate = true;
       }
-      if (updates.monthlyRent !== undefined && Number.isFinite(Number(updates.monthlyRent)) && Number(updates.monthlyRent) >= 0) {
-        mergedRaw.monthlyRent = Number(updates.monthlyRent) > 0 ? Number(updates.monthlyRent) : undefined;
+      if (updates.monthlyRent !== undefined && updates.monthlyRent !== null) {
+        if (updates.monthlyRent === '') {
+          mergedRaw.monthlyRent = undefined;
+        } else {
+          const nextRent = Number(updates.monthlyRent);
+          if (!Number.isFinite(nextRent) || nextRent < 0 || nextRent > 1e9) {
+            return { ok: false, error: 'El alquiler mensual debe ser un importe válido mayor o igual a 0.' };
+          }
+          mergedRaw.monthlyRent = nextRent > 0 ? nextRent : undefined;
+        }
         touchedNonDate = true;
       }
       if (updates.annualExpenses === '' || updates.annualExpenses === null) {
         mergedRaw.annualExpenses = undefined;
         touchedNonDate = true;
-      } else if (updates.annualExpenses !== undefined && Number.isFinite(Number(updates.annualExpenses)) && Number(updates.annualExpenses) >= 0) {
-        mergedRaw.annualExpenses = Number(updates.annualExpenses);
+      } else if (updates.annualExpenses !== undefined) {
+        const nextExp = Number(updates.annualExpenses);
+        if (!Number.isFinite(nextExp) || nextExp < 0 || nextExp > 1e9) {
+          return { ok: false, error: 'Los gastos anuales deben ser un importe válido mayor o igual a 0.' };
+        }
+        mergedRaw.annualExpenses = nextExp;
         touchedNonDate = true;
       }
-      if (updates.purchaseYear !== undefined && Number.isFinite(Number(updates.purchaseYear)) && Number(updates.purchaseYear) >= 1900) {
-        mergedRaw.purchaseYear = Math.round(Number(updates.purchaseYear));
+      if (updates.purchaseYear === '' || updates.purchaseYear === null || updates.purchaseYear === 0) {
+        mergedRaw.purchaseYear = undefined;
+        touchedNonDate = true;
+      } else if (updates.purchaseYear !== undefined) {
+        const nextYear = Math.round(Number(updates.purchaseYear));
+        if (!Number.isFinite(nextYear) || nextYear < 1900 || nextYear > 2100) {
+          return { ok: false, error: 'El año de compra debe estar entre 1900 y 2100.' };
+        }
+        mergedRaw.purchaseYear = nextYear;
         touchedNonDate = true;
       }
     }
@@ -742,19 +846,39 @@
         mergedRaw.paymentFrequency = VALID_FREQS.has(updates.paymentFrequency) ? updates.paymentFrequency : undefined;
         touchedNonDate = true;
       }
-      if (updates.installmentAmount !== undefined && Number.isFinite(Number(updates.installmentAmount)) && Number(updates.installmentAmount) >= 0) {
-        mergedRaw.installmentAmount = Number(updates.installmentAmount) > 0 ? Number(updates.installmentAmount) : undefined;
+      if (updates.installmentAmount !== undefined && updates.installmentAmount !== null) {
+        if (updates.installmentAmount === '') {
+          mergedRaw.installmentAmount = undefined;
+        } else {
+          const nextInst = Number(updates.installmentAmount);
+          if (!Number.isFinite(nextInst) || nextInst < 0 || nextInst > 1e12) {
+            return { ok: false, error: 'El importe de la cuota debe ser un número válido mayor o igual a 0.' };
+          }
+          mergedRaw.installmentAmount = nextInst > 0 ? nextInst : undefined;
+        }
         touchedNonDate = true;
       }
       if (updates.interestRate === '' || updates.interestRate === null) {
         mergedRaw.interestRate = undefined;
         touchedNonDate = true;
-      } else if (updates.interestRate !== undefined && Number.isFinite(Number(updates.interestRate)) && Number(updates.interestRate) >= 0) {
-        mergedRaw.interestRate = Number(updates.interestRate);
+      } else if (updates.interestRate !== undefined) {
+        const nextRate = Number(updates.interestRate);
+        if (!Number.isFinite(nextRate) || nextRate < 0 || nextRate > 100) {
+          return { ok: false, error: 'El interés (TAE) debe estar entre 0% y 100%.' };
+        }
+        mergedRaw.interestRate = nextRate;
         touchedNonDate = true;
       }
-      if (updates.originalDebt !== undefined && Number.isFinite(Number(updates.originalDebt)) && Number(updates.originalDebt) >= 0) {
-        mergedRaw.originalDebt = Number(updates.originalDebt) > 0 ? Number(updates.originalDebt) : undefined;
+      if (updates.originalDebt !== undefined && updates.originalDebt !== null) {
+        if (updates.originalDebt === '') {
+          mergedRaw.originalDebt = undefined;
+        } else {
+          const nextOrig = Number(updates.originalDebt);
+          if (!Number.isFinite(nextOrig) || nextOrig < 0 || nextOrig > 1e12) {
+            return { ok: false, error: 'El importe original de la deuda debe ser un número válido mayor o igual a 0.' };
+          }
+          mergedRaw.originalDebt = nextOrig > 0 ? nextOrig : undefined;
+        }
         touchedNonDate = true;
       }
       if (typeof updates.dueDate === 'string') {
@@ -767,22 +891,30 @@
       }
     }
 
-    if (typeof updates.date === 'string' && updates.date.trim()) {
-      const nextDate = updates.date.trim();
-      if (!MP.utils.isValidISODate(nextDate) || nextDate > MP.utils.getTodayISO()) {
+    const explicitDate = (typeof updates.date === 'string' && updates.date.trim()) ? updates.date.trim() : '';
+    if (explicitDate) {
+      if (!MP.utils.isValidISODate(explicitDate) || explicitDate > MP.utils.getTodayISO()) {
         return { ok: false, error: 'La nueva fecha debe ser YYYY-MM-DD válida y no futura.' };
       }
-      mergedRaw.date = nextDate;
-    } else if (touchedNonDate) {
-      mergedRaw.date = MP.utils.getTodayISO();
+      mergedRaw.date = explicitDate;
     }
 
-    const normalized = MP.storage.normalizeItem(mergedRaw);
-    const diff = computeItemDiff(existing, normalized);
+    // Validar que realmente cambió algún campo antes de auto-refrescar la fecha a hoy
+    let normalized = MP.storage.normalizeItem(mergedRaw);
+    let diff = computeItemDiff(existing, normalized);
     if (Object.keys(diff).length === 0) {
       return { ok: false, error: 'No hay cambios distintos respecto al valor actual del activo.' };
     }
+    if (!explicitDate && touchedNonDate && Object.keys(diff).some((k) => k !== 'date')) {
+      const todayIso = MP.utils.getTodayISO();
+      if (normalized.date !== todayIso) {
+        mergedRaw.date = todayIso;
+        normalized = MP.storage.normalizeItem(mergedRaw);
+        diff = computeItemDiff(existing, normalized);
+      }
+    }
 
+    const patch = buildObjectPatch(existing, normalized, ITEM_PATCH_KEYS);
     const valDesc = diff.value
       ? `${MP.utils.formatCurrency(diff.value.from)} → ${MP.utils.formatCurrency(diff.value.to)}`
       : `${Object.keys(diff).length} campo(s) actualizado(s)`;
@@ -798,7 +930,8 @@
           itemId: existing.id,
           itemName: existing.name,
           category: normalized.category,
-          nextItem: normalized
+          nextItem: normalized,
+          patch
         },
         diff
       }
@@ -822,6 +955,18 @@
 
     if (action.type === 'update') {
       const existing = (state.items || []).find((it) => it.id === action.payload?.itemId);
+      const prevNext = action.payload?.nextItem || existing || {};
+      const userDelta = buildObjectPatch(prevNext, normalized, ITEM_PATCH_KEYS);
+      const prevPatch = (action.payload?.patch && typeof action.payload.patch === 'object')
+        ? { ...action.payload.patch }
+        : (existing ? buildObjectPatch(existing, prevNext, ITEM_PATCH_KEYS) : {});
+      const nextPatch = { ...prevPatch, ...userDelta };
+      if (existing) {
+        Object.keys(nextPatch).forEach((k) => {
+          const targetVal = nextPatch[k] === null ? undefined : nextPatch[k];
+          if (existing[k] === targetVal) delete nextPatch[k];
+        });
+      }
       const nextDiff = existing ? computeItemDiff(existing, normalized) : (action.diff || {});
       const valDesc = nextDiff.value
         ? `${MP.utils.formatCurrency(nextDiff.value.from)} → ${MP.utils.formatCurrency(nextDiff.value.to)}`
@@ -829,7 +974,8 @@
       action.payload = {
         ...action.payload,
         category: normalized.category,
-        nextItem: normalized
+        nextItem: normalized,
+        patch: nextPatch
       };
       action.diff = nextDiff;
       action.summary = `Actualizar ${existing?.name || normalized.name}: ${valDesc}`;
@@ -1302,6 +1448,7 @@
         activeCount: summary.activeCount,
         pausedCount: summary.pausedCount,
         expiredCount: summary.expiredCount,
+        upcomingCount: summary.upcomingCount || 0,
         byCategoryMonthly: summary.byCategory,
         pctByCategory: summary.pctRounded
       },
@@ -1463,6 +1610,7 @@
     if (Object.keys(diff).length === 0) {
       return { ok: false, error: 'No hay cambios distintos respecto a la suscripción actual.' };
     }
+    const patch = buildObjectPatch(existing, normalized, SUB_PATCH_KEYS);
 
     let changeDesc = `${Object.keys(diff).length} campo(s) actualizado(s)`;
     if (diff.amount) {
@@ -1483,7 +1631,8 @@
         payload: {
           subId: existing.id,
           subName: existing.name,
-          nextSub: normalized
+          nextSub: normalized,
+          patch
         },
         diff
       }
@@ -1537,6 +1686,18 @@
 
     if (action.type === 'sub-update') {
       const existing = (state.subscriptions || []).find((s) => s.id === action.payload?.subId);
+      const prevNext = action.payload?.nextSub || existing || {};
+      const userDelta = buildObjectPatch(prevNext, normalized, SUB_PATCH_KEYS);
+      const prevPatch = (action.payload?.patch && typeof action.payload.patch === 'object')
+        ? { ...action.payload.patch }
+        : (existing ? buildObjectPatch(existing, prevNext, SUB_PATCH_KEYS) : {});
+      const nextPatch = { ...prevPatch, ...userDelta };
+      if (existing) {
+        Object.keys(nextPatch).forEach((k) => {
+          const targetVal = nextPatch[k] === null ? undefined : nextPatch[k];
+          if (existing[k] === targetVal) delete nextPatch[k];
+        });
+      }
       const nextDiff = existing ? computeSubscriptionDiff(existing, normalized) : (action.diff || {});
       let changeDesc = `${Math.max(1, Object.keys(nextDiff).length)} campo(s) actualizado(s)`;
       if (nextDiff.amount) {
@@ -1548,7 +1709,8 @@
       }
       action.payload = {
         ...action.payload,
-        nextSub: normalized
+        nextSub: normalized,
+        patch: nextPatch
       };
       action.diff = nextDiff;
       action.summary = `Actualizar ${existing?.name || normalized.name}: ${changeDesc}`;
@@ -1589,14 +1751,39 @@
     if (proposal.type === 'update') {
       const itemId = proposal.payload?.itemId;
       const nextItem = proposal.payload?.nextItem;
+      const patch = proposal.payload?.patch;
       const idx = (state.items || []).findIndex((it) => it.id === itemId);
-      if (idx === -1 || !nextItem) {
+      if (idx === -1 || (!nextItem && !patch)) {
         return { ok: false, error: 'El activo ya no existe en tu patrimonio.' };
       }
+      const liveItem = state.items[idx];
+      let merged;
+      if (patch && typeof patch === 'object') {
+        merged = applyObjectPatch(liveItem, patch);
+        if (merged.category === 'inversiones') {
+          const hasSharesPatch = Object.prototype.hasOwnProperty.call(patch, 'shares');
+          const hasUnitPatch = Object.prototype.hasOwnProperty.call(patch, 'unitPrice');
+          const hasValuePatch = Object.prototype.hasOwnProperty.call(patch, 'value');
+          if ((hasSharesPatch || hasUnitPatch) && !hasValuePatch && merged.shares > 0 && merged.unitPrice > 0) {
+            merged.value = MP.utils.roundMoney(merged.shares * merged.unitPrice);
+          } else if (hasValuePatch && !hasUnitPatch && merged.shares > 0) {
+            if (merged.value > 0) {
+              const rawUnit = merged.value / merged.shares;
+              const decimals = rawUnit >= 1 ? 4 : 8;
+              const roundedUnit = Number(rawUnit.toFixed(decimals));
+              merged.unitPrice = roundedUnit > 0 ? roundedUnit : undefined;
+            } else {
+              delete merged.unitPrice;
+            }
+          }
+        }
+      } else {
+        merged = { ...nextItem };
+      }
       const normalized = MP.storage.normalizeItem({
-        ...nextItem,
-        id: state.items[idx].id,
-        createdAt: state.items[idx].createdAt
+        ...merged,
+        id: liveItem.id,
+        createdAt: liveItem.createdAt
       });
       const copy = state.items.slice();
       copy[idx] = normalized;
@@ -1755,15 +1942,21 @@
     if (proposal.type === 'sub-update') {
       const subId = proposal.payload?.subId;
       const nextSub = proposal.payload?.nextSub;
+      const patch = proposal.payload?.patch;
       const list = Array.isArray(state.subscriptions) ? state.subscriptions : [];
       const idx = list.findIndex((s) => s.id === subId);
-      if (idx === -1 || !nextSub) {
+      if (idx === -1 || (!nextSub && !patch)) {
         return { ok: false, error: 'La suscripción ya no existe.' };
       }
+      const liveSub = list[idx];
+      const merged = (patch && typeof patch === 'object')
+        ? applyObjectPatch(liveSub, patch)
+        : { ...nextSub };
       const normalized = MP.storage.normalizeSubscription({
-        ...nextSub,
-        id: list[idx].id,
-        createdAt: list[idx].createdAt
+        ...merged,
+        id: liveSub.id,
+        createdAt: liveSub.createdAt,
+        pastCycles: liveSub.pastCycles
       });
       const copy = list.slice();
       copy[idx] = normalized;
@@ -1925,7 +2118,7 @@
             properties: {
               name: { type: 'STRING', description: 'Nombre del activo o cuenta (ej: "Sabadell Cuenta")' },
               category: { type: 'STRING', enum: VALID_CATEGORIES, description: 'Categoría del activo' },
-              value: { type: 'NUMBER', description: 'Importe actual en euros (> 0; en inversiones puede calcularse de shares * unitPrice)' },
+              value: { type: 'NUMBER', description: 'Importe actual en euros (>= 0; en inversiones puede calcularse de shares * unitPrice)' },
               tag: { type: 'STRING', description: 'Etiqueta opcional (ej: "Cuenta corriente", "ETF", "Oro", o nueva personalizada)' },
               notes: { type: 'STRING', description: 'Nota opcional del activo (ej: "Cuenta Ultra 5% interés", máx. 300 caracteres)' },
               date: { type: 'STRING', description: 'Fecha YYYY-MM-DD opcional (<= hoy, por defecto hoy)' },
