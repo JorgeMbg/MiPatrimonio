@@ -393,8 +393,6 @@
   let host = null;
   let selectedYear = new Date().getFullYear();
   let selectedMonth = getCurrentYearMonth();
-  let activeSubTab = 'month'; // 'month' | 'all'
-  let activeAllSort = 'monthly-desc';
   let subLogoPreviewTimer = null;
   let savingSub = false;
   let draftSaveCallback = null;
@@ -411,8 +409,6 @@
     const nowYm = getCurrentYearMonth();
     selectedMonth = nowYm;
     selectedYear = parseYearMonth(nowYm).year;
-    activeSubTab = 'month';
-    activeAllSort = 'monthly-desc';
   }
 
   function cleanup() {
@@ -436,7 +432,7 @@
       const el = $(id);
       if (el) el.textContent = '';
     });
-    ['sub-calendar-grid', 'sub-legend-list', 'sub-month-payments-list', 'sub-month-covered-list', 'sub-all-active-list', 'sub-all-expired-list', 'sub-all-paused-list', 'sub-logo-preview'].forEach((id) => {
+    ['sub-calendar-grid', 'sub-legend-list', 'sub-month-payments-list', 'sub-month-covered-list', 'sub-all-expired-list', 'sub-all-paused-list', 'sub-logo-preview'].forEach((id) => {
       const el = $(id);
       if (el) el.innerHTML = '';
     });
@@ -478,73 +474,66 @@
 
     const card = document.createElement('div');
     card.className = 'fintech-row has-footer sub-card';
-    if (mode === 'covered') card.classList.add('is-covered-row');
     if (mode === 'paused') card.classList.add('is-paused-row');
     if (mode === 'expired') card.classList.add('is-expired-row');
     card.dataset.subId = sub.id;
 
     let rightPrimary = '';
     let rightSecondary = '';
-    let metaText = '';
+    let metaPrefix = '';
 
     if (mode === 'payment') {
       rightPrimary = utils.formatCurrency(status.amount, discreet);
       rightSecondary = isMulti
         ? `${utils.formatCurrency(status.monthlyEquivalent, discreet)}/mes`
         : 'Mensual';
-      metaText = isMulti
+      metaPrefix = isMulti
         ? formatIntervalLabel(status.intervalMonths, status.autoRenew)
         : catMeta.shortTitle;
     } else if (mode === 'covered') {
       const paidMonthOnly = formatYearMonthShort(status.cycleStart, parseYearMonth(status.cycleStart).year);
       rightPrimary = `${utils.formatCurrency(status.monthlyEquivalent, discreet)}/mes`;
       rightSecondary = `${utils.formatCurrency(status.amount, discreet)} en ${paidMonthOnly}`;
-      metaText = formatIntervalLabel(status.intervalMonths, status.autoRenew);
+      metaPrefix = formatIntervalLabel(status.intervalMonths, status.autoRenew);
     } else if (mode === 'expired') {
       rightPrimary = utils.formatCurrency(status.amount, discreet);
       rightSecondary = `Venció ${formatYearMonthShort(status.cycleEnd)}`;
-      metaText = formatIntervalLabel(status.intervalMonths, false);
-    } else if (mode === 'paused') {
+      metaPrefix = formatIntervalLabel(status.intervalMonths, false);
+    } else {
+      // mode === 'paused'
       rightPrimary = `${utils.formatCurrency(status.monthlyEquivalent, discreet)}/mes`;
       rightSecondary = isMulti ? `${utils.formatCurrency(status.amount, discreet)} / ${status.intervalMonths} m` : 'Pausada';
-      metaText = catMeta.shortTitle;
-    } else {
-      // mode === 'all'
-      rightPrimary = `${utils.formatCurrency(status.monthlyEquivalent, discreet)}/mes`;
-      rightSecondary = isMulti
-        ? `${utils.formatCurrency(status.amount, discreet)} / ${status.intervalMonths} m`
-        : formatIntervalLabel(1, status.autoRenew);
-      if (isMulti) {
-        metaText = status.isBeforeStart
-          ? `Empieza ${formatYearMonthShort(sub.startMonth)}`
-          : formatIntervalLabel(status.intervalMonths, status.autoRenew);
-      } else {
-        metaText = catMeta.shortTitle;
-      }
+      metaPrefix = catMeta.shortTitle;
     }
 
     let validityHtml = '';
     if (isMulti && mode !== 'paused' && !status.isBeforeStart) {
-      const pct = Math.max(0, Math.min(100, status.progressPct));
-      let fillClass = 'sub-validity-fill';
+      const total = Math.max(2, status.totalMonths);
+      const filled = Math.max(0, Math.min(total, status.monthInCycle));
+      let segClass = status.autoRenew ? 'is-auto' : 'is-manual';
       let validityLeft = '';
       let validityRight = '';
 
       if (mode === 'expired' || status.isExpired) {
-        fillClass += ' is-expired';
+        segClass = 'is-expired';
         validityLeft = formatCycleRange(status.cycleStart, status.cycleEnd);
         validityRight = 'Finalizado';
       } else {
-        if (status.isLastMonth) fillClass += ' is-ending';
         if (status.isLastMonth) {
-          validityLeft = `Último mes (${status.monthInCycle}/${status.totalMonths})`;
+          segClass = 'is-manual';
+          validityLeft = `Último mes (${filled}/${total})`;
           validityRight = status.autoRenew && status.nextPaymentMonth
             ? `Renueva ${formatYearMonthShort(status.nextPaymentMonth)}`
             : `Fin ${formatYearMonthShort(status.cycleEnd)}`;
         } else {
-          validityLeft = `Mes ${status.monthInCycle} de ${status.totalMonths}`;
+          validityLeft = `Mes ${filled} de ${total}`;
           validityRight = formatCycleRange(status.cycleStart, status.cycleEnd);
         }
+      }
+
+      let segsHtml = '';
+      for (let i = 1; i <= total; i++) {
+        segsHtml += `<span class="sub-seg-bar${i <= filled ? ` ${segClass}` : ''}"></span>`;
       }
 
       validityHtml = `
@@ -553,9 +542,7 @@
             <span>${utils.escapeHtml(validityLeft)}</span>
             <span>${utils.escapeHtml(validityRight)}</span>
           </div>
-          <div class="sub-validity-track" aria-hidden="true">
-            <div class="${fillClass}" style="width: ${pct}%"></div>
-          </div>
+          <div class="sub-seg-row${total > 12 ? ' is-dense' : ''}" aria-hidden="true">${segsHtml}</div>
         </div>
       `;
     }
@@ -567,12 +554,15 @@
       actionPillHtml = `<button type="button" class="sub-inline-action-btn" data-sub-resume="${utils.escapeHtml(sub.id)}">Reactivar</button>`;
     }
 
-    const modeBadgeHtml = status.autoRenew
-      ? '<span class="sub-kind-pill is-auto">Automático</span>'
-      : '<span class="sub-kind-pill is-manual">Manual</span>';
+    const modeSpanHtml = mode === 'paused'
+      ? 'Pausada'
+      : (status.autoRenew
+        ? '<span class="sub-mode-auto">Automático</span>'
+        : '<span class="sub-mode-manual">Manual</span>');
 
-    const notesHtml = sub.notes
-      ? `<div class="sub-row-note">${utils.escapeHtml(sub.notes)}</div>`
+    const noteTooltip = discreet ? 'Nota oculta en modo discreto' : (sub.notes || '');
+    const noteIndicatorHtml = sub.notes
+      ? `<span class="note-indicator" title="${utils.escapeHtml(noteTooltip)}" aria-label="Tiene nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></span>`
       : '';
 
     card.innerHTML = `
@@ -580,12 +570,11 @@
         <div class="row-left">
           <span class="row-icon-slot"></span>
           <div class="row-info">
-            <span class="row-name">${utils.escapeHtml(sub.name)}</span>
-            <div class="sub-meta-row">
-              ${modeBadgeHtml}
-              <span class="row-sub">${utils.escapeHtml(metaText)}</span>
+            <div class="sub-name-line">
+              <span class="row-name">${utils.escapeHtml(sub.name)}</span>
+              ${noteIndicatorHtml}
             </div>
-            ${notesHtml}
+            <div class="row-sub" style="margin-top: 3px;">${utils.escapeHtml(metaPrefix)} · ${modeSpanHtml}</div>
           </div>
         </div>
         <div class="row-right tabular">
@@ -733,21 +722,9 @@
       }
     }
 
-    // 5. Sincronizar pestaña activa (Mes seleccionado vs Todas)
-    document.querySelectorAll('[data-sub-tab]').forEach((btn) => {
-      const isAct = btn.dataset.subTab === activeSubTab;
-      btn.classList.toggle('is-active', isAct);
-      btn.setAttribute('aria-selected', String(isAct));
-    });
-    $('sub-month-view')?.classList.toggle('hidden', activeSubTab !== 'month');
-    $('sub-all-view')?.classList.toggle('hidden', activeSubTab !== 'all');
-    $('sub-sort-wrap')?.classList.toggle('hidden', activeSubTab !== 'all');
-
-    if (activeSubTab === 'month') {
-      renderMonthBreakdownView(subs, selectedMonth, discreet, autoLogos);
-    } else {
-      renderAllSubscriptionsView(subs, nowYm, discreet, autoLogos);
-    }
+    // 5. Renderizar vista unificada del mes seleccionado + vencidas/pausadas
+    renderMonthBreakdownView(subs, selectedMonth, discreet, autoLogos);
+    renderInactiveSubscriptions(subs, nowYm, discreet, autoLogos);
   }
 
   function renderMonthBreakdownView(subs, yearMonth, discreet, autoLogos) {
@@ -802,8 +779,7 @@
     }
   }
 
-  function renderAllSubscriptionsView(subs, nowYm, discreet, autoLogos) {
-    const activeEntries = [];
+  function renderInactiveSubscriptions(subs, nowYm, discreet, autoLogos) {
     const expiredEntries = [];
     const pausedEntries = [];
 
@@ -812,45 +788,7 @@
       const status = getSubscriptionStatusInMonth(sub, nowYm);
       if (sub.paused) pausedEntries.push({ sub, status });
       else if (status.isExpired) expiredEntries.push({ sub, status });
-      else activeEntries.push({ sub, status });
     });
-
-    activeEntries.sort((a, b) => {
-      if (activeAllSort === 'amount-desc') return b.status.amountCents - a.status.amountCents;
-      if (activeAllSort === 'name-asc') return String(a.sub.name).localeCompare(String(b.sub.name), 'es');
-      if (activeAllSort === 'interval-desc') {
-        if (b.status.intervalMonths !== a.status.intervalMonths) return b.status.intervalMonths - a.status.intervalMonths;
-        return b.status.amountCents - a.status.amountCents;
-      }
-      // monthly-desc
-      if (b.status.monthlyCents !== a.status.monthlyCents) return b.status.monthlyCents - a.status.monthlyCents;
-      return String(a.sub.name).localeCompare(String(b.sub.name), 'es');
-    });
-
-    const sortLabels = {
-      'monthly-desc': '⇅ Mayor €/mes',
-      'amount-desc': '⇅ Mayor importe',
-      'name-asc': '⇅ Nombre A–Z',
-      'interval-desc': '⇅ Mayor plazo'
-    };
-    const sortLabelEl = $('sub-sort-label');
-    if (sortLabelEl) sortLabelEl.textContent = sortLabels[activeAllSort] || '⇅ Mayor €/mes';
-
-    const activeListEl = $('sub-all-active-list');
-    const activeBlockEl = $('sub-all-active-block');
-    if (activeListEl) {
-      activeListEl.innerHTML = '';
-      if (activeEntries.length > 0) {
-        if (activeBlockEl) activeBlockEl.classList.remove('hidden');
-        const frag = document.createDocumentFragment();
-        activeEntries.forEach(({ sub, status }) => {
-          frag.appendChild(createSubscriptionCardElement(sub, status, { mode: 'all', discreet, autoLogos }));
-        });
-        activeListEl.appendChild(frag);
-      } else if (activeBlockEl) {
-        activeBlockEl.classList.add('hidden');
-      }
-    }
 
     const expBlock = $('sub-all-expired-block');
     const expList = $('sub-all-expired-list');
@@ -1337,19 +1275,6 @@
       if (!cell) return;
       selectedMonth = cell.dataset.subMonth;
       selectedYear = parseYearMonth(selectedMonth).year;
-      activeSubTab = 'month';
-      renderView();
-    });
-
-    document.querySelectorAll('[data-sub-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        activeSubTab = btn.dataset.subTab === 'all' ? 'all' : 'month';
-        renderView();
-      });
-    });
-
-    $('sub-sort-select')?.addEventListener('change', (e) => {
-      activeAllSort = e.target.value || 'monthly-desc';
       renderView();
     });
 

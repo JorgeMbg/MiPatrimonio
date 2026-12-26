@@ -26,6 +26,8 @@
   --accent-primary: #3b82f6;
   --accent-primary-hover: #2563eb;
   --accent-primary-soft: rgba(59, 130, 246, 0.15);
+  --sub-auto-text: #93c5fd;
+  --sub-manual-text: #fbbf24;
 
   --color-cuentas: #3b82f6;
   --color-cuentas-soft: rgba(59, 130, 246, 0.15);
@@ -77,6 +79,8 @@
   --accent-primary: #007aff;
   --accent-primary-hover: #0062cc;
   --accent-primary-soft: rgba(0, 122, 255, 0.11);
+  --sub-auto-text: #2563eb;
+  --sub-manual-text: #d97706;
 
   --color-cuentas: #007aff;
   --color-cuentas-soft: rgba(0, 122, 255, 0.12);
@@ -4293,23 +4297,7 @@ html.is-ia-view .app-main {
 .cat-icon.sub-cat-seguros { background: rgba(168, 85, 247, 0.16); color: #a855f7; }
 .cat-icon.sub-cat-otros { background: rgba(100, 116, 139, 0.18); color: #94a3b8; }
 
-.sub-controls-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.sub-tab-control {
-  flex: 1;
-  min-width: 210px;
-  max-width: 320px;
-}
-
-#sub-month-view,
-#sub-all-view {
+#sub-month-view {
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -4343,16 +4331,21 @@ html.is-ia-view .app-main {
   cursor: pointer;
 }
 
-.sub-meta-row {
+.sub-name-line {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 4px;
+  gap: 5px;
   min-width: 0;
 }
 
-.sub-card.is-covered-row {
-  border-color: rgba(16, 185, 129, 0.24);
+.sub-mode-auto {
+  color: var(--sub-auto-text);
+  font-weight: 600;
+}
+
+.sub-mode-manual {
+  color: var(--sub-manual-text);
+  font-weight: 600;
 }
 
 .sub-card.is-paused-row {
@@ -4363,41 +4356,11 @@ html.is-ia-view .app-main {
   border-color: rgba(244, 63, 94, 0.28);
 }
 
-.sub-kind-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: var(--radius-pill);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1px;
-  flex-shrink: 0;
-}
-
-.sub-kind-pill.is-auto {
-  background: var(--accent-primary-soft);
-  color: var(--accent-primary);
-}
-
-.sub-kind-pill.is-manual {
-  background: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
-}
-
 .sub-row-subval {
   font-size: 11.5px;
   font-weight: 600;
   color: var(--text-muted);
   text-align: right;
-}
-
-.sub-row-note {
-  font-size: 11.5px;
-  color: var(--text-muted);
-  margin-top: 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sub-inline-action-btn {
@@ -4423,7 +4386,7 @@ html.is-ia-view .app-main {
   border-top: 1px solid var(--border-footer);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .sub-validity-labels {
@@ -4436,27 +4399,32 @@ html.is-ia-view .app-main {
   color: var(--text-secondary);
 }
 
-.sub-validity-track {
+.sub-seg-row {
+  display: flex;
+  gap: 3px;
   width: 100%;
+}
+
+.sub-seg-row.is-dense {
+  gap: 2px;
+}
+
+.sub-seg-bar {
+  flex: 1;
   height: 5px;
   border-radius: 999px;
   background: var(--bg-surface-elevated);
-  border: 1px solid var(--border-subtle);
-  overflow: hidden;
 }
 
-.sub-validity-fill {
-  height: 100%;
-  border-radius: 999px;
+.sub-seg-bar.is-auto {
   background: var(--positive);
-  transition: width 0.24s ease;
 }
 
-.sub-validity-fill.is-ending {
-  background: #f59e0b;
+.sub-seg-bar.is-manual {
+  background: var(--sub-manual-text);
 }
 
-.sub-validity-fill.is-expired {
+.sub-seg-bar.is-expired {
   background: var(--negative);
 }
 
