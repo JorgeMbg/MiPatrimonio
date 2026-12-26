@@ -454,7 +454,6 @@
 
     const card = document.createElement('div');
     card.className = 'fintech-row has-footer sub-card';
-    if (mode === 'paused') card.classList.add('is-paused-row');
     if (mode === 'expired') card.classList.add('is-expired-row');
     card.dataset.subId = sub.id;
 
@@ -462,7 +461,7 @@
     let rightSecondary = '';
     let metaPrefix = '';
 
-    if (mode === 'payment') {
+    if (mode === 'payment' || mode === 'paused') {
       rightPrimary = utils.formatCurrency(status.amount, discreet);
       rightSecondary = isMulti
         ? `${utils.formatCurrency(status.monthlyEquivalent, discreet)}/mes`
@@ -475,15 +474,11 @@
       rightPrimary = `${utils.formatCurrency(status.monthlyEquivalent, discreet)}/mes`;
       rightSecondary = `${utils.formatCurrency(status.amount, discreet)} en ${paidMonthOnly}`;
       metaPrefix = formatIntervalLabel(status.intervalMonths, status.autoRenew);
-    } else if (mode === 'expired') {
+    } else {
+      // mode === 'expired'
       rightPrimary = utils.formatCurrency(status.amount, discreet);
       rightSecondary = `Venció ${formatYearMonthShort(status.cycleEnd)}`;
       metaPrefix = formatIntervalLabel(status.intervalMonths, false);
-    } else {
-      // mode === 'paused'
-      rightPrimary = `${utils.formatCurrency(status.monthlyEquivalent, discreet)}/mes`;
-      rightSecondary = isMulti ? `${utils.formatCurrency(status.amount, discreet)} / ${status.intervalMonths} m` : 'Pausada';
-      metaPrefix = catMeta.shortTitle;
     }
 
     let validityHtml = '';
@@ -530,15 +525,11 @@
     let actionPillHtml = '';
     if (mode === 'expired' || (!status.autoRenew && status.isLastMonth && mode !== 'paused')) {
       actionPillHtml = `<button type="button" class="sub-inline-action-btn" data-sub-renew="${utils.escapeHtml(sub.id)}">Renovar</button>`;
-    } else if (mode === 'paused') {
-      actionPillHtml = `<button type="button" class="sub-inline-action-btn" data-sub-resume="${utils.escapeHtml(sub.id)}">Reactivar</button>`;
     }
 
-    const modeSpanHtml = mode === 'paused'
-      ? 'Pausada'
-      : (status.autoRenew
-        ? '<span class="sub-mode-auto">Automático</span>'
-        : '<span class="sub-mode-manual">Manual</span>');
+    const modeSpanHtml = status.autoRenew
+      ? '<span class="sub-mode-auto">Automático</span>'
+      : '<span class="sub-mode-manual">Manual</span>';
 
     const noteTooltip = discreet ? 'Nota oculta en modo discreto' : (sub.notes || '');
     const noteIndicatorHtml = sub.notes
@@ -937,7 +928,7 @@
     }
   }
 
-  function populateSubscriptionModalFields(sub, { title, saveLabel, showQuickCatalog, showPaused, showDelete, showRenew, showDraftActions, fieldId }) {
+  function populateSubscriptionModalFields(sub, { title, saveLabel, showQuickCatalog, showPaused, showDelete, showRenew, showResume, showDraftActions, fieldId }) {
     const modalTitle = $('sub-modal-title');
     const saveBtn = $('btn-save-sub');
     if (modalTitle) modalTitle.textContent = title;
@@ -965,6 +956,7 @@
     $('sub-paused-wrap')?.classList.toggle('hidden', !showPaused);
     $('sub-delete-wrap')?.classList.toggle('hidden', !showDelete);
     $('sub-renew-wrap')?.classList.toggle('hidden', !showRenew);
+    $('sub-resume-wrap')?.classList.toggle('hidden', !showResume);
     $('sub-draft-actions-wrap')?.classList.toggle('hidden', !showDraftActions);
 
     updateModalAutoRenewHelper();
@@ -995,6 +987,7 @@
       showPaused: isEdit,
       showDelete: isEdit,
       showRenew,
+      showResume: Boolean(isEdit && existing.paused),
       showDraftActions: false,
       fieldId: isEdit ? existing.id : ''
     });
@@ -1017,6 +1010,7 @@
       showPaused: Boolean(showPaused || draftSub.paused),
       showDelete: false,
       showRenew: false,
+      showResume: false,
       showDraftActions: Boolean(draftSaveCallback && draftSaveAndApplyCallback),
       fieldId: draftSub.id || ''
     });
@@ -1221,6 +1215,9 @@
       }
       if (host.getState() !== targetState) return;
 
+      if ($('modal-subscription')?.classList.contains('is-open')) {
+        host.closeModal('modal-subscription');
+      }
       host.renderAll();
       host.showToast(`«${existing.name}» reactivada.`, 'success');
     } finally {
@@ -1349,6 +1346,10 @@
     $('btn-renew-sub')?.addEventListener('click', () => {
       const id = $('sub-id')?.value.trim();
       if (id) renewSubscription(id);
+    });
+    $('btn-resume-sub')?.addEventListener('click', () => {
+      const id = $('sub-id')?.value.trim();
+      if (id) resumeSubscription(id);
     });
   }
 

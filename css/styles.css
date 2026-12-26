@@ -26,7 +26,7 @@
   --accent-primary: #3b82f6;
   --accent-primary-hover: #2563eb;
   --accent-primary-soft: rgba(59, 130, 246, 0.15);
-  --sub-auto-text: #93c5fd;
+  --sub-auto-text: #60a5fa;
   --sub-manual-text: #fbbf24;
 
   --color-cuentas: #3b82f6;
@@ -4281,10 +4281,6 @@ html.is-ia-view .app-main {
 .sub-mode-manual {
   color: var(--sub-manual-text);
   font-weight: 600;
-}
-
-.sub-card.is-paused-row {
-  opacity: 0.74;
 }
 
 .sub-card.is-expired-row {
