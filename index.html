@@ -9,15 +9,15 @@
 
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com https://assets.coincap.io; connect-src 'self' https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://openrouter.ai https://api.deepseek.com https://api.x.ai; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- PWA & iOS -->
-  <link rel="manifest" href="./manifest.json?v=61">
+  <link rel="manifest" href="./manifest.json?v=62">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="./icono.png?v=61">
-  <link rel="icon" type="image/png" href="./icono.png?v=61">
+  <link rel="apple-touch-icon" href="./icono.png?v=62">
+  <link rel="icon" type="image/png" href="./icono.png?v=62">
 
-  <link rel="stylesheet" href="./css/styles.css?v=61">
-  <script src="./js/boot.js?v=61"></script>
+  <link rel="stylesheet" href="./css/styles.css?v=62">
+  <script src="./js/boot.js?v=62"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -711,14 +711,14 @@
     <!-- BARRA DE NAVEGACIÓN FLOTANTE (Estilo B) -->
     <div class="floating-nav-wrap">
       <nav class="floating-nav has-4-tabs" id="floating-nav" aria-label="Navegación principal">
-        <button type="button" class="nav-pill-btn is-active" data-nav="resumen">
+        <button type="button" class="nav-pill-btn is-active" data-nav="resumen" aria-label="Resumen">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path>
           </svg>
           <span>Resumen</span>
         </button>
 
-        <button type="button" class="nav-pill-btn" data-nav="suscripciones">
+        <button type="button" class="nav-pill-btn" data-nav="suscripciones" aria-label="Suscripciones">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="4" width="18" height="18" rx="2.5"></rect>
             <line x1="16" y1="2" x2="16" y2="6"></line>
@@ -728,21 +728,21 @@
           <span>Suscripciones</span>
         </button>
 
-        <button type="button" class="nav-pill-btn" data-nav="historico">
+        <button type="button" class="nav-pill-btn" data-nav="historico" aria-label="Histórico">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
           </svg>
           <span>Histórico</span>
         </button>
 
-        <button type="button" class="nav-pill-btn hidden" id="nav-btn-ia" data-nav="ia">
+        <button type="button" class="nav-pill-btn hidden" id="nav-btn-ia" data-nav="ia" aria-label="IA">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 3c.6 4.6 4.4 8.4 9 9-4.6.6-8.4 4.4-9 9-.6-4.6-4.4-8.4-9-9 4.6-.6 8.4-4.4 9-9z"></path>
           </svg>
           <span>IA</span>
         </button>
 
-        <button type="button" class="nav-pill-btn" data-nav="ajustes">
+        <button type="button" class="nav-pill-btn" data-nav="ajustes" aria-label="Ajustes">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -1498,7 +1498,7 @@
     <!-- Sub-vista 1: Face ID Protagonista -->
     <div class="lock-subview hidden" id="lock-view-faceid">
       <div class="lock-brand-avatar">
-        <img src="./icono.png?v=61" alt="MiPatrimonio" decoding="async">
+        <img src="./icono.png?v=62" alt="MiPatrimonio" decoding="async">
       </div>
       <h2 class="lock-heading">MiPatrimonio</h2>
       <p class="lock-caption" id="lock-faceid-status">Protegido con Face ID</p>
@@ -1593,7 +1593,7 @@
   <!-- CORTINA DE PRIVACIDAD EN SEGUNDO PLANO -->
   <div class="privacy-curtain" id="privacy-curtain" aria-hidden="true">
     <div class="lock-brand-avatar">
-      <img src="./icono.png?v=61" alt="" decoding="async">
+      <img src="./icono.png?v=62" alt="" decoding="async">
     </div>
     <span class="privacy-curtain-title">MiPatrimonio</span>
   </div>
@@ -1602,20 +1602,20 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=61"></script>
-  <script defer src="./js/logos.js?v=61"></script>
-  <script defer src="./js/storage.js?v=61"></script>
-  <script defer src="./js/auth.js?v=61"></script>
-  <script defer src="./js/charts.js?v=61"></script>
-  <script defer src="./js/lists.js?v=61"></script>
-  <script defer src="./js/comparator.js?v=61"></script>
-  <script defer src="./js/item-modal.js?v=61"></script>
-  <script defer src="./js/subscriptions.js?v=61"></script>
-  <script defer src="./js/lock-ui.js?v=61"></script>
-  <script defer src="./js/demo.js?v=61"></script>
-  <script defer src="./js/ai-store.js?v=61"></script>
-  <script defer src="./js/ai-tools.js?v=61"></script>
-  <script defer src="./js/ai-chat.js?v=61"></script>
-  <script defer src="./js/app.js?v=61"></script>
+  <script defer src="./js/utils.js?v=62"></script>
+  <script defer src="./js/logos.js?v=62"></script>
+  <script defer src="./js/storage.js?v=62"></script>
+  <script defer src="./js/auth.js?v=62"></script>
+  <script defer src="./js/charts.js?v=62"></script>
+  <script defer src="./js/lists.js?v=62"></script>
+  <script defer src="./js/comparator.js?v=62"></script>
+  <script defer src="./js/item-modal.js?v=62"></script>
+  <script defer src="./js/subscriptions.js?v=62"></script>
+  <script defer src="./js/lock-ui.js?v=62"></script>
+  <script defer src="./js/demo.js?v=62"></script>
+  <script defer src="./js/ai-store.js?v=62"></script>
+  <script defer src="./js/ai-tools.js?v=62"></script>
+  <script defer src="./js/ai-chat.js?v=62"></script>
+  <script defer src="./js/app.js?v=62"></script>
 </body>
 </html>

@@ -2651,10 +2651,13 @@ test('subscriptions.js, storage.js, logos.js y demo.js v60: prorrateo en céntim
   assert.equal(demoState.subscriptions.some((s) => s.paused === true), true);
   assert.equal(localStorage.length, 0);
 
-  // 7. DOM de index.html tiene pestaña fija Suscripciones y modal #modal-subscription antes de #modal-confirm
+  // 7. DOM de index.html tiene pestaña fija Suscripciones, aria-label en nav y modal #modal-subscription antes de #modal-confirm
   const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  assert.equal(indexHtml.includes('data-nav="suscripciones"'), true);
+  const stylesCss = fs.readFileSync(path.join(ROOT, 'css/styles.css'), 'utf8');
+  assert.equal(indexHtml.includes('data-nav="suscripciones" aria-label="Suscripciones"'), true);
+  assert.equal(indexHtml.includes('data-nav="ia" aria-label="IA"'), true);
   assert.equal(indexHtml.includes('data-view="suscripciones"'), true);
   assert.equal(indexHtml.indexOf('id="modal-subscription"') > 0, true);
   assert.equal(indexHtml.indexOf('id="modal-confirm"') > indexHtml.indexOf('id="modal-subscription"'), true);
+  assert.equal(/\.nav-pill-btn\.is-active\s+span\s*\{[^}]*opacity:\s*1/m.test(stylesCss), true);
 });

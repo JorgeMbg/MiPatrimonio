@@ -2009,56 +2009,73 @@ button:focus:not(:focus-visible),
   color: #ffffff;
 }
 
-@media (max-width: 580px) {
+@media (max-width: 640px) {
   .floating-nav-wrap {
     padding: 0 18px;
   }
 
-  .floating-nav.has-4-tabs,
-  .floating-nav.has-5-tabs {
+  .floating-nav {
     width: 100%;
-    max-width: 100%;
-    display: grid;
+    max-width: 390px;
+    display: flex;
     align-items: center;
-    gap: 2px;
-    padding: 4px;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 5px;
   }
 
-  .floating-nav.has-4-tabs {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+  .nav-pill-btn {
+    height: 44px;
+    min-width: 40px;
+    flex: 1 1 0;
+    padding: 0 8px;
+    gap: 0;
+    border-radius: var(--radius-pill);
+    transition: background-color 0.2s ease, color 0.2s ease, padding 0.24s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
-  .floating-nav.has-5-tabs {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr) minmax(0, 1fr) minmax(0, 0.86fr) minmax(0, 1fr);
+  .nav-pill-btn svg {
+    width: 19px;
+    height: 19px;
   }
 
-  .floating-nav.has-4-tabs .nav-pill-btn,
-  .floating-nav.has-5-tabs .nav-pill-btn {
-    width: 100%;
-    min-width: 0;
-    flex-direction: column;
-    gap: 3px;
-    padding: 7px 4px;
-    font-size: 10.5px;
+  .nav-pill-btn span {
+    display: inline-block;
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
+    margin-left: 0;
+    font-size: 12.5px;
+    font-weight: 700;
     line-height: 1.1;
+    transition: max-width 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s ease, margin-left 0.2s ease;
   }
 
-  .floating-nav.has-4-tabs .nav-pill-btn svg,
-  .floating-nav.has-5-tabs .nav-pill-btn svg {
-    width: 18px;
-    height: 18px;
+  .nav-pill-btn.is-active {
+    flex: 0 0 auto;
+    padding: 0 16px;
   }
 
-  .floating-nav.has-5-tabs .nav-pill-btn {
-    padding: 7px 2px;
-    font-size: 10px;
+  .nav-pill-btn.is-active span {
+    max-width: 130px;
+    opacity: 1;
+    margin-left: 7px;
   }
 }
 
-@media (max-width: 375px) {
-  .floating-nav.has-5-tabs .nav-pill-btn {
-    font-size: 9.2px;
-    letter-spacing: -0.2px;
+@media (max-width: 360px) {
+  .nav-pill-btn {
+    min-width: 30px;
+    padding: 0 4px;
+  }
+
+  .nav-pill-btn.is-active {
+    padding: 0 12px;
+  }
+
+  .nav-pill-btn.is-active span {
+    font-size: 11.5px;
+    margin-left: 5px;
   }
 }
 
@@ -4471,6 +4488,8 @@ html.is-ia-view .app-main {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .nav-pill-btn,
+  .nav-pill-btn span,
   .sub-month-cell,
   .sub-month-bar-fill,
   .sub-validity-fill {
