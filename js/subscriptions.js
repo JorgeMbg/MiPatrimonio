@@ -826,12 +826,36 @@
   // =========================================================================
   // Modal Añadir / Editar Suscripción
   // =========================================================================
+  let cachedNativeMonthSupport = null;
+
+  function supportsNativeMonthInput() {
+    if (cachedNativeMonthSupport !== null) return cachedNativeMonthSupport;
+    try {
+      const test = document.createElement('input');
+      test.type = 'month';
+      test.value = 'not-a-month';
+      cachedNativeMonthSupport = test.type === 'month' && test.value === '';
+    } catch {
+      cachedNativeMonthSupport = false;
+    }
+    return cachedNativeMonthSupport;
+  }
+
+  function syncStartMonthPickerMode() {
+    const useNative = supportsNativeMonthInput();
+    const nativeEl = $('sub-start-month-native');
+    const fallbackEl = $('sub-start-month-fallback');
+    const labelEl = $('sub-start-month-label');
+    if (nativeEl) nativeEl.classList.toggle('hidden', !useNative);
+    if (fallbackEl) fallbackEl.classList.toggle('hidden', useNative);
+    if (labelEl) labelEl.setAttribute('for', useNative ? 'sub-start-month-native' : 'sub-start-month-select');
+  }
+
   function populateYearOptions(targetYear) {
     const sel = $('sub-start-year-select');
     if (!sel) return;
-    const nowYear = new Date().getFullYear();
-    const minY = Math.min(nowYear - 4, targetYear - 1);
-    const maxY = Math.max(nowYear + 4, targetYear + 1);
+    const minY = Math.min(1990, targetYear - 1);
+    const maxY = Math.max(2050, targetYear + 1);
     sel.innerHTML = '';
     for (let y = minY; y <= maxY; y++) {
       const opt = document.createElement('option');
@@ -840,6 +864,26 @@
       sel.appendChild(opt);
     }
     sel.value = String(targetYear);
+  }
+
+  function setStartMonthValue(ym) {
+    const { year, month } = parseYearMonth(ym);
+    const cleanYm = `${year}-${String(month).padStart(2, '0')}`;
+    const nativeEl = $('sub-start-month-native');
+    if (nativeEl) nativeEl.value = cleanYm;
+    const monthSel = $('sub-start-month-select');
+    if (monthSel) monthSel.value = String(month).padStart(2, '0');
+    populateYearOptions(year);
+  }
+
+  function readStartMonthValue() {
+    if (supportsNativeMonthInput()) {
+      const val = ($('sub-start-month-native')?.value || '').trim();
+      if (val) return val;
+    }
+    const monthVal = $('sub-start-month-select')?.value || '';
+    const yearVal = $('sub-start-year-select')?.value || '';
+    return monthVal && yearVal ? `${yearVal}-${monthVal}` : '';
   }
 
   function renderQuickCatalogChips() {
@@ -904,9 +948,7 @@
     const amountRaw = parseFloat($('sub-amount')?.value);
     const intervalRaw = Math.round(Number($('sub-interval')?.value));
     const interval = Number.isFinite(intervalRaw) ? Math.max(1, Math.min(24, intervalRaw)) : 1;
-    const monthVal = $('sub-start-month-select')?.value || '01';
-    const yearVal = $('sub-start-year-select')?.value || String(new Date().getFullYear());
-    const startYm = `${yearVal}-${monthVal}`;
+    const startYm = readStartMonthValue();
     const card = $('sub-live-metrics');
     if (!card) return;
 
@@ -952,9 +994,8 @@
     syncIntervalChips(initInterval);
 
     const initYm = sub?.startMonth || selectedMonth;
-    const { year, month } = parseYearMonth(initYm);
-    $('sub-start-month-select').value = String(month).padStart(2, '0');
-    populateYearOptions(year);
+    syncStartMonthPickerMode();
+    setStartMonthValue(initYm);
 
     $('sub-category').value = sub?.category || 'streaming';
     $('sub-auto-renew').checked = sub ? sub.autoRenew !== false : true;
@@ -1032,9 +1073,7 @@
     const name = $('sub-name').value.trim().slice(0, 80);
     const rawAmount = parseFloat($('sub-amount').value);
     const rawInterval = Math.round(Number($('sub-interval').value));
-    const monthVal = $('sub-start-month-select').value;
-    const yearVal = $('sub-start-year-select').value;
-    const startMonth = `${yearVal}-${monthVal}`;
+    const startMonth = readStartMonthValue();
     const category = $('sub-category').value;
     const autoRenew = Boolean($('sub-auto-renew').checked);
     const paused = Boolean($('sub-paused').checked);
@@ -1332,6 +1371,8 @@
       syncIntervalChips(Number(e.target.value));
       updateModalLiveMetrics();
     });
+    $('sub-start-month-native')?.addEventListener('input', updateModalLiveMetrics);
+    $('sub-start-month-native')?.addEventListener('change', updateModalLiveMetrics);
     $('sub-start-month-select')?.addEventListener('change', updateModalLiveMetrics);
     $('sub-start-year-select')?.addEventListener('change', updateModalLiveMetrics);
     $('sub-auto-renew')?.addEventListener('change', updateModalAutoRenewHelper);

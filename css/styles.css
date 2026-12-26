@@ -2407,7 +2407,8 @@ html.has-modal-open body {
   white-space: nowrap;
 }
 
-input[type="date"].form-input {
+input[type="date"].form-input,
+input[type="month"].form-input {
   -webkit-appearance: none;
   appearance: none;
   display: block;
@@ -2421,7 +2422,8 @@ input[type="date"].form-input {
   text-align: left;
 }
 
-input[type="date"].form-input::-webkit-date-and-time-value {
+input[type="date"].form-input::-webkit-date-and-time-value,
+input[type="month"].form-input::-webkit-date-and-time-value {
   text-align: left;
   margin: 0;
 }

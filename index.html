@@ -9,15 +9,15 @@
 
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com https://assets.coincap.io; connect-src 'self' https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://openrouter.ai https://api.deepseek.com https://api.x.ai; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- PWA & iOS -->
-  <link rel="manifest" href="./manifest.json?v=65">
+  <link rel="manifest" href="./manifest.json?v=66">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="./icono.png?v=65">
-  <link rel="icon" type="image/png" href="./icono.png?v=65">
+  <link rel="apple-touch-icon" href="./icono.png?v=66">
+  <link rel="icon" type="image/png" href="./icono.png?v=66">
 
-  <link rel="stylesheet" href="./css/styles.css?v=65">
-  <script src="./js/boot.js?v=65"></script>
+  <link rel="stylesheet" href="./css/styles.css?v=66">
+  <script src="./js/boot.js?v=66"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -1359,8 +1359,9 @@
         </div>
 
         <div class="form-field">
-          <label class="form-label" for="sub-start-month-select">MES DEL PAGO / INICIO</label>
-          <div class="form-row-2">
+          <label class="form-label" id="sub-start-month-label" for="sub-start-month-native">MES DEL PAGO / INICIO</label>
+          <input type="month" class="form-input" id="sub-start-month-native" min="1990-01" max="2099-12" required>
+          <div class="form-row-2 hidden" id="sub-start-month-fallback">
             <select class="form-select" id="sub-start-month-select" aria-label="Mes del pago">
               <option value="01">Enero</option>
               <option value="02">Febrero</option>
@@ -1474,7 +1475,7 @@
     <!-- Sub-vista 1: Face ID Protagonista -->
     <div class="lock-subview hidden" id="lock-view-faceid">
       <div class="lock-brand-avatar">
-        <img src="./icono.png?v=65" alt="MiPatrimonio" decoding="async">
+        <img src="./icono.png?v=66" alt="MiPatrimonio" decoding="async">
       </div>
       <h2 class="lock-heading">MiPatrimonio</h2>
       <p class="lock-caption" id="lock-faceid-status">Protegido con Face ID</p>
@@ -1569,7 +1570,7 @@
   <!-- CORTINA DE PRIVACIDAD EN SEGUNDO PLANO -->
   <div class="privacy-curtain" id="privacy-curtain" aria-hidden="true">
     <div class="lock-brand-avatar">
-      <img src="./icono.png?v=65" alt="" decoding="async">
+      <img src="./icono.png?v=66" alt="" decoding="async">
     </div>
     <span class="privacy-curtain-title">MiPatrimonio</span>
   </div>
@@ -1578,20 +1579,20 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=65"></script>
-  <script defer src="./js/logos.js?v=65"></script>
-  <script defer src="./js/storage.js?v=65"></script>
-  <script defer src="./js/auth.js?v=65"></script>
-  <script defer src="./js/charts.js?v=65"></script>
-  <script defer src="./js/lists.js?v=65"></script>
-  <script defer src="./js/comparator.js?v=65"></script>
-  <script defer src="./js/item-modal.js?v=65"></script>
-  <script defer src="./js/subscriptions.js?v=65"></script>
-  <script defer src="./js/lock-ui.js?v=65"></script>
-  <script defer src="./js/demo.js?v=65"></script>
-  <script defer src="./js/ai-store.js?v=65"></script>
-  <script defer src="./js/ai-tools.js?v=65"></script>
-  <script defer src="./js/ai-chat.js?v=65"></script>
-  <script defer src="./js/app.js?v=65"></script>
+  <script defer src="./js/utils.js?v=66"></script>
+  <script defer src="./js/logos.js?v=66"></script>
+  <script defer src="./js/storage.js?v=66"></script>
+  <script defer src="./js/auth.js?v=66"></script>
+  <script defer src="./js/charts.js?v=66"></script>
+  <script defer src="./js/lists.js?v=66"></script>
+  <script defer src="./js/comparator.js?v=66"></script>
+  <script defer src="./js/item-modal.js?v=66"></script>
+  <script defer src="./js/subscriptions.js?v=66"></script>
+  <script defer src="./js/lock-ui.js?v=66"></script>
+  <script defer src="./js/demo.js?v=66"></script>
+  <script defer src="./js/ai-store.js?v=66"></script>
+  <script defer src="./js/ai-tools.js?v=66"></script>
+  <script defer src="./js/ai-chat.js?v=66"></script>
+  <script defer src="./js/app.js?v=66"></script>
 </body>
 </html>
