@@ -428,7 +428,7 @@
       const el = $(id);
       if (el) el.textContent = '0,00 €';
     });
-    ['sub-hero-annual', 'sub-hero-month-cashflow', 'sub-hero-count', 'sub-month-header-title', 'sub-month-header-totals'].forEach((id) => {
+    ['sub-hero-annual', 'sub-hero-month-cashflow', 'sub-month-header-title', 'sub-month-header-totals'].forEach((id) => {
       const el = $(id);
       if (el) el.textContent = '';
     });
@@ -440,26 +440,6 @@
 
   function getCategoryMeta(catKey) {
     return SUB_CATEGORIES[catKey] || SUB_CATEGORIES.otros;
-  }
-
-  // Determina los meses cubiertos por pagos multi-mes del mes actualmente seleccionado
-  // para resaltarlos visualmente en la rejilla del calendario anual.
-  function computeCoveredSpanSet(subscriptions, selectedYm) {
-    const spanSet = new Set();
-    const breakdown = getMonthBreakdown(subscriptions, selectedYm);
-    const relevant = [
-      ...breakdown.paymentsDue.filter((e) => e.status.intervalMonths > 1),
-      ...breakdown.coveredFromEarlier
-    ];
-    relevant.forEach(({ status }) => {
-      const sIdx = toMonthIndex(status.cycleStart);
-      const eIdx = toMonthIndex(status.cycleEnd);
-      if (!Number.isFinite(sIdx) || !Number.isFinite(eIdx)) return;
-      for (let i = sIdx; i <= eIdx; i++) {
-        spanSet.add(fromMonthIndex(i));
-      }
-    });
-    return spanSet;
   }
 
   function createSubscriptionCardElement(sub, status, options = {}) {
@@ -616,18 +596,6 @@
     const curMonthVal = $('sub-hero-month-cashflow');
     if (curMonthVal) curMonthVal.textContent = utils.formatCurrency(summary.currentMonthCashflow, discreet);
 
-    const countEl = $('sub-hero-count');
-    if (countEl) {
-      const parts = [`${summary.activeCount} ${summary.activeCount === 1 ? 'activa' : 'activas'}`];
-      if (summary.expiredCount > 0) {
-        parts.push(`${summary.expiredCount} ${summary.expiredCount === 1 ? 'vencida' : 'vencidas'}`);
-      }
-      if (summary.pausedCount > 0) {
-        parts.push(`${summary.pausedCount} ${summary.pausedCount === 1 ? 'pausada' : 'pausadas'}`);
-      }
-      countEl.textContent = parts.join(' · ');
-    }
-
     // 2. Estado vacío global vs contenido
     const emptyEl = $('sub-empty-state');
     const contentWrap = $('sub-content-wrap');
@@ -649,7 +617,6 @@
     }
 
     const calendarData = buildYearCalendarData(subs, selectedYear);
-    const coveredSpanSet = computeCoveredSpanSet(subs, selectedMonth);
     const gridEl = $('sub-calendar-grid');
     if (gridEl) {
       gridEl.innerHTML = '';
@@ -660,16 +627,7 @@
         btn.className = 'sub-month-cell';
         btn.dataset.subMonth = cell.yearMonth;
         if (cell.yearMonth === selectedMonth) btn.classList.add('is-selected');
-        if (cell.yearMonth === nowYm) btn.classList.add('is-current');
-        if (coveredSpanSet.has(cell.yearMonth) && cell.yearMonth !== selectedMonth) {
-          btn.classList.add('is-covered-span');
-        }
         if (cell.totalDueC === 0) btn.classList.add('is-zero');
-
-        const dotsHtml = cell.multiMonthPayments.slice(0, 3).map(({ sub }) => {
-          const c = getCategoryMeta(sub.category).color;
-          return `<span class="sub-month-dot" style="background:${c}" title="${utils.escapeHtml(sub.name)}"></span>`;
-        }).join('') + (cell.multiMonthPayments.length > 3 ? `<span class="sub-month-more">+${cell.multiMonthPayments.length - 3}</span>` : '');
 
         const amountText = cell.totalDueC > 0
           ? utils.formatCurrency(cell.totalDue, discreet)
@@ -678,7 +636,6 @@
         btn.innerHTML = `
           <div class="sub-month-top">
             <span class="sub-month-name">${cell.shortLabel}</span>
-            <span class="sub-month-dots">${dotsHtml}</span>
           </div>
           <div class="sub-month-amount tabular">${utils.escapeHtml(amountText)}</div>
           <div class="sub-month-bar-track" aria-hidden="true">

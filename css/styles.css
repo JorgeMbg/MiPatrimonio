@@ -4163,22 +4163,6 @@ html.is-ia-view .app-main {
   font-weight: 600;
 }
 
-.sub-month-cell.is-current .sub-month-name::after {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent-primary);
-  margin-left: 5px;
-  vertical-align: middle;
-}
-
-.sub-month-cell.is-covered-span {
-  border-color: rgba(16, 185, 129, 0.42);
-  background: rgba(16, 185, 129, 0.08);
-}
-
 .sub-month-cell.is-selected {
   border-color: var(--accent-primary);
   background: var(--accent-primary-soft);
@@ -4202,27 +4186,6 @@ html.is-ia-view .app-main {
 
 .sub-month-cell.is-selected .sub-month-name {
   color: var(--accent-primary);
-}
-
-.sub-month-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex-shrink: 0;
-}
-
-.sub-month-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  display: inline-block;
-  flex-shrink: 0;
-}
-
-.sub-month-more {
-  font-size: 9.5px;
-  font-weight: 700;
-  color: var(--text-muted);
 }
 
 .sub-month-amount {
@@ -4249,36 +4212,6 @@ html.is-ia-view .app-main {
   background: var(--accent-primary);
   opacity: 0.82;
   transition: width 0.24s ease;
-}
-
-.sub-month-cell.is-covered-span .sub-month-bar-fill {
-  background: var(--positive);
-}
-
-.sub-calendar-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-subtle);
-  font-size: 11.5px;
-  color: var(--text-muted);
-}
-
-.sub-cal-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.sub-cal-span-swatch {
-  width: 12px;
-  height: 8px;
-  border-radius: 3px;
-  background: rgba(16, 185, 129, 0.22);
-  border: 1px solid rgba(16, 185, 129, 0.55);
-  display: inline-block;
 }
 
 .sub-dist-card {

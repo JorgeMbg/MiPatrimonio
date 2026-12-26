@@ -1,28 +1,28 @@
-const CACHE_NAME = 'mipatrimonio-v2-cache-v66';
+const CACHE_NAME = 'mipatrimonio-v2-cache-v67';
 const HTML_NETWORK_TIMEOUT_MS = 1500;
 const STATIC_MISS_TIMEOUT_MS = 8000;
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './manifest.json?v=66',
-  './icono.png?v=66',
-  './css/styles.css?v=66',
-  './js/boot.js?v=66',
-  './js/utils.js?v=66',
-  './js/logos.js?v=66',
-  './js/storage.js?v=66',
-  './js/auth.js?v=66',
-  './js/charts.js?v=66',
-  './js/lists.js?v=66',
-  './js/comparator.js?v=66',
-  './js/item-modal.js?v=66',
-  './js/subscriptions.js?v=66',
-  './js/lock-ui.js?v=66',
-  './js/demo.js?v=66',
-  './js/ai-store.js?v=66',
-  './js/ai-tools.js?v=66',
-  './js/ai-chat.js?v=66',
-  './js/app.js?v=66'
+  './manifest.json?v=67',
+  './icono.png?v=67',
+  './css/styles.css?v=67',
+  './js/boot.js?v=67',
+  './js/utils.js?v=67',
+  './js/logos.js?v=67',
+  './js/storage.js?v=67',
+  './js/auth.js?v=67',
+  './js/charts.js?v=67',
+  './js/lists.js?v=67',
+  './js/comparator.js?v=67',
+  './js/item-modal.js?v=67',
+  './js/subscriptions.js?v=67',
+  './js/lock-ui.js?v=67',
+  './js/demo.js?v=67',
+  './js/ai-store.js?v=67',
+  './js/ai-tools.js?v=67',
+  './js/ai-chat.js?v=67',
+  './js/app.js?v=67'
 ];
 
 const ALLOWED_CACHE_PATHS = new Set(
