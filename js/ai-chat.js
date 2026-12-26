@@ -936,11 +936,15 @@
     if (raw.length === 0) return 'Sin consultar tus datos';
 
     const singleNames = [];
+    const singleSubNames = [];
     const otherScopes = [];
     for (const scope of raw) {
       const m = scope.match(/^1 activo \((.+)\)$/);
+      const mSub = !m ? scope.match(/^1 suscripción \((.+)\)$/) : null;
       if (m) {
         singleNames.push(m[1].trim());
+      } else if (mSub) {
+        singleSubNames.push(mSub[1].trim());
       } else if (!otherScopes.includes(scope)) {
         otherScopes.push(scope);
       }
@@ -954,6 +958,15 @@
       parts.push(`2 activos (${short.join(', ')})`);
     } else if (singleNames.length >= 3) {
       parts.push(`${singleNames.length} activos`);
+    }
+
+    if (singleSubNames.length === 1) {
+      parts.push(`1 suscripción (${singleSubNames[0]})`);
+    } else if (singleSubNames.length === 2) {
+      const short = singleSubNames.map((n) => (n.length > 18 ? `${n.slice(0, 17).trim()}…` : n));
+      parts.push(`2 suscripciones (${short.join(', ')})`);
+    } else if (singleSubNames.length >= 3) {
+      parts.push(`${singleSubNames.length} suscripciones`);
     }
 
     const capped = parts.length > 3
@@ -1177,7 +1190,10 @@
       goal: { badge: 'Objetivo', cls: 'is-update', btn: 'Actualizar meta' },
       'bulk-update': { badge: 'Edición en lote', cls: 'is-update', btn: 'Aplicar cambios' },
       folder: { badge: 'Carpeta', cls: 'is-update', btn: 'Guardar carpeta' },
-      tag: { badge: 'Etiqueta', cls: action.payload?.accion === 'eliminar' ? 'is-delete' : 'is-create', btn: action.payload?.accion === 'eliminar' ? 'Eliminar' : 'Crear etiqueta' }
+      tag: { badge: 'Etiqueta', cls: action.payload?.accion === 'eliminar' ? 'is-delete' : 'is-create', btn: action.payload?.accion === 'eliminar' ? 'Eliminar' : 'Crear etiqueta' },
+      'sub-create': { badge: 'Nueva suscripción', cls: 'is-create', btn: 'Confirmar' },
+      'sub-update': { badge: 'Actualizar suscripción', cls: 'is-update', btn: 'Aplicar cambio' },
+      'sub-delete': { badge: 'Eliminar suscripción', cls: 'is-delete', btn: 'Eliminar' }
     }[action.type] || { badge: 'Acción', cls: 'is-create', btn: 'Confirmar' };
 
     const detailsRows = [];
@@ -1260,6 +1276,64 @@
       if (action.payload.entries.length > 6) {
         detailsRows.push(`<div class="ai-action-meta">… y ${action.payload.entries.length - 6} cambios más</div>`);
       }
+    } else if (action.type === 'sub-create' && action.payload?.subscription) {
+      const sub = action.payload.subscription;
+      const S = MP.subscriptions;
+      const catTitle = S?.SUB_CATEGORIES?.[sub.category]?.title || sub.category;
+      const periodLbl = S?.formatIntervalLabel ? S.formatIntervalLabel(sub.intervalMonths, sub.autoRenew) : `Cada ${sub.intervalMonths} m`;
+      detailsRows.push(`<div class="ai-action-meta">${utils.escapeHtml(catTitle)} · ${utils.escapeHtml(periodLbl)}</div>`);
+      detailsRows.push(`<div class="ai-action-amount tabular">${utils.escapeHtml(utils.formatCurrency(sub.amount))}</div>`);
+      const extras = [];
+      if (S?.computeEquivalentCents) {
+        const eq = S.computeEquivalentCents(sub.amount, sub.intervalMonths);
+        extras.push(`${utils.formatCurrency(utils.fromCents(eq.monthlyC))}/mes`);
+        extras.push(`${utils.formatCurrency(utils.fromCents(eq.annualC))}/año`);
+      }
+      if (sub.intervalMonths > 1 && S?.toMonthIndex && S?.fromMonthIndex && S?.formatCycleRange) {
+        const endYm = S.fromMonthIndex(S.toMonthIndex(sub.startMonth) + sub.intervalMonths - 1);
+        extras.push(`Cubre ${S.formatCycleRange(sub.startMonth, endYm)}`);
+      } else if (sub.startMonth && S?.formatYearMonthShort) {
+        extras.push(`Desde ${S.formatYearMonthShort(sub.startMonth)}`);
+      }
+      if (extras.length > 0) {
+        detailsRows.push(`<div class="ai-action-extra tabular">${utils.escapeHtml(extras.join(' · '))}</div>`);
+      }
+      if (sub.notes) {
+        detailsRows.push(`<div class="ai-action-note">Nota: ${utils.escapeHtml(sub.notes)}</div>`);
+      }
+    } else if (action.type === 'sub-update' && action.diff) {
+      const S = MP.subscriptions;
+      const subLabels = {
+        name: 'Nombre',
+        amount: 'Importe',
+        intervalMonths: 'Periodicidad',
+        startMonth: 'Mes pago/inicio',
+        autoRenew: 'Renovación',
+        category: 'Categoría',
+        paused: 'Estado',
+        notes: 'Nota'
+      };
+      Object.entries(action.diff).forEach(([field, change]) => {
+        const fmtVal = (v) => {
+          if (field === 'amount') return utils.formatCurrency(v);
+          if (field === 'intervalMonths') return Number(v) === 1 ? '1 mes' : `${v} meses`;
+          if (field === 'startMonth') return S?.formatYearMonthShort ? S.formatYearMonthShort(v) : String(v);
+          if (field === 'autoRenew') return v ? 'Automática' : 'Bono / manual';
+          if (field === 'paused') return v ? 'Pausada' : 'Activa';
+          return String(v);
+        };
+        detailsRows.push(
+          `<div class="ai-action-diff tabular"><span>${utils.escapeHtml(subLabels[field] || field)}:</span> ${utils.escapeHtml(fmtVal(change.from))} → <strong>${utils.escapeHtml(fmtVal(change.to))}</strong></div>`
+        );
+      });
+    } else if (action.type === 'sub-delete' && action.payload) {
+      const S = MP.subscriptions;
+      const catTitle = S?.SUB_CATEGORIES?.[action.payload.category]?.title || action.payload.category || 'Suscripción';
+      const periodLbl = S?.formatIntervalLabel
+        ? S.formatIntervalLabel(action.payload.intervalMonths, action.payload.autoRenew)
+        : '';
+      const metaParts = [catTitle, periodLbl, utils.formatCurrency(action.payload.amount)].filter(Boolean);
+      detailsRows.push(`<div class="ai-action-meta tabular">${utils.escapeHtml(metaParts.join(' · '))}</div>`);
     }
 
     let footerHtml = '';
@@ -1268,15 +1342,21 @@
     } else if (action.status === 'discarded') {
       footerHtml = `<div class="ai-action-status is-discarded">Descartado</div>`;
     } else {
+      const isDangerAction = action.type === 'delete' || action.type === 'sub-delete';
       footerHtml = `
         <div class="ai-action-btns">
           <button type="button" class="ai-action-btn is-secondary" data-ai-discard="${utils.escapeHtml(action.id)}">Descartar</button>
-          <button type="button" class="ai-action-btn ${action.type === 'delete' ? 'is-danger' : 'is-primary'}" data-ai-confirm="${utils.escapeHtml(action.id)}">${utils.escapeHtml(typeMeta.btn)}</button>
+          <button type="button" class="ai-action-btn ${isDangerAction ? 'is-danger' : 'is-primary'}" data-ai-confirm="${utils.escapeHtml(action.id)}">${utils.escapeHtml(typeMeta.btn)}</button>
         </div>
       `;
     }
 
-    const isEditable = action.status === 'pending' && (action.type === 'create' || action.type === 'update');
+    const isEditable = action.status === 'pending' && (
+      action.type === 'create' ||
+      action.type === 'update' ||
+      action.type === 'sub-create' ||
+      action.type === 'sub-update'
+    );
     const editBtnHtml = isEditable
       ? `<button type="button" class="ai-action-edit-btn" data-ai-edit="${utils.escapeHtml(action.id)}">Revisar / Editar</button>`
       : '';
@@ -1685,6 +1765,43 @@
     const targetConv = currentConv;
     const action = findActionInCurrentConv(actionId);
     if (!targetConv || !action || action.status !== 'pending') return;
+
+    if (action.type === 'sub-create' || action.type === 'sub-update') {
+      const draftSub = action.type === 'sub-create' ? action.payload?.subscription : action.payload?.nextSub;
+      if (!draftSub || !host?.openAiSubActionEditor) return;
+      host.openAiSubActionEditor(draftSub, {
+        title: 'Revisar',
+        saveLabel: 'Guardar',
+        showPaused: action.type === 'sub-update',
+        onSaveDraft: async (editedSub) => {
+          aiTools.rebuildActionFromEditedSubscription(host.getState(), action, editedSub);
+          await persistConversation(targetConv);
+          if (currentConv === targetConv) renderChatView();
+          host.showToast('Tarjeta actualizada. Pulsa Confirmar para guardarla.', 'info');
+        },
+        onSaveAndApply: async (editedSub) => {
+          if (isApplyingAction || action.status !== 'pending') return;
+          isApplyingAction = true;
+          try {
+            aiTools.rebuildActionFromEditedSubscription(host.getState(), action, editedSub);
+            const res = await host.executeAiAction(action);
+            if (res?.ok) {
+              action.status = 'confirmed';
+              await persistConversation(targetConv);
+              if (currentConv === targetConv) renderChatView();
+            } else {
+              await persistConversation(targetConv);
+              if (currentConv === targetConv) renderChatView();
+              if (res?.error) host.showToast(res.error, 'error');
+            }
+          } finally {
+            isApplyingAction = false;
+          }
+        }
+      });
+      return;
+    }
+
     if (action.type !== 'create' && action.type !== 'update') return;
     const draftItem = action.type === 'create' ? action.payload?.item : action.payload?.nextItem;
     if (!draftItem || !host?.openAiActionEditor) return;

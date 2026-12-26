@@ -9,15 +9,15 @@
 
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com https://assets.coincap.io; connect-src 'self' https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://openrouter.ai https://api.deepseek.com https://api.x.ai; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- PWA & iOS -->
-  <link rel="manifest" href="./manifest.json?v=62">
+  <link rel="manifest" href="./manifest.json?v=63">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <link rel="apple-touch-icon" href="./icono.png?v=62">
-  <link rel="icon" type="image/png" href="./icono.png?v=62">
+  <link rel="apple-touch-icon" href="./icono.png?v=63">
+  <link rel="icon" type="image/png" href="./icono.png?v=63">
 
-  <link rel="stylesheet" href="./css/styles.css?v=62">
-  <script src="./js/boot.js?v=62"></script>
+  <link rel="stylesheet" href="./css/styles.css?v=63">
+  <script src="./js/boot.js?v=63"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -505,8 +505,8 @@
 
           <div class="ai-suggestions" id="ai-suggestions">
             <button type="button" class="ai-suggestion-chip" data-ai-prompt="Añádeme una cuenta del Sabadell con 1.200 euros">Añadir cuenta Sabadell 1.200 €</button>
+            <button type="button" class="ai-suggestion-chip" data-ai-prompt="¿Cuánto gasto al mes y al año en suscripciones?">¿Cuánto gasto en suscripciones?</button>
             <button type="button" class="ai-suggestion-chip" data-ai-prompt="¿Cuánto oro tendría que comprar para que sea el 7% de mi cartera?">¿Cuánto oro para llegar al 7%?</button>
-            <button type="button" class="ai-suggestion-chip" data-ai-prompt="¿Qué rentabilidad anual necesitaría para duplicar un activo en 3 años?">Rentabilidad para duplicar en 3 años</button>
             <button type="button" class="ai-suggestion-chip" data-ai-prompt="Hazme un resumen rápido de cómo está distribuido mi patrimonio">Resumen de mi patrimonio</button>
           </div>
 
@@ -1457,6 +1457,11 @@
         <div class="hidden" id="sub-delete-wrap" style="margin-top: 2px;">
           <button type="button" class="btn-full-danger" id="btn-delete-sub">Eliminar suscripción</button>
         </div>
+
+        <div class="modal-btn-row hidden" id="sub-draft-actions-wrap" style="margin-top: 8px;">
+          <button type="button" class="btn-full-secondary" id="btn-sub-draft-save-only">Guardar tarjeta</button>
+          <button type="button" class="btn-full-primary" id="btn-sub-draft-save-apply">Guardar y aceptar</button>
+        </div>
       </form>
     </div>
   </div>
@@ -1498,7 +1503,7 @@
     <!-- Sub-vista 1: Face ID Protagonista -->
     <div class="lock-subview hidden" id="lock-view-faceid">
       <div class="lock-brand-avatar">
-        <img src="./icono.png?v=62" alt="MiPatrimonio" decoding="async">
+        <img src="./icono.png?v=63" alt="MiPatrimonio" decoding="async">
       </div>
       <h2 class="lock-heading">MiPatrimonio</h2>
       <p class="lock-caption" id="lock-faceid-status">Protegido con Face ID</p>
@@ -1593,7 +1598,7 @@
   <!-- CORTINA DE PRIVACIDAD EN SEGUNDO PLANO -->
   <div class="privacy-curtain" id="privacy-curtain" aria-hidden="true">
     <div class="lock-brand-avatar">
-      <img src="./icono.png?v=62" alt="" decoding="async">
+      <img src="./icono.png?v=63" alt="" decoding="async">
     </div>
     <span class="privacy-curtain-title">MiPatrimonio</span>
   </div>
@@ -1602,20 +1607,20 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <!-- Scripts modulares (compatibles con GitHub Pages, localhost y apertura directa) -->
-  <script defer src="./js/utils.js?v=62"></script>
-  <script defer src="./js/logos.js?v=62"></script>
-  <script defer src="./js/storage.js?v=62"></script>
-  <script defer src="./js/auth.js?v=62"></script>
-  <script defer src="./js/charts.js?v=62"></script>
-  <script defer src="./js/lists.js?v=62"></script>
-  <script defer src="./js/comparator.js?v=62"></script>
-  <script defer src="./js/item-modal.js?v=62"></script>
-  <script defer src="./js/subscriptions.js?v=62"></script>
-  <script defer src="./js/lock-ui.js?v=62"></script>
-  <script defer src="./js/demo.js?v=62"></script>
-  <script defer src="./js/ai-store.js?v=62"></script>
-  <script defer src="./js/ai-tools.js?v=62"></script>
-  <script defer src="./js/ai-chat.js?v=62"></script>
-  <script defer src="./js/app.js?v=62"></script>
+  <script defer src="./js/utils.js?v=63"></script>
+  <script defer src="./js/logos.js?v=63"></script>
+  <script defer src="./js/storage.js?v=63"></script>
+  <script defer src="./js/auth.js?v=63"></script>
+  <script defer src="./js/charts.js?v=63"></script>
+  <script defer src="./js/lists.js?v=63"></script>
+  <script defer src="./js/comparator.js?v=63"></script>
+  <script defer src="./js/item-modal.js?v=63"></script>
+  <script defer src="./js/subscriptions.js?v=63"></script>
+  <script defer src="./js/lock-ui.js?v=63"></script>
+  <script defer src="./js/demo.js?v=63"></script>
+  <script defer src="./js/ai-store.js?v=63"></script>
+  <script defer src="./js/ai-tools.js?v=63"></script>
+  <script defer src="./js/ai-chat.js?v=63"></script>
+  <script defer src="./js/app.js?v=63"></script>
 </body>
 </html>

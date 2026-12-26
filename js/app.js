@@ -371,6 +371,7 @@
         executeAiAction,
         executeAiActionsBatch,
         openAiActionEditor: (draftItem, opts) => itemModal.openDraftItemModal(draftItem, opts),
+        openAiSubActionEditor: (draftSub, opts) => subscriptions?.openDraftModal?.(draftSub, opts),
         onAiSettingsChanged: () => {
           syncAiNavVisibility();
           renderSettingsView();
@@ -550,6 +551,7 @@
 
     const targetState = state;
     const prevItems = targetState.items;
+    const prevSubscriptions = targetState.subscriptions;
     const prevCustomTags = JSON.parse(JSON.stringify(targetState.customTags || {}));
     const prevGroupOverrides = JSON.parse(JSON.stringify(targetState.groupOverrides || {}));
     const prevGoal = targetState.goal ? { ...targetState.goal } : null;
@@ -558,6 +560,7 @@
     const rollback = () => {
       if (state !== targetState) return;
       state.items = prevItems;
+      state.subscriptions = prevSubscriptions;
       state.customTags = prevCustomTags;
       state.groupOverrides = prevGroupOverrides;
       if (prevGoal) state.goal = prevGoal;

@@ -4,6 +4,15 @@
   const MAX_MATH_LEN = 200;
   const MAX_MATH_DEPTH = 20;
   const VALID_CATEGORIES = ['cuentas', 'inversiones', 'otros', 'vivienda', 'pasivos'];
+  const VALID_SUB_CATEGORIES = ['streaming', 'software', 'salud', 'hogar', 'seguros', 'otros'];
+  const SUB_CATEGORY_LABELS = {
+    streaming: 'Streaming y ocio',
+    software: 'IA y Software',
+    salud: 'Salud y Gym',
+    hogar: 'Hogar y Telco',
+    seguros: 'Seguros y Coche',
+    otros: 'Otros fijos'
+  };
   const VALID_FREQS = new Set(['semanal', 'quincenal', 'mensual', 'trimestral', 'semestral', 'anual', 'unico']);
 
   const MATH_FUNCS = {
@@ -1126,6 +1135,429 @@
     };
   }
 
+  // =========================================================================
+  // Herramientas de Suscripciones (lectura bajo demanda + propuestas + edición)
+  // =========================================================================
+  function getSubCategoryLabel(cat) {
+    return SUB_CATEGORY_LABELS[cat] || cat || 'Otros fijos';
+  }
+
+  function inferSubscriptionCategory(rawName) {
+    const norm = MP.utils.normalizeText(rawName || '').trim();
+    if (!norm) return 'otros';
+    if (/(netflix|spotify|disney|hbo|max|youtube|prime|dazn|filmin|crunchyroll|skyshowtime|twitch|audible|playstation|ps plus|xbox|nintendo|apple tv|apple music|movistar\+)/.test(norm)) {
+      return 'streaming';
+    }
+    if (/(chatgpt|openai|claude|anthropic|icloud|google one|microsoft|office|adobe|canva|notion|dropbox|github|copilot|cursor|figma|1password|bitwarden|proton|vpn|duolingo|perplexity|gemini)/.test(norm)) {
+      return 'software';
+    }
+    if (/(gym|gimnasio|basic[- ]?fit|mcfit|vivagym|altafit|strava|sanitas|adeslas|dkv|salud|pilates|crossfit|natacion|fisio)/.test(norm)) {
+      return 'salud';
+    }
+    if (/(fibra|movil|digi|orange|vodafone|movistar|o2|pepephone|lowi|jazztel|masmovil|luz|agua|gas|electricidad|alquiler|comunidad|internet|telefono|parking|garaje)/.test(norm)) {
+      return 'hogar';
+    }
+    if (/(seguro|mapfre|mutua|linea directa|allianz|axa|verti|pelayo|poliza|coche|moto)/.test(norm)) {
+      return 'seguros';
+    }
+    return 'otros';
+  }
+
+  function findMatchingSubscriptions(state, subId, nameMatch) {
+    const subs = Array.isArray(state.subscriptions) ? state.subscriptions : [];
+    if (typeof subId === 'string' && subId.trim()) {
+      const exact = subs.find((s) => s.id === subId.trim());
+      return exact ? [exact] : [];
+    }
+    const q = MP.utils.normalizeText(nameMatch || '').trim();
+    if (!q) return [];
+    const exactName = subs.filter((s) => MP.utils.normalizeText(s.name).trim() === q);
+    if (exactName.length > 0) return exactName;
+
+    const words = q.split(/\s+/).filter(Boolean);
+    return subs.filter((s) => {
+      const hay = MP.utils.normalizeText(s.name);
+      return hay.includes(q) || (words.length > 0 && words.every((w) => hay.includes(w)));
+    });
+  }
+
+  function formatSubMonthLabel(ym) {
+    if (MP.subscriptions?.formatYearMonthShort) {
+      return MP.subscriptions.formatYearMonthShort(ym);
+    }
+    return String(ym || '');
+  }
+
+  function formatSubIntervalText(intervalMonths, autoRenew) {
+    if (MP.subscriptions?.formatIntervalLabel) {
+      return MP.subscriptions.formatIntervalLabel(intervalMonths, autoRenew);
+    }
+    const n = Math.max(1, Math.min(24, Math.round(Number(intervalMonths) || 1)));
+    return n === 1 ? 'Mensual' : `Cada ${n} meses`;
+  }
+
+  function computeSubscriptionDiff(prevSub, nextSub) {
+    const diff = {};
+    if (prevSub.name !== nextSub.name) diff.name = { from: prevSub.name, to: nextSub.name };
+    if (prevSub.amount !== nextSub.amount) diff.amount = { from: prevSub.amount, to: nextSub.amount };
+    if (prevSub.intervalMonths !== nextSub.intervalMonths) {
+      diff.intervalMonths = { from: prevSub.intervalMonths, to: nextSub.intervalMonths };
+    }
+    if (prevSub.startMonth !== nextSub.startMonth) {
+      diff.startMonth = { from: prevSub.startMonth, to: nextSub.startMonth };
+    }
+    if (Boolean(prevSub.autoRenew) !== Boolean(nextSub.autoRenew)) {
+      diff.autoRenew = { from: Boolean(prevSub.autoRenew), to: Boolean(nextSub.autoRenew) };
+    }
+    if (prevSub.category !== nextSub.category) {
+      diff.category = { from: getSubCategoryLabel(prevSub.category), to: getSubCategoryLabel(nextSub.category) };
+    }
+    if (Boolean(prevSub.paused) !== Boolean(nextSub.paused)) {
+      diff.paused = { from: Boolean(prevSub.paused), to: Boolean(nextSub.paused) };
+    }
+    if ((prevSub.notes || '') !== (nextSub.notes || '')) {
+      diff.notes = { from: prevSub.notes || '—', to: nextSub.notes || '—' };
+    }
+    return diff;
+  }
+
+  function readSubscriptionsData(state, args = {}, options = {}) {
+    const anonymizeNames = Boolean(options?.anonymizeNames);
+    const S = MP.subscriptions;
+    const nowYm = S?.getCurrentYearMonth ? S.getCurrentYearMonth() : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+    const rawMes = typeof args.mes === 'string' ? args.mes.trim() : '';
+    const hasExplicitMonth = Boolean(rawMes && MP.storage.isValidYearMonth(rawMes));
+    const refMonth = hasExplicitMonth ? rawMes : nowYm;
+
+    const allSubs = Array.isArray(state.subscriptions) ? state.subscriptions : [];
+    const catFilter = (typeof args.categoria === 'string' && VALID_SUB_CATEGORIES.includes(args.categoria.trim().toLowerCase()))
+      ? args.categoria.trim().toLowerCase()
+      : '';
+    const queryFilter = MP.utils.normalizeText(args.consulta || '').trim();
+    const includePaused = args.incluirPausadas !== false;
+
+    const summary = S?.computeSubscriptionsSummary
+      ? S.computeSubscriptionsSummary(allSubs, refMonth)
+      : { monthlyTotal: 0, annualTotal: 0, currentMonthCashflow: 0, activeCount: 0, pausedCount: 0, expiredCount: 0, totalCount: allSubs.length, byCategory: {}, pctRounded: {} };
+
+    const filtered = allSubs.filter((sub) => {
+      if (!sub) return false;
+      if (!includePaused && sub.paused) return false;
+      if (catFilter && sub.category !== catFilter) return false;
+      if (queryFilter) {
+        const hay = MP.utils.normalizeText(`${sub.name} ${getSubCategoryLabel(sub.category)}`);
+        const words = queryFilter.split(/\s+/).filter(Boolean);
+        if (!hay.includes(queryFilter) && !words.every((w) => hay.includes(w))) return false;
+      }
+      return true;
+    });
+
+    const anonNameMap = new Map();
+    const getSafeName = (sub, idx) => {
+      if (!anonymizeNames) return sub.name;
+      if (!anonNameMap.has(sub.id)) {
+        anonNameMap.set(sub.id, `Suscripción ${getSubCategoryLabel(sub.category)} #${anonNameMap.size + 1}`);
+      }
+      return anonNameMap.get(sub.id);
+    };
+
+    const itemsOut = filtered.slice(0, 40).map((sub, idx) => {
+      const st = S?.getSubscriptionStatusInMonth ? S.getSubscriptionStatusInMonth(sub, refMonth) : null;
+      const entry = {
+        id: sub.id,
+        name: getSafeName(sub, idx),
+        category: sub.category,
+        categoryLabel: getSubCategoryLabel(sub.category),
+        amount: sub.amount,
+        intervalMonths: sub.intervalMonths,
+        startMonth: sub.startMonth,
+        autoRenew: sub.autoRenew !== false,
+        paused: Boolean(sub.paused)
+      };
+      if (st) {
+        entry.monthlyEquivalent = st.monthlyEquivalent;
+        entry.annualEquivalent = st.annualEquivalent;
+        entry.isPaymentMonth = st.isPaymentMonth;
+        entry.isCovered = st.isCovered;
+        entry.isExpired = st.isExpired;
+        if (st.intervalMonths > 1) {
+          entry.cycleStart = st.cycleStart;
+          entry.cycleEnd = st.cycleEnd;
+          entry.monthInCycle = st.monthInCycle;
+          entry.totalMonths = st.totalMonths;
+        }
+        if (st.nextPaymentMonth) entry.nextPaymentMonth = st.nextPaymentMonth;
+      }
+      // Nunca exponemos notes privadas
+      return entry;
+    });
+
+    const out = {
+      ok: true,
+      referenceMonth: refMonth,
+      summary: {
+        monthlyProratedTotal: summary.monthlyTotal,
+        annualEstimatedTotal: summary.annualTotal,
+        referenceMonthCashflow: summary.currentMonthCashflow,
+        activeCount: summary.activeCount,
+        pausedCount: summary.pausedCount,
+        expiredCount: summary.expiredCount,
+        byCategoryMonthly: summary.byCategory,
+        pctByCategory: summary.pctRounded
+      },
+      matchedCount: filtered.length,
+      returnedCount: itemsOut.length,
+      subscriptions: itemsOut
+    };
+
+    if (hasExplicitMonth && S?.getMonthBreakdown) {
+      const bd = S.getMonthBreakdown(allSubs, refMonth);
+      out.monthBreakdown = {
+        yearMonth: refMonth,
+        totalDue: bd.totalDue,
+        totalProrated: bd.totalProrated,
+        paymentsDue: bd.paymentsDue.map(({ sub, status }, i) => ({
+          id: sub.id,
+          name: getSafeName(sub, i),
+          amount: status.amount,
+          monthlyEquivalent: status.monthlyEquivalent,
+          intervalMonths: status.intervalMonths,
+          cycleEnd: status.cycleEnd
+        })),
+        coveredFromEarlier: bd.coveredFromEarlier.map(({ sub, status }, i) => ({
+          id: sub.id,
+          name: getSafeName(sub, i),
+          amountPaid: status.amount,
+          monthlyEquivalent: status.monthlyEquivalent,
+          cycleStart: status.cycleStart,
+          cycleEnd: status.cycleEnd,
+          monthInCycle: status.monthInCycle,
+          totalMonths: status.totalMonths
+        }))
+      };
+    }
+
+    return out;
+  }
+
+  function buildCreateSubscriptionProposal(state, args = {}) {
+    const name = typeof args.name === 'string' ? args.name.trim().slice(0, 80) : '';
+    if (!name) return { ok: false, error: 'Falta el nombre de la suscripción o gasto fijo.' };
+
+    const amount = Number(args.amount);
+    if (!Number.isFinite(amount) || amount < 0 || amount > 1e9) {
+      return { ok: false, error: 'El importe debe ser un número válido mayor o igual a 0.' };
+    }
+
+    const rawInterval = args.intervalMonths !== undefined && args.intervalMonths !== null && args.intervalMonths !== ''
+      ? Math.round(Number(args.intervalMonths))
+      : 1;
+    if (!Number.isFinite(rawInterval) || rawInterval < 1 || rawInterval > 24) {
+      return { ok: false, error: 'La periodicidad (intervalMonths) debe estar entre 1 y 24 meses.' };
+    }
+
+    const S = MP.subscriptions;
+    const defaultYm = S?.getCurrentYearMonth ? S.getCurrentYearMonth() : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+    const rawStart = typeof args.startMonth === 'string' ? args.startMonth.trim() : '';
+    if (rawStart && !MP.storage.isValidYearMonth(rawStart)) {
+      return { ok: false, error: 'El mes de inicio (startMonth) debe tener formato YYYY-MM válido (ej: "2026-01").' };
+    }
+    const startMonth = rawStart || defaultYm;
+
+    const rawCat = typeof args.category === 'string' ? args.category.trim().toLowerCase() : '';
+    const category = VALID_SUB_CATEGORIES.includes(rawCat) ? rawCat : inferSubscriptionCategory(name);
+    const autoRenew = args.autoRenew !== false;
+    const notes = typeof args.notes === 'string' ? args.notes.trim().slice(0, 200) : '';
+
+    const normalized = MP.storage.normalizeSubscription({
+      id: MP.utils.generateId('sub'),
+      name,
+      amount: MP.utils.roundMoney(amount),
+      intervalMonths: rawInterval,
+      startMonth,
+      autoRenew,
+      category,
+      paused: false,
+      notes: notes || undefined,
+      createdAt: Date.now()
+    });
+
+    const periodText = formatSubIntervalText(normalized.intervalMonths, normalized.autoRenew);
+    return {
+      ok: true,
+      proposal: {
+        id: MP.utils.generateId('act'),
+        type: 'sub-create',
+        status: 'pending',
+        summary: `Añadir ${normalized.name} (${periodText}) · ${MP.utils.formatCurrency(normalized.amount)}`,
+        payload: {
+          subscription: normalized
+        }
+      }
+    };
+  }
+
+  function buildUpdateSubscriptionProposal(state, args = {}, options = {}) {
+    const anonymizeNames = Boolean(options?.anonymizeNames);
+    const matches = findMatchingSubscriptions(state, args.subId, args.nameMatch);
+    if (matches.length === 0) {
+      return { ok: false, error: 'No encontré ninguna suscripción que coincida con ese nombre o ID.' };
+    }
+    if (matches.length > 1) {
+      const namesHint = anonymizeNames
+        ? ''
+        : ` (${matches.slice(0, 4).map((m) => m.name).join(', ')})`;
+      return {
+        ok: false,
+        error: `Hay ${matches.length} suscripciones coincidentes${namesHint}. Pide al usuario que especifique cuál actualizar.`
+      };
+    }
+
+    const existing = matches[0];
+    const updates = args.updates && typeof args.updates === 'object' ? args.updates : {};
+    const mergedRaw = { ...existing };
+
+    if (typeof updates.name === 'string' && updates.name.trim()) {
+      mergedRaw.name = updates.name.trim().slice(0, 80);
+    }
+    if (updates.amount !== undefined && updates.amount !== null && updates.amount !== '') {
+      const nextAmt = Number(updates.amount);
+      if (!Number.isFinite(nextAmt) || nextAmt < 0 || nextAmt > 1e9) {
+        return { ok: false, error: 'El nuevo importe debe ser un número válido mayor o igual a 0.' };
+      }
+      mergedRaw.amount = MP.utils.roundMoney(nextAmt);
+    }
+    if (updates.intervalMonths !== undefined && updates.intervalMonths !== null && updates.intervalMonths !== '') {
+      const nextInt = Math.round(Number(updates.intervalMonths));
+      if (!Number.isFinite(nextInt) || nextInt < 1 || nextInt > 24) {
+        return { ok: false, error: 'La periodicidad (intervalMonths) debe estar entre 1 y 24 meses.' };
+      }
+      mergedRaw.intervalMonths = nextInt;
+    }
+    if (typeof updates.startMonth === 'string' && updates.startMonth.trim()) {
+      const nextYm = updates.startMonth.trim();
+      if (!MP.storage.isValidYearMonth(nextYm)) {
+        return { ok: false, error: 'El mes de pago/inicio debe tener formato YYYY-MM válido.' };
+      }
+      mergedRaw.startMonth = nextYm;
+    }
+    if (typeof updates.autoRenew === 'boolean') {
+      mergedRaw.autoRenew = updates.autoRenew;
+    }
+    if (typeof updates.category === 'string' && updates.category.trim()) {
+      const nextCat = updates.category.trim().toLowerCase();
+      if (!VALID_SUB_CATEGORIES.includes(nextCat)) {
+        return { ok: false, error: `Categoría de suscripción inválida. Usa: ${VALID_SUB_CATEGORIES.join(', ')}.` };
+      }
+      mergedRaw.category = nextCat;
+    }
+    if (typeof updates.paused === 'boolean') {
+      mergedRaw.paused = updates.paused;
+    }
+    if (typeof updates.notes === 'string') {
+      mergedRaw.notes = updates.notes.trim().slice(0, 200) || undefined;
+    }
+
+    const normalized = MP.storage.normalizeSubscription(mergedRaw);
+    const diff = computeSubscriptionDiff(existing, normalized);
+    if (Object.keys(diff).length === 0) {
+      return { ok: false, error: 'No hay cambios distintos respecto a la suscripción actual.' };
+    }
+
+    let changeDesc = `${Object.keys(diff).length} campo(s) actualizado(s)`;
+    if (diff.amount) {
+      changeDesc = `${MP.utils.formatCurrency(diff.amount.from)} → ${MP.utils.formatCurrency(diff.amount.to)}`;
+    } else if (diff.paused && Object.keys(diff).length === 1) {
+      changeDesc = diff.paused.to ? 'Pausar suscripción' : 'Reactivar suscripción';
+    } else if (diff.startMonth && Object.keys(diff).length === 1) {
+      changeDesc = `Renovar desde ${formatSubMonthLabel(diff.startMonth.to)}`;
+    }
+
+    return {
+      ok: true,
+      proposal: {
+        id: MP.utils.generateId('act'),
+        type: 'sub-update',
+        status: 'pending',
+        summary: `Actualizar ${existing.name}: ${changeDesc}`,
+        payload: {
+          subId: existing.id,
+          subName: existing.name,
+          nextSub: normalized
+        },
+        diff
+      }
+    };
+  }
+
+  function buildDeleteSubscriptionProposal(state, args = {}, options = {}) {
+    const anonymizeNames = Boolean(options?.anonymizeNames);
+    const matches = findMatchingSubscriptions(state, args.subId, args.nameMatch);
+    if (matches.length === 0) {
+      return { ok: false, error: 'No encontré ninguna suscripción para eliminar con ese nombre o ID.' };
+    }
+    if (matches.length > 1) {
+      const namesHint = anonymizeNames
+        ? ''
+        : ` (${matches.slice(0, 4).map((m) => m.name).join(', ')})`;
+      return {
+        ok: false,
+        error: `Hay ${matches.length} suscripciones coincidentes${namesHint}. Especifica cuál eliminar.`
+      };
+    }
+    const target = matches[0];
+    return {
+      ok: true,
+      proposal: {
+        id: MP.utils.generateId('act'),
+        type: 'sub-delete',
+        status: 'pending',
+        summary: `Eliminar ${target.name} (${formatSubIntervalText(target.intervalMonths, target.autoRenew)}) · ${MP.utils.formatCurrency(target.amount)}`,
+        payload: {
+          subId: target.id,
+          subName: target.name,
+          category: target.category,
+          amount: target.amount,
+          intervalMonths: target.intervalMonths,
+          autoRenew: target.autoRenew !== false
+        }
+      }
+    };
+  }
+
+  function rebuildActionFromEditedSubscription(state, action, editedSub) {
+    if (!action || !editedSub) return action;
+    const normalized = MP.storage.normalizeSubscription(editedSub);
+
+    if (action.type === 'sub-create') {
+      action.payload = { subscription: normalized };
+      action.summary = `Añadir ${normalized.name} (${formatSubIntervalText(normalized.intervalMonths, normalized.autoRenew)}) · ${MP.utils.formatCurrency(normalized.amount)}`;
+      return action;
+    }
+
+    if (action.type === 'sub-update') {
+      const existing = (state.subscriptions || []).find((s) => s.id === action.payload?.subId);
+      const nextDiff = existing ? computeSubscriptionDiff(existing, normalized) : (action.diff || {});
+      let changeDesc = `${Math.max(1, Object.keys(nextDiff).length)} campo(s) actualizado(s)`;
+      if (nextDiff.amount) {
+        changeDesc = `${MP.utils.formatCurrency(nextDiff.amount.from)} → ${MP.utils.formatCurrency(nextDiff.amount.to)}`;
+      } else if (nextDiff.paused && Object.keys(nextDiff).length === 1) {
+        changeDesc = nextDiff.paused.to ? 'Pausar suscripción' : 'Reactivar suscripción';
+      } else if (nextDiff.startMonth && Object.keys(nextDiff).length === 1) {
+        changeDesc = `Renovar desde ${formatSubMonthLabel(nextDiff.startMonth.to)}`;
+      }
+      action.payload = {
+        ...action.payload,
+        nextSub: normalized
+      };
+      action.diff = nextDiff;
+      action.summary = `Actualizar ${existing?.name || normalized.name}: ${changeDesc}`;
+      return action;
+    }
+
+    return action;
+  }
+
   function applyProposedAction(state, proposal) {
     if (!proposal || typeof proposal !== 'object') {
       return { ok: false, error: 'Acción inválida.' };
@@ -1308,6 +1740,47 @@
       return { ok: true, toast: `Etiqueta «${tag}» eliminada.` };
     }
 
+    if (proposal.type === 'sub-create') {
+      const sub = proposal.payload?.subscription;
+      if (!sub || !sub.name) return { ok: false, error: 'Datos de la nueva suscripción incompletos.' };
+      const freshSub = MP.storage.normalizeSubscription({
+        ...sub,
+        id: MP.utils.generateId('sub'),
+        createdAt: Date.now()
+      });
+      state.subscriptions = [...(state.subscriptions || []), freshSub];
+      return { ok: true, toast: `Suscripción añadida: ${freshSub.name}` };
+    }
+
+    if (proposal.type === 'sub-update') {
+      const subId = proposal.payload?.subId;
+      const nextSub = proposal.payload?.nextSub;
+      const list = Array.isArray(state.subscriptions) ? state.subscriptions : [];
+      const idx = list.findIndex((s) => s.id === subId);
+      if (idx === -1 || !nextSub) {
+        return { ok: false, error: 'La suscripción ya no existe.' };
+      }
+      const normalized = MP.storage.normalizeSubscription({
+        ...nextSub,
+        id: list[idx].id,
+        createdAt: list[idx].createdAt
+      });
+      const copy = list.slice();
+      copy[idx] = normalized;
+      state.subscriptions = copy;
+      return { ok: true, toast: `Suscripción actualizada: ${normalized.name}` };
+    }
+
+    if (proposal.type === 'sub-delete') {
+      const subId = proposal.payload?.subId;
+      const list = Array.isArray(state.subscriptions) ? state.subscriptions : [];
+      if (!list.some((s) => s.id === subId)) {
+        return { ok: false, error: 'La suscripción ya había sido eliminada.' };
+      }
+      state.subscriptions = list.filter((s) => s.id !== subId);
+      return { ok: true, toast: `Suscripción eliminada: ${proposal.payload?.subName || 'suscripción'}` };
+    }
+
     return { ok: false, error: 'Tipo de acción no soportado.' };
   }
 
@@ -1381,6 +1854,32 @@
               limite: {
                 type: 'INTEGER',
                 description: 'Número de snapshots recientes a leer (1 a 12, por defecto 6)'
+              }
+            }
+          }
+        },
+        {
+          name: 'consultar_suscripciones',
+          description: 'Lee las suscripciones y gastos fijos recurrentes o bonos (1 a 24 meses): coste mensual prorrateado, coste anual estimado, estado de vigencia y cobros/cubiertos de un mes concreto (sin notas privadas). Úsala cuando el usuario pregunte cuánto gasta en suscripciones o qué le toca pagar en un mes.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              categoria: {
+                type: 'STRING',
+                enum: VALID_SUB_CATEGORIES,
+                description: 'Categoría opcional de suscripción (streaming, software, salud, hogar, seguros, otros)'
+              },
+              consulta: {
+                type: 'STRING',
+                description: 'Texto corto de búsqueda por nombre (ej: "netflix", "gimnasio", "seguro")'
+              },
+              mes: {
+                type: 'STRING',
+                description: 'Mes concreto YYYY-MM (ej: "2026-01") para obtener cobros reales y pagos cubiertos en ese mes'
+              },
+              incluirPausadas: {
+                type: 'BOOLEAN',
+                description: 'Si incluir suscripciones pausadas (por defecto true)'
               }
             }
           }
@@ -1567,6 +2066,59 @@
               date: { type: 'STRING', description: 'Fecha YYYY-MM-DD (por defecto hoy)' }
             }
           }
+        },
+        {
+          name: 'proponer_crear_suscripcion',
+          description: 'Propone añadir una nueva suscripción, gasto fijo recurrente o bono periódico de 1 a 24 meses (ej: Netflix mensual, gimnasio 200 € cada 6 meses, seguro anual). Muestra tarjeta editable de confirmación antes de guardar. Si el usuario ya te dio los datos, llama directamente SIN consultar datos previos.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              name: { type: 'STRING', description: 'Nombre del servicio o gasto fijo (ej: "Netflix", "Gimnasio Basic-Fit", "Seguro Coche")' },
+              amount: { type: 'NUMBER', description: 'Importe del pago en euros (>= 0)' },
+              intervalMonths: { type: 'INTEGER', description: 'Periodicidad o duración en meses (1 a 24; 1=mensual, 3=trimestral, 6=semestral, 12=anual)' },
+              startMonth: { type: 'STRING', description: 'Mes de pago o inicio en formato YYYY-MM (por defecto el mes actual)' },
+              autoRenew: { type: 'BOOLEAN', description: 'true si se renueva automáticamente cada N meses; false si es un bono o pago manual con vigencia limitada' },
+              category: { type: 'STRING', enum: VALID_SUB_CATEGORIES, description: 'Categoría (streaming, software, salud, hogar, seguros, otros)' },
+              notes: { type: 'STRING', description: 'Nota opcional hasta 200 caracteres (ej: "Compartido", "Cuenta BBVA")' }
+            },
+            required: ['name', 'amount']
+          }
+        },
+        {
+          name: 'proponer_actualizar_suscripcion',
+          description: 'Propone modificar una suscripción o gasto fijo existente: cambiar importe, periodicidad (1-24 meses), mes de inicio/renovación, categoría, pasar a bono manual o pausar/reactivar (paused: true/false). Muestra tarjeta editable antes de guardar.',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              subId: { type: 'STRING', description: 'ID exacto de la suscripción si se consultó previamente' },
+              nameMatch: { type: 'STRING', description: 'Nombre de la suscripción a actualizar si no tienes subId' },
+              updates: {
+                type: 'OBJECT',
+                properties: {
+                  name: { type: 'STRING', description: 'Nuevo nombre' },
+                  amount: { type: 'NUMBER', description: 'Nuevo importe en euros' },
+                  intervalMonths: { type: 'INTEGER', description: 'Nueva periodicidad en meses (1-24)' },
+                  startMonth: { type: 'STRING', description: 'Nuevo mes de pago/inicio YYYY-MM (útil también para renovar un bono)' },
+                  autoRenew: { type: 'BOOLEAN', description: 'true para renovación automática; false para bono/pago manual' },
+                  category: { type: 'STRING', enum: VALID_SUB_CATEGORIES, description: 'Nueva categoría' },
+                  paused: { type: 'BOOLEAN', description: 'true para pausar la suscripción; false para reactivarla' },
+                  notes: { type: 'STRING', description: 'Nueva nota ("" para borrarla)' }
+                }
+              }
+            },
+            required: ['updates']
+          }
+        },
+        {
+          name: 'proponer_eliminar_suscripcion',
+          description: 'Propone eliminar una suscripción o gasto fijo existente (muestra tarjeta roja de confirmación antes de borrar).',
+          parameters: {
+            type: 'OBJECT',
+            properties: {
+              subId: { type: 'STRING', description: 'ID exacto de la suscripción si se conoce' },
+              nameMatch: { type: 'STRING', description: 'Nombre de la suscripción a eliminar' }
+            }
+          }
         }
       );
     }
@@ -1591,6 +2143,8 @@
       '- Si el usuario pide actualizar la fecha de activos/elementos a hoy, usa SIEMPRE proponer_actualizar_fechas (NUNCA proponer_guardar_snapshot).',
       '- Usa proponer_guardar_snapshot SOLO si pide explícitamente guardar un snapshot, foto o histórico.',
       '- Si pide cambiar su meta/objetivo de patrimonio, usa proponer_actualizar_objetivo.',
+      '- SUSCRIPCIONES Y GASTOS FIJOS: los servicios periódicos (Netflix, Spotify, IA, fibra, seguros anuales, bonos de gimnasio cada N meses) se gestionan SIEMPRE con consultar_suscripciones y proponer_*_suscripcion (NUNCA como activos ni pasivos). No alteran el balance neto ni los snapshots. Para pausar, reactivar o renovar una suscripción usa proponer_actualizar_suscripcion.',
+      '- Si el usuario pide crear o cambiar varias suscripciones a la vez, emite todas las llamadas proponer_*_suscripcion juntas en el MISMO turno.',
       '- Si en el historial previo aparece [Estado de propuestas: ...], ten en cuenta qué tarjetas ya fueron confirmadas o descartadas por el usuario.',
       '- NUNCA digas al usuario que pulse «Confirmar» en una tarjeta si NO has invocado realmente una herramienta proponer_* en este mismo turno.'
     ];
@@ -1802,6 +2356,76 @@
       };
     }
 
+    if (name === 'consultar_suscripciones') {
+      if (!allowReadPortfolio) {
+        return { response: { ok: false, error: 'Permiso de lectura desactivado en Ajustes.' }, accessedScope: null, proposal: null };
+      }
+      const res = readSubscriptionsData(state, args, { anonymizeNames });
+      const parts = ['Suscripciones'];
+      if (args?.mes && MP.storage.isValidYearMonth(String(args.mes).trim())) {
+        parts.push(formatSubMonthLabel(String(args.mes).trim()));
+      } else if (args?.categoria && VALID_SUB_CATEGORIES.includes(String(args.categoria).trim().toLowerCase())) {
+        parts.push(getSubCategoryLabel(String(args.categoria).trim().toLowerCase()));
+      } else if (args?.consulta) {
+        parts.push(`"${String(args.consulta).trim().slice(0, 20)}"`);
+      }
+      return {
+        response: res,
+        accessedScope: parts.join(' · '),
+        proposal: null
+      };
+    }
+
+    if (name === 'proponer_crear_suscripcion') {
+      if (!allowActions) {
+        return { response: { ok: false, error: 'Permiso para proponer cambios desactivado en Ajustes.' }, accessedScope: null, proposal: null };
+      }
+      const res = buildCreateSubscriptionProposal(state, args);
+      return {
+        response: res.ok
+          ? { ok: true, pendingConfirmation: true, summary: res.proposal.summary }
+          : { ok: false, error: res.error },
+        accessedScope: null,
+        proposal: res.ok ? res.proposal : null
+      };
+    }
+
+    if (name === 'proponer_actualizar_suscripcion') {
+      if (!allowActions) {
+        return { response: { ok: false, error: 'Permiso para proponer cambios desactivado en Ajustes.' }, accessedScope: null, proposal: null };
+      }
+      const res = buildUpdateSubscriptionProposal(state, args, { anonymizeNames });
+      return {
+        response: res.ok
+          ? {
+            ok: true,
+            pendingConfirmation: true,
+            summary: anonymizeNames ? 'Actualización de suscripción propuesta (pendiente de confirmación).' : res.proposal.summary
+          }
+          : { ok: false, error: res.error },
+        accessedScope: res.ok ? `1 suscripción (${res.proposal.payload.subName})` : null,
+        proposal: res.ok ? res.proposal : null
+      };
+    }
+
+    if (name === 'proponer_eliminar_suscripcion') {
+      if (!allowActions) {
+        return { response: { ok: false, error: 'Permiso para proponer cambios desactivado en Ajustes.' }, accessedScope: null, proposal: null };
+      }
+      const res = buildDeleteSubscriptionProposal(state, args, { anonymizeNames });
+      return {
+        response: res.ok
+          ? {
+            ok: true,
+            pendingConfirmation: true,
+            summary: anonymizeNames ? 'Eliminación de suscripción propuesta (pendiente de confirmación).' : res.proposal.summary
+          }
+          : { ok: false, error: res.error },
+        accessedScope: res.ok ? `1 suscripción (${res.proposal.payload.subName})` : null,
+        proposal: res.ok ? res.proposal : null
+      };
+    }
+
     return {
       response: { ok: false, error: `Herramienta desconocida: ${name}` },
       accessedScope: null,
@@ -1858,10 +2482,12 @@
 
   MP.aiTools = {
     VALID_CATEGORIES,
+    VALID_SUB_CATEGORIES,
     evaluateMathExpression,
     readSummaryTotals,
     searchPortfolioItems,
     readHistorySnapshots,
+    readSubscriptionsData,
     getToolDeclarations,
     toStandardJsonSchema,
     getAnthropicTools,
@@ -1869,6 +2495,7 @@
     buildSystemInstruction,
     executeToolCall,
     applyProposedAction,
-    rebuildActionFromEditedItem
+    rebuildActionFromEditedItem,
+    rebuildActionFromEditedSubscription
   };
 })();

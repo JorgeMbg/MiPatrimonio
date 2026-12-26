@@ -397,6 +397,8 @@
   let activeAllSort = 'monthly-desc';
   let subLogoPreviewTimer = null;
   let savingSub = false;
+  let draftSaveCallback = null;
+  let draftSaveAndApplyCallback = null;
 
   const $ = (id) => document.getElementById(id);
 
@@ -417,6 +419,8 @@
     clearTimeout(subLogoPreviewTimer);
     subLogoPreviewTimer = null;
     savingSub = false;
+    draftSaveCallback = null;
+    draftSaveAndApplyCallback = null;
   }
 
   function clearDomForLock() {
@@ -990,63 +994,95 @@
     }
   }
 
-  function openSubscriptionModal(subId = null) {
-    if (!host) return;
-    const state = host.getState();
-    const subs = Array.isArray(state.subscriptions) ? state.subscriptions : [];
-    const existing = subId ? subs.find((s) => s.id === subId) : null;
-    const isEdit = Boolean(existing);
-
+  function populateSubscriptionModalFields(sub, { title, saveLabel, showQuickCatalog, showPaused, showDelete, showRenew, showDraftActions, fieldId }) {
     const modalTitle = $('sub-modal-title');
     const saveBtn = $('btn-save-sub');
-    if (modalTitle) modalTitle.textContent = isEdit ? 'Editar suscripción' : 'Nueva suscripción';
-    if (saveBtn) saveBtn.textContent = isEdit ? 'Guardar' : 'Añadir';
+    if (modalTitle) modalTitle.textContent = title;
+    if (saveBtn) saveBtn.textContent = saveLabel;
 
-    $('sub-id').value = isEdit ? existing.id : '';
-    $('sub-name').value = isEdit ? existing.name : '';
-    $('sub-amount').value = isEdit ? String(existing.amount) : '';
-    const initInterval = isEdit ? existing.intervalMonths : 1;
+    $('sub-id').value = fieldId || '';
+    $('sub-name').value = sub?.name || '';
+    $('sub-amount').value = sub && sub.amount !== undefined && sub.amount !== null ? String(sub.amount) : '';
+    const initInterval = sub?.intervalMonths || 1;
     $('sub-interval').value = String(initInterval);
     syncIntervalChips(initInterval);
 
-    const initYm = isEdit ? existing.startMonth : selectedMonth;
+    const initYm = sub?.startMonth || selectedMonth;
     const { year, month } = parseYearMonth(initYm);
     $('sub-start-month-select').value = String(month).padStart(2, '0');
     populateYearOptions(year);
 
-    $('sub-category').value = isEdit ? existing.category : 'streaming';
-    $('sub-auto-renew').checked = isEdit ? existing.autoRenew !== false : true;
-    $('sub-paused').checked = isEdit ? Boolean(existing.paused) : false;
-    $('sub-notes').value = isEdit ? (existing.notes || '') : '';
+    $('sub-category').value = sub?.category || 'streaming';
+    $('sub-auto-renew').checked = sub ? sub.autoRenew !== false : true;
+    $('sub-paused').checked = Boolean(sub?.paused);
+    $('sub-notes').value = sub?.notes || '';
 
-    $('sub-quick-catalog-wrap')?.classList.toggle('hidden', isEdit);
-    if (!isEdit) renderQuickCatalogChips();
+    $('sub-quick-catalog-wrap')?.classList.toggle('hidden', !showQuickCatalog);
+    if (showQuickCatalog) renderQuickCatalogChips();
 
-    $('sub-paused-wrap')?.classList.toggle('hidden', !isEdit);
-    $('sub-delete-wrap')?.classList.toggle('hidden', !isEdit);
-
-    // Mostrar botón rápido Renovar si es un bono no automático vencido o en su último mes
-    const renewWrap = $('sub-renew-wrap');
-    if (renewWrap) {
-      let showRenew = false;
-      if (isEdit && !existing.paused && existing.autoRenew === false) {
-        const stNow = getSubscriptionStatusInMonth(existing, getCurrentYearMonth());
-        showRenew = stNow.isExpired || stNow.isLastMonth;
-      }
-      renewWrap.classList.toggle('hidden', !showRenew);
-    }
+    $('sub-paused-wrap')?.classList.toggle('hidden', !showPaused);
+    $('sub-delete-wrap')?.classList.toggle('hidden', !showDelete);
+    $('sub-renew-wrap')?.classList.toggle('hidden', !showRenew);
+    $('sub-draft-actions-wrap')?.classList.toggle('hidden', !showDraftActions);
 
     updateModalAutoRenewHelper();
     updateNotesCounter();
     updateModalLiveMetrics();
     updateModalLogoPreview(true);
+  }
+
+  function openSubscriptionModal(subId = null) {
+    if (!host) return;
+    draftSaveCallback = null;
+    draftSaveAndApplyCallback = null;
+    const state = host.getState();
+    const subs = Array.isArray(state.subscriptions) ? state.subscriptions : [];
+    const existing = subId ? subs.find((s) => s.id === subId) : null;
+    const isEdit = Boolean(existing);
+
+    let showRenew = false;
+    if (isEdit && !existing.paused && existing.autoRenew === false) {
+      const stNow = getSubscriptionStatusInMonth(existing, getCurrentYearMonth());
+      showRenew = stNow.isExpired || stNow.isLastMonth;
+    }
+
+    populateSubscriptionModalFields(existing, {
+      title: isEdit ? 'Editar suscripción' : 'Nueva suscripción',
+      saveLabel: isEdit ? 'Guardar' : 'Añadir',
+      showQuickCatalog: !isEdit,
+      showPaused: isEdit,
+      showDelete: isEdit,
+      showRenew,
+      showDraftActions: false,
+      fieldId: isEdit ? existing.id : ''
+    });
+
     host.openModal('modal-subscription');
     if (!isEdit) {
       setTimeout(() => $('sub-name')?.focus(), 140);
     }
   }
 
-  async function submitSubscriptionForm() {
+  function openDraftSubscriptionModal(draftSub, { title = 'Revisar', saveLabel = 'Guardar', showPaused = false, onSaveDraft = null, onSaveAndApply = null } = {}) {
+    if (!host || !draftSub) return;
+    draftSaveCallback = typeof onSaveDraft === 'function' ? onSaveDraft : null;
+    draftSaveAndApplyCallback = typeof onSaveAndApply === 'function' ? onSaveAndApply : null;
+
+    populateSubscriptionModalFields(draftSub, {
+      title,
+      saveLabel,
+      showQuickCatalog: false,
+      showPaused: Boolean(showPaused || draftSub.paused),
+      showDelete: false,
+      showRenew: false,
+      showDraftActions: Boolean(draftSaveCallback && draftSaveAndApplyCallback),
+      fieldId: draftSub.id || ''
+    });
+
+    host.openModal('modal-subscription');
+  }
+
+  async function submitSubscriptionForm({ applyImmediately = false } = {}) {
     if (!host || savingSub) return;
     const id = $('sub-id').value.trim();
     const name = $('sub-name').value.trim().slice(0, 80);
@@ -1077,6 +1113,38 @@
     }
     if (!storage.isValidYearMonth(startMonth)) {
       host.showToast('Selecciona un mes y año válidos.', 'error');
+      return;
+    }
+
+    const isDraftMode = typeof draftSaveCallback === 'function';
+    if (isDraftMode) {
+      const cb = (applyImmediately === true && typeof draftSaveAndApplyCallback === 'function')
+        ? draftSaveAndApplyCallback
+        : draftSaveCallback;
+      const nextDraft = storage.normalizeSubscription({
+        id: id || utils.generateId('sub'),
+        name,
+        amount: utils.roundMoney(rawAmount),
+        intervalMonths: rawInterval,
+        startMonth,
+        autoRenew,
+        category,
+        paused,
+        notes: notes || undefined,
+        createdAt: Date.now()
+      });
+      savingSub = true;
+      try {
+        draftSaveCallback = null;
+        draftSaveAndApplyCallback = null;
+        host.closeModal('modal-subscription', { deferSwReload: true });
+        await cb(nextDraft);
+        if (typeof host.checkPendingSwReload === 'function') {
+          host.checkPendingSwReload();
+        }
+      } finally {
+        savingSub = false;
+      }
       return;
     }
 
@@ -1338,10 +1406,12 @@
     $('sub-auto-renew')?.addEventListener('change', updateModalAutoRenewHelper);
     $('sub-notes')?.addEventListener('input', updateNotesCounter);
 
-    $('btn-save-sub')?.addEventListener('click', submitSubscriptionForm);
+    $('btn-save-sub')?.addEventListener('click', () => submitSubscriptionForm({ applyImmediately: false }));
+    $('btn-sub-draft-save-only')?.addEventListener('click', () => submitSubscriptionForm({ applyImmediately: false }));
+    $('btn-sub-draft-save-apply')?.addEventListener('click', () => submitSubscriptionForm({ applyImmediately: true }));
     $('form-subscription')?.addEventListener('submit', (e) => {
       e.preventDefault();
-      submitSubscriptionForm();
+      submitSubscriptionForm({ applyImmediately: false });
     });
     $('btn-delete-sub')?.addEventListener('click', () => {
       const id = $('sub-id')?.value.trim();
@@ -1374,6 +1444,7 @@
     bindEvents,
     renderView,
     openModal: openSubscriptionModal,
+    openDraftModal: openDraftSubscriptionModal,
     resetUiState,
     cleanup,
     clearDomForLock

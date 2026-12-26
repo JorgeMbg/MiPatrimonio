@@ -2661,3 +2661,190 @@ test('subscriptions.js, storage.js, logos.js y demo.js v60: prorrateo en céntim
   assert.equal(indexHtml.indexOf('id="modal-confirm"') > indexHtml.indexOf('id="modal-subscription"'), true);
   assert.equal(/\.nav-pill-btn\.is-active\s+span\s*\{[^}]*opacity:\s*1/m.test(stylesCss), true);
 });
+
+test('ai-tools.js, ai-chat.js, ai-store.js y subscriptions.js v63: integración completa IA con Suscripciones (lectura, propuestas, edición, privacidad y lotes)', async () => {
+  let mockHandler = async () => ({ ok: true, status: 200, json: async () => ({}) });
+  const { MP } = loadAppModules({
+    fetchImpl: async (url, opts) => mockHandler(url, opts)
+  });
+
+  // 1. Declaraciones respetan permisos allowReadPortfolio / allowActions en los 3 formatos (Gemini, Anthropic, OpenAI)
+  const readOnlyDecls = MP.aiTools.getToolDeclarations({ allowReadPortfolio: true, allowActions: false });
+  assert.equal(readOnlyDecls.some((d) => d.name === 'consultar_suscripciones'), true);
+  assert.equal(readOnlyDecls.some((d) => d.name === 'proponer_crear_suscripcion'), false);
+
+  const actOnlyAnth = MP.aiTools.getAnthropicTools({ allowReadPortfolio: false, allowActions: true });
+  assert.equal(actOnlyAnth.some((d) => d.name === 'consultar_suscripciones'), false);
+  assert.equal(actOnlyAnth.some((d) => d.name === 'proponer_crear_suscripcion'), true);
+  assert.equal(actOnlyAnth.some((d) => d.name === 'proponer_actualizar_suscripcion'), true);
+  assert.equal(actOnlyAnth.some((d) => d.name === 'proponer_eliminar_suscripcion'), true);
+
+  const fullOai = MP.aiTools.getOpenAiTools({ allowReadPortfolio: true, allowActions: true });
+  assert.equal(fullOai.some((d) => d.function.name === 'consultar_suscripciones'), true);
+
+  // 2. Crear suscripciones sin leer datos (accessedScope: null) + auto-categoría + sin alterar Balance Neto
+  const st = MP.storage.createDefaultState();
+  st.items = [MP.storage.normalizeItem({ id: 'cta_1', name: 'BBVA', category: 'cuentas', value: 10000 })];
+
+  const createGym = MP.aiTools.executeToolCall('proponer_crear_suscripcion', {
+    name: 'Gimnasio Basic-Fit',
+    amount: 200,
+    intervalMonths: 6,
+    startMonth: '2026-01',
+    autoRenew: false,
+    notes: 'Bono privado 6m'
+  }, st, { allowReadPortfolio: true, allowActions: true });
+  assert.equal(createGym.accessedScope, null);
+  assert.equal(createGym.response.ok, true);
+  assert.equal(createGym.proposal.type, 'sub-create');
+  assert.equal(createGym.proposal.payload.subscription.category, 'salud');
+  assert.equal(createGym.proposal.payload.subscription.autoRenew, false);
+
+  // Edición previa de tarjeta sub-create con rebuildActionFromEditedSubscription
+  MP.aiTools.rebuildActionFromEditedSubscription(st, createGym.proposal, {
+    ...createGym.proposal.payload.subscription,
+    amount: 210
+  });
+  assert.equal(createGym.proposal.payload.subscription.amount, 210);
+  assert.equal(createGym.proposal.summary.includes('210,00'), true);
+
+  assert.equal(MP.aiTools.applyProposedAction(st, createGym.proposal).ok, true);
+  assert.equal(st.subscriptions.length, 1);
+  assert.equal(MP.storage.computeSummary(st).totalNet, 10000);
+
+  const createNf = MP.aiTools.executeToolCall('proponer_crear_suscripcion', {
+    name: 'Netflix',
+    amount: 13.99,
+    startMonth: '2026-01'
+  }, st, { allowReadPortfolio: true, allowActions: true });
+  assert.equal(createNf.proposal.payload.subscription.category, 'streaming');
+  assert.equal(MP.aiTools.applyProposedAction(st, createNf.proposal).ok, true);
+
+  // 3. consultar_suscripciones: desglose por mes (Enero vs Marzo), sin exponer notes y con anonymizeNames
+  const readJan = MP.aiTools.executeToolCall('consultar_suscripciones', { mes: '2026-01' }, st, { allowReadPortfolio: true, anonymizeNames: false });
+  assert.equal(readJan.response.ok, true);
+  assert.equal(readJan.accessedScope.includes('Suscripciones'), true);
+  assert.equal(readJan.response.monthBreakdown.totalDue, 223.99);
+  assert.equal(readJan.response.subscriptions.every((s) => s.notes === undefined), true);
+
+  const readMarAnon = MP.aiTools.executeToolCall('consultar_suscripciones', { mes: '2026-03' }, st, { allowReadPortfolio: true, anonymizeNames: true });
+  assert.equal(readMarAnon.response.monthBreakdown.paymentsDue.length, 1);
+  assert.equal(readMarAnon.response.monthBreakdown.coveredFromEarlier.length, 1);
+  assert.equal(JSON.stringify(readMarAnon.response).includes('Basic-Fit'), false);
+  assert.equal(JSON.stringify(readMarAnon.response).includes('Netflix'), false);
+
+  // 4. Actualizar (pausar / cambiar precio / renovar) + desambiguación + anonymizeNames + eliminar
+  const pauseNf = MP.aiTools.executeToolCall('proponer_actualizar_suscripcion', {
+    nameMatch: 'Netflix',
+    updates: { paused: true, amount: 15.99 }
+  }, st, { allowActions: true, anonymizeNames: true });
+  assert.equal(pauseNf.response.ok, true);
+  assert.equal(pauseNf.response.summary.includes('Netflix'), false);
+  assert.equal(pauseNf.proposal.type, 'sub-update');
+  assert.equal(pauseNf.proposal.diff.paused.to, true);
+  assert.equal(pauseNf.proposal.diff.amount.to, 15.99);
+
+  MP.aiTools.rebuildActionFromEditedSubscription(st, pauseNf.proposal, {
+    ...pauseNf.proposal.payload.nextSub,
+    amount: 17.99
+  });
+  assert.equal(pauseNf.proposal.diff.amount.to, 17.99);
+  assert.equal(MP.aiTools.applyProposedAction(st, pauseNf.proposal).ok, true);
+  const nfAfter = st.subscriptions.find((s) => s.name === 'Netflix');
+  assert.equal(nfAfter.paused, true);
+  assert.equal(nfAfter.amount, 17.99);
+
+  // Desambiguación cuando hay 2 suscripciones con nombre similar
+  st.subscriptions.push(MP.storage.normalizeSubscription({ id: 'nf2', name: 'Netflix Extra', amount: 5.99, startMonth: '2026-01', category: 'streaming' }));
+  const ambigSub = MP.aiTools.executeToolCall('proponer_actualizar_suscripcion', {
+    nameMatch: 'netflix',
+    updates: { paused: false }
+  }, st, { allowActions: true });
+  // 'netflix' coincide exacto con 'Netflix'; probemos con un término parcial que matchee ambos
+  assert.equal(ambigSub.response.ok, true);
+  const ambigPartial = MP.aiTools.executeToolCall('proponer_actualizar_suscripcion', {
+    nameMatch: 'netfl',
+    updates: { paused: false }
+  }, st, { allowActions: true });
+  assert.equal(ambigPartial.response.ok, false);
+  assert.equal(ambigPartial.response.error.includes('2 suscripciones coincidentes'), true);
+
+  // Eliminar suscripción
+  const delSub = MP.aiTools.executeToolCall('proponer_eliminar_suscripcion', {
+    subId: 'nf2'
+  }, st, { allowActions: true });
+  assert.equal(delSub.proposal.type, 'sub-delete');
+  assert.equal(MP.aiTools.applyProposedAction(st, delSub.proposal).ok, true);
+  assert.equal(st.subscriptions.some((s) => s.id === 'nf2'), false);
+
+  // 5. Turno end-to-end en ai-chat.js creando 2 suscripciones juntas en el mismo turno (cero lectura)
+  let step = 0;
+  mockHandler = async () => {
+    step += 1;
+    if (step === 1) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{
+            content: {
+              role: 'model',
+              parts: [
+                { functionCall: { name: 'proponer_crear_suscripcion', args: { name: 'Spotify', amount: 11.99 } } },
+                { functionCall: { name: 'proponer_crear_suscripcion', args: { name: 'Seguro Coche', amount: 480, intervalMonths: 12, startMonth: '2026-05' } } }
+              ]
+            }
+          }]
+        })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{
+          content: {
+            role: 'model',
+            parts: [{ text: 'He preparado las dos tarjetas de suscripción para confirmar.' }]
+          }
+        }]
+      })
+    };
+  };
+
+  const turn = await MP.aiChat.runAiTurn({
+    userText: 'Apúntame Spotify 11,99 €/mes y el seguro del coche 480 € al año en mayo',
+    historyMessages: [],
+    state: st,
+    settings: {
+      provider: 'gemini',
+      apiKey: 'AIzaTest',
+      model: 'gemini-2.5-flash',
+      fallbackModel: 'gemini-2.5-flash-lite',
+      autoFallback: false,
+      allowReadPortfolio: true,
+      allowActions: true
+    }
+  });
+  assert.equal(turn.privacyUsedData, false);
+  assert.equal(turn.actions.length, 2);
+  assert.equal(turn.actions[0].type, 'sub-create');
+  assert.equal(turn.actions[1].type, 'sub-create');
+  assert.equal(turn.actions[1].payload.subscription.category, 'seguros');
+
+  // 6. formatAccessedScopesLabel compacta múltiples suscripciones y ai-store cifra tarjetas sub-*
+  assert.equal(
+    MP.aiChat.formatAccessedScopesLabel(['1 suscripción (Netflix)', '1 suscripción (Spotify)', '1 suscripción (DAZN)']),
+    'Consultó: 3 suscripciones'
+  );
+  await MP.auth.setupPin('246810');
+  const vKey = MP.auth.getVaultKey();
+  const encChat = await MP.aiStore.encryptRecordPayload({
+    id: 'chat_subs',
+    title: 'Suscripciones',
+    messages: [{ role: 'assistant', text: 'Tarjetas listas', actions: turn.actions }]
+  }, vKey);
+  const decChat = await MP.aiStore.decryptRecordPayload(encChat, vKey);
+  assert.equal(decChat.messages[0].actions.length, 2);
+  assert.equal(decChat.messages[0].actions[0].type, 'sub-create');
+});
