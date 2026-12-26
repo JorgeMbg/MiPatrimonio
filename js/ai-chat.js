@@ -1318,7 +1318,7 @@
           if (field === 'amount') return utils.formatCurrency(v);
           if (field === 'intervalMonths') return Number(v) === 1 ? '1 mes' : `${v} meses`;
           if (field === 'startMonth') return S?.formatYearMonthShort ? S.formatYearMonthShort(v) : String(v);
-          if (field === 'autoRenew') return v ? 'Automática' : 'Bono / manual';
+          if (field === 'autoRenew') return v ? 'Automático' : 'Manual';
           if (field === 'paused') return v ? 'Pausada' : 'Activa';
           return String(v);
         };

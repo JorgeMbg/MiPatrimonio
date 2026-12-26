@@ -4308,13 +4308,20 @@ html.is-ia-view .app-main {
   max-width: 320px;
 }
 
+#sub-month-view,
+#sub-all-view {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
 .sub-month-summary-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 6px 12px;
-  margin-bottom: 14px;
+  margin-bottom: -6px;
   padding: 0 2px;
 }
 
@@ -4336,10 +4343,11 @@ html.is-ia-view .app-main {
   cursor: pointer;
 }
 
-.sub-title-line {
+.sub-meta-row {
   display: flex;
   align-items: center;
   gap: 6px;
+  margin-top: 4px;
   min-width: 0;
 }
 
@@ -4360,11 +4368,20 @@ html.is-ia-view .app-main {
   align-items: center;
   padding: 2px 7px;
   border-radius: var(--radius-pill);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
-  background: rgba(16, 185, 129, 0.15);
-  color: var(--positive);
+  letter-spacing: 0.1px;
   flex-shrink: 0;
+}
+
+.sub-kind-pill.is-auto {
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.sub-kind-pill.is-manual {
+  background: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
 }
 
 .sub-row-subval {

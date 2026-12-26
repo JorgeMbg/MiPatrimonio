@@ -594,7 +594,7 @@
         autoRenew: false,
         category: 'salud',
         paused: false,
-        notes: 'Bono 6 meses sin autorrenovación',
+        notes: 'Pago semestral · renovación manual',
         createdAt: nextCreated()
       },
       {

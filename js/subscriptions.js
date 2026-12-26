@@ -134,11 +134,11 @@
 
   function formatIntervalLabel(intervalMonths, autoRenew = true) {
     const n = Math.max(1, Math.min(24, Math.round(Number(intervalMonths) || 1)));
-    if (n === 1) return autoRenew ? 'Mensual' : 'Pago único (1 mes)';
-    if (n === 12) return autoRenew ? 'Anual' : 'Bono 12 meses';
-    if (n === 6) return autoRenew ? 'Cada 6 meses' : 'Bono 6 meses';
-    if (n === 3) return autoRenew ? 'Trimestral' : 'Bono 3 meses';
-    return autoRenew ? `Cada ${n} meses` : `Bono ${n} meses`;
+    if (n === 1) return autoRenew ? 'Mensual' : '1 mes';
+    if (n === 12) return autoRenew ? 'Anual' : '12 meses';
+    if (n === 6) return autoRenew ? 'Cada 6 meses' : '6 meses';
+    if (n === 3) return autoRenew ? 'Trimestral' : '3 meses';
+    return autoRenew ? `Cada ${n} meses` : `${n} meses`;
   }
 
   function computeEquivalentCents(amount, intervalMonths) {
@@ -485,40 +485,41 @@
 
     let rightPrimary = '';
     let rightSecondary = '';
-    let metaLine = '';
+    let metaText = '';
 
     if (mode === 'payment') {
       rightPrimary = utils.formatCurrency(status.amount, discreet);
       rightSecondary = isMulti
         ? `${utils.formatCurrency(status.monthlyEquivalent, discreet)}/mes`
         : 'Mensual';
-      metaLine = isMulti
-        ? `${formatIntervalLabel(status.intervalMonths, status.autoRenew)} · ${formatCycleRange(status.cycleStart, status.cycleEnd)}`
+      metaText = isMulti
+        ? formatIntervalLabel(status.intervalMonths, status.autoRenew)
         : catMeta.shortTitle;
     } else if (mode === 'covered') {
+      const paidMonthOnly = formatYearMonthShort(status.cycleStart, parseYearMonth(status.cycleStart).year);
       rightPrimary = `${utils.formatCurrency(status.monthlyEquivalent, discreet)}/mes`;
-      rightSecondary = `Pagado en ${formatYearMonthShort(status.cycleStart)} (${utils.formatCurrency(status.amount, discreet)})`;
-      metaLine = `${formatIntervalLabel(status.intervalMonths, status.autoRenew)} · Cubre ${formatCycleRange(status.cycleStart, status.cycleEnd)}`;
+      rightSecondary = `${utils.formatCurrency(status.amount, discreet)} en ${paidMonthOnly}`;
+      metaText = formatIntervalLabel(status.intervalMonths, status.autoRenew);
     } else if (mode === 'expired') {
       rightPrimary = utils.formatCurrency(status.amount, discreet);
-      rightSecondary = `Venció en ${formatYearMonthShort(status.cycleEnd)}`;
-      metaLine = `${formatIntervalLabel(status.intervalMonths, false)} · ${formatCycleRange(status.cycleStart, status.cycleEnd)}`;
+      rightSecondary = `Venció ${formatYearMonthShort(status.cycleEnd)}`;
+      metaText = formatIntervalLabel(status.intervalMonths, false);
     } else if (mode === 'paused') {
       rightPrimary = `${utils.formatCurrency(status.monthlyEquivalent, discreet)}/mes`;
       rightSecondary = isMulti ? `${utils.formatCurrency(status.amount, discreet)} / ${status.intervalMonths} m` : 'Pausada';
-      metaLine = `${catMeta.shortTitle} · ${formatIntervalLabel(status.intervalMonths, status.autoRenew)}`;
+      metaText = catMeta.shortTitle;
     } else {
       // mode === 'all'
       rightPrimary = `${utils.formatCurrency(status.monthlyEquivalent, discreet)}/mes`;
       rightSecondary = isMulti
-        ? `${utils.formatCurrency(status.amount, discreet)} cada ${status.intervalMonths} m`
+        ? `${utils.formatCurrency(status.amount, discreet)} / ${status.intervalMonths} m`
         : formatIntervalLabel(1, status.autoRenew);
       if (isMulti) {
-        metaLine = status.isBeforeStart
-          ? `Empieza en ${formatYearMonthShort(sub.startMonth)} · ${formatIntervalLabel(status.intervalMonths, status.autoRenew)}`
-          : `${formatIntervalLabel(status.intervalMonths, status.autoRenew)} · ${formatCycleRange(status.cycleStart, status.cycleEnd)}`;
+        metaText = status.isBeforeStart
+          ? `Empieza ${formatYearMonthShort(sub.startMonth)}`
+          : formatIntervalLabel(status.intervalMonths, status.autoRenew);
       } else {
-        metaLine = catMeta.shortTitle;
+        metaText = catMeta.shortTitle;
       }
     }
 
@@ -531,17 +532,18 @@
 
       if (mode === 'expired' || status.isExpired) {
         fillClass += ' is-expired';
-        validityLeft = `Vigencia finalizada (${formatCycleRange(status.cycleStart, status.cycleEnd)})`;
-        validityRight = 'Sin renovar';
+        validityLeft = formatCycleRange(status.cycleStart, status.cycleEnd);
+        validityRight = 'Finalizado';
       } else {
         if (status.isLastMonth) fillClass += ' is-ending';
-        validityLeft = `Mes ${status.monthInCycle} de ${status.totalMonths}`;
         if (status.isLastMonth) {
+          validityLeft = `Último mes (${status.monthInCycle}/${status.totalMonths})`;
           validityRight = status.autoRenew && status.nextPaymentMonth
-            ? `Próximo cobro: ${formatYearMonthShort(status.nextPaymentMonth)}`
-            : `Último mes (${formatYearMonthShort(status.cycleEnd)})`;
+            ? `Renueva ${formatYearMonthShort(status.nextPaymentMonth)}`
+            : `Fin ${formatYearMonthShort(status.cycleEnd)}`;
         } else {
-          validityRight = `Hasta ${formatYearMonthShort(status.cycleEnd)}`;
+          validityLeft = `Mes ${status.monthInCycle} de ${status.totalMonths}`;
+          validityRight = formatCycleRange(status.cycleStart, status.cycleEnd);
         }
       }
 
@@ -565,6 +567,10 @@
       actionPillHtml = `<button type="button" class="sub-inline-action-btn" data-sub-resume="${utils.escapeHtml(sub.id)}">Reactivar</button>`;
     }
 
+    const modeBadgeHtml = status.autoRenew
+      ? '<span class="sub-kind-pill is-auto">Automático</span>'
+      : '<span class="sub-kind-pill is-manual">Manual</span>';
+
     const notesHtml = sub.notes
       ? `<div class="sub-row-note">${utils.escapeHtml(sub.notes)}</div>`
       : '';
@@ -574,11 +580,11 @@
         <div class="row-left">
           <span class="row-icon-slot"></span>
           <div class="row-info">
-            <div class="sub-title-line">
-              <span class="row-name">${utils.escapeHtml(sub.name)}</span>
-              ${!status.autoRenew && isMulti ? '<span class="sub-kind-pill">Bono</span>' : ''}
+            <span class="row-name">${utils.escapeHtml(sub.name)}</span>
+            <div class="sub-meta-row">
+              ${modeBadgeHtml}
+              <span class="row-sub">${utils.escapeHtml(metaText)}</span>
             </div>
-            <div class="row-sub">${utils.escapeHtml(metaLine)}</div>
             ${notesHtml}
           </div>
         </div>
@@ -952,8 +958,8 @@
     const desc = $('sub-auto-renew-desc');
     if (!desc) return;
     desc.textContent = checked
-      ? 'Se proyectará automáticamente cada vez que toque renovar en el calendario'
-      : 'Bono / pago manual: mostrará la barra de vigencia y te avisará al vencer sin renovar solo';
+      ? 'Automático: se proyectará de nuevo cada vez que toque renovar en el calendario'
+      : 'Manual: mostrará la vigencia y te avisará al finalizar sin proyectar nuevos cobros';
   }
 
   function updateModalLiveMetrics() {
