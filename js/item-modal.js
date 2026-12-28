@@ -149,9 +149,21 @@
     }
 
     const prevCustoms = [...customs];
+    const prevOverrides = (state.groupOverrides && typeof state.groupOverrides === 'object')
+      ? { ...state.groupOverrides }
+      : null;
     state.customTags[cat] = customs.filter((t) => t !== tagName);
+    if (state.groupOverrides && typeof state.groupOverrides === 'object') {
+      if (cat === 'pasivos') {
+        delete state.groupOverrides[`pasivos::${normTarget}::pagar`];
+        delete state.groupOverrides[`pasivos::${normTarget}::cobrar`];
+      } else {
+        delete state.groupOverrides[`${cat}::${normTarget}`];
+      }
+    }
     if (!(await host.persistState())) {
       state.customTags[cat] = prevCustoms;
+      if (prevOverrides) state.groupOverrides = prevOverrides;
       return;
     }
     if (selectedManualTag === tagName) {

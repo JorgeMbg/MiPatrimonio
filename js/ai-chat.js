@@ -1086,7 +1086,13 @@
           err.providerId = step.provider;
         }
         lastError = err;
-        if (isInvalidAuthError(err)) {
+        const isNetworkProviderFailure =
+          !err?.isTimeout &&
+          err?.name !== 'TimeoutError' &&
+          err?.name !== 'AbortError' &&
+          (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+          Number(err?.status || 0) === 0;
+        if (isInvalidAuthError(err) || isNetworkProviderFailure) {
           failedAuthKeys.add(authKeyId(step));
         }
         let nextStep = null;

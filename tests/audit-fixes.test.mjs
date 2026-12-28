@@ -3324,3 +3324,496 @@ test('v69 auditoría: lock-ui TDZ y WebAuthn, parches IA sin sobrescritura, rond
   assert.equal(subState.subscriptions.length, countBefore);
   assert.equal(subToasts.some((t) => t.type === 'error' && t.msg.includes('mes y año')), true);
 });
+
+test('v71 auditoría: failover red multi-proveedor, renovar/reactivar en modal con cambios, parches shares/unitPrice, pastCycles IA, buscador carpetas, ai-store y limpieza groupOverrides', async () => {
+  // 1. Failover ante caída de red (status === 0 / Failed to fetch) salta k1_fallback y usa Proveedor 2, mientras TimeoutError sigue usando k1_fallback
+  const urlsTried = [];
+  let mockHandler = async () => ({ ok: true, status: 200, json: async () => ({}) });
+  const { MP } = loadAppModules({
+    fetchImpl: async (url, opts) => {
+      urlsTried.push(url);
+      return mockHandler(url, opts);
+    }
+  });
+
+  const dualSettings = MP.storage.normalizeAiSettings({
+    enabled: true,
+    provider: 'openai',
+    apiKey: 'sk-proj-OpenAiKey1',
+    model: 'gpt-4.1',
+    fallbackModel: 'gpt-4o-mini',
+    dualKeysEnabled: true,
+    provider2: 'gemini',
+    apiKey2: 'AIzaGeminiKey2',
+    model2: 'gemini-2.5-flash',
+    fallbackModel2: 'gemini-2.5-flash-lite',
+    priorityOrder: ['k1_primary', 'k1_fallback', 'k2_primary', 'k2_fallback'],
+    autoFallback: true
+  });
+  const demoState = MP.demo.createDemoState({ theme: 'dark', autoLogos: false });
+
+  mockHandler = async (url) => {
+    if (url.includes('api.openai.com')) {
+      throw new TypeError('Failed to fetch');
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: 'Respaldo Gemini tras caída de red en OpenAI.' }] } }]
+      })
+    };
+  };
+
+  const netFailoverRes = await MP.aiChat.runAiTurn({
+    userText: 'Hola',
+    historyMessages: [],
+    state: demoState,
+    settings: dualSettings
+  });
+  assert.equal(urlsTried.length, 2);
+  assert.equal(urlsTried[0].includes('api.openai.com'), true);
+  assert.equal(urlsTried[1].includes('generativelanguage.googleapis.com'), true);
+  assert.equal(netFailoverRes.providerUsed, 'gemini');
+  assert.equal(netFailoverRes.slotUsed, 'k2_primary');
+  assert.equal(netFailoverRes.usedFallback, true);
+
+  // TimeoutError en k1_primary SÍ mantiene el salto a k1_fallback (modelo más rápido de la misma clave)
+  urlsTried.length = 0;
+  let timeoutStep = 0;
+  mockHandler = async () => {
+    timeoutStep += 1;
+    if (timeoutStep === 1) {
+      throw Object.assign(new Error('Timeout'), { name: 'TimeoutError' });
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { role: 'assistant', content: 'Respondido por k1_fallback tras TimeoutError.' } }]
+      })
+    };
+  };
+  const timeoutRes = await MP.aiChat.runAiTurn({
+    userText: 'Hola',
+    historyMessages: [],
+    state: demoState,
+    settings: dualSettings
+  });
+  assert.equal(timeoutRes.slotUsed, 'k1_fallback');
+
+  // 2. Patch de shares en inversiones NO machaca un unitPrice actualizado antes de confirmar
+  const st = MP.storage.createDefaultState();
+  st.items = [
+    MP.storage.normalizeItem({
+      id: 'inv_1',
+      name: 'Vanguard World',
+      category: 'inversiones',
+      value: 1000,
+      shares: 10,
+      unitPrice: 100,
+      date: '2026-01-10'
+    })
+  ];
+  const sharesProp = MP.aiTools.executeToolCall('proponer_actualizar_activo', {
+    itemId: 'inv_1',
+    updates: { shares: 12 }
+  }, st, { allowActions: true });
+  assert.equal(sharesProp.response.ok, true);
+  assert.equal(sharesProp.proposal.payload.nextItem.value, 1200);
+  // Cambio concurrente del precio unitario antes de pulsar Confirmar
+  st.items[0] = MP.storage.normalizeItem({ ...st.items[0], unitPrice: 110, value: 1100 });
+  assert.equal(MP.aiTools.applyProposedAction(st, sharesProp.proposal).ok, true);
+  assert.equal(st.items[0].shares, 12);
+  assert.equal(st.items[0].unitPrice, 110);
+  assert.equal(st.items[0].value, 1320);
+
+  // 3. Validaciones de cota superior y coherencia unitPrice/shares en proponer_crear_activo (respetando 0 opcionales)
+  assert.equal(MP.aiTools.executeToolCall('proponer_crear_activo', {
+    name: 'Acción sin shares',
+    category: 'inversiones',
+    value: 5000,
+    unitPrice: 250
+  }, st, { allowActions: true }).response.ok, false);
+  assert.equal(MP.aiTools.executeToolCall('proponer_crear_activo', {
+    name: 'Piso 150%',
+    category: 'vivienda',
+    value: 200000,
+    ownershipPct: 150
+  }, st, { allowActions: true }).response.ok, false);
+  assert.equal(MP.aiTools.executeToolCall('proponer_crear_activo', {
+    name: 'Deuda TAE 120%',
+    category: 'pasivos',
+    value: 5000,
+    interestRate: 120
+  }, st, { allowActions: true }).response.ok, false);
+  assert.equal(MP.aiTools.executeToolCall('proponer_crear_activo', {
+    name: 'Piso año 2150',
+    category: 'vivienda',
+    value: 200000,
+    purchaseYear: 2150
+  }, st, { allowActions: true }).response.ok, false);
+  const okWithZeroDefaults = MP.aiTools.executeToolCall('proponer_crear_activo', {
+    name: 'Piso con ceros por defecto',
+    category: 'vivienda',
+    value: 180000,
+    monthlyRent: 0,
+    purchaseYear: 0,
+    annualExpenses: 0
+  }, st, { allowActions: true });
+  assert.equal(okWithZeroDefaults.response.ok, true);
+  assert.equal(okWithZeroDefaults.proposal.payload.item.annualExpenses, 0);
+  assert.equal(okWithZeroDefaults.proposal.payload.item.purchaseYear, undefined);
+
+  // 4. Renovación de bono manual vía IA conserva pastCycles, y consultar_suscripciones filtra monthBreakdown
+  st.subscriptions = [
+    MP.storage.normalizeSubscription({
+      id: 'sub_gym_ai',
+      name: 'Gimnasio Bono',
+      amount: 180,
+      intervalMonths: 6,
+      startMonth: '2026-01',
+      autoRenew: false,
+      category: 'salud'
+    }),
+    MP.storage.normalizeSubscription({
+      id: 'sub_nf_ai',
+      name: 'Netflix',
+      amount: 13.99,
+      intervalMonths: 1,
+      startMonth: '2026-01',
+      autoRenew: true,
+      category: 'streaming'
+    })
+  ];
+
+  const filteredSubRead = MP.aiTools.executeToolCall('consultar_suscripciones', {
+    categoria: 'streaming',
+    mes: '2026-01'
+  }, st, { allowReadPortfolio: true });
+  assert.equal(filteredSubRead.response.matchedCount, 1);
+  assert.equal(filteredSubRead.response.monthBreakdown.paymentsDue.length, 1);
+  assert.equal(filteredSubRead.response.monthBreakdown.paymentsDue[0].name, 'Netflix');
+  assert.equal(filteredSubRead.response.monthBreakdown.totalDue, 13.99);
+
+  const renewGymAi = MP.aiTools.executeToolCall('proponer_actualizar_suscripcion', {
+    subId: 'sub_gym_ai',
+    updates: { startMonth: '2026-07', amount: 210 }
+  }, st, { allowActions: true });
+  assert.equal(renewGymAi.response.ok, true);
+  assert.equal(MP.aiTools.applyProposedAction(st, renewGymAi.proposal).ok, true);
+  const gymAiAfter = st.subscriptions.find((s) => s.id === 'sub_gym_ai');
+  assert.equal(gymAiAfter.startMonth, '2026-07');
+  assert.equal(gymAiAfter.amount, 210);
+  assert.equal(Array.isArray(gymAiAfter.pastCycles) && gymAiAfter.pastCycles.length, 1);
+  assert.equal(gymAiAfter.pastCycles[0].startMonth, '2026-01');
+  assert.equal(gymAiAfter.pastCycles[0].amount, 180);
+  assert.equal(MP.subscriptions.getSubscriptionStatusInMonth(gymAiAfter, '2026-03').isCovered, true);
+
+  // 5. Edición de tarjetas update / sub-update sin cambios netos o con elemento eliminado
+  const noOpUpd = MP.aiTools.executeToolCall('proponer_actualizar_activo', {
+    itemId: 'inv_1',
+    updates: { notes: 'Temporal' }
+  }, st, { allowActions: true });
+  MP.aiTools.rebuildActionFromEditedItem(st, noOpUpd.proposal, { ...st.items[0] });
+  assert.equal(Object.keys(noOpUpd.proposal.diff).length, 0);
+  assert.equal(noOpUpd.proposal.summary.includes('1 campo(s)'), false);
+  assert.equal(noOpUpd.proposal.summary.includes('sin cambios'), true);
+
+  const noOpSubUpd = MP.aiTools.executeToolCall('proponer_actualizar_suscripcion', {
+    subId: 'sub_nf_ai',
+    updates: { amount: 19.99 }
+  }, st, { allowActions: true });
+  MP.aiTools.rebuildActionFromEditedSubscription(st, noOpSubUpd.proposal, { ...st.subscriptions[1] });
+  assert.equal(Object.keys(noOpSubUpd.proposal.diff).length, 0);
+  assert.equal(noOpSubUpd.proposal.summary.includes('sin cambios'), true);
+
+  // 6. ai-store.js preserva fallbackLabel y providerUsed tras guardar/descifrar conversación
+  await MP.auth.setupPin('246810');
+  const vKey = MP.auth.getVaultKey();
+  const encFallbackChat = await MP.aiStore.encryptRecordPayload({
+    id: 'chat_fb_v71',
+    title: 'Prueba respaldo',
+    messages: [{
+      role: 'assistant',
+      text: 'Respuesta de respaldo',
+      modelUsed: 'gemini-2.5-flash',
+      providerUsed: 'gemini',
+      fallbackLabel: 'Respaldo: Gemini · gemini-2.5-flash',
+      privacyUsedData: false,
+      privacyLabel: 'Sin consultar tus datos'
+    }]
+  }, vKey);
+  const decFallbackChat = await MP.aiStore.decryptRecordPayload(encFallbackChat, vKey);
+  assert.equal(decFallbackChat.messages[0].providerUsed, 'gemini');
+  assert.equal(decFallbackChat.messages[0].fallbackLabel, 'Respaldo: Gemini · gemini-2.5-flash');
+
+  // 7. Eliminar etiqueta personalizada limpia también state.groupOverrides
+  st.customTags.inversiones = ['Cripto DEX'];
+  st.groupOverrides['inversiones::cripto dex'] = { name: 'DeFi Cartera', logoQuery: 'uniswap' };
+  const delCustomTag = MP.aiTools.executeToolCall('proponer_gestionar_etiqueta', {
+    accion: 'eliminar',
+    categoria: 'inversiones',
+    etiqueta: 'Cripto DEX'
+  }, st, { allowActions: true });
+  assert.equal(MP.aiTools.applyProposedAction(st, delCustomTag.proposal).ok, true);
+  assert.equal(st.groupOverrides['inversiones::cripto dex'], undefined);
+
+  // 8. Buscador de Resumen encuentra elementos por el nombre personalizado de carpeta activa (>= 2 elementos)
+  const listDom = new Map();
+  const makeListEl = (id, tag = 'div') => {
+    const cls = new Set();
+    const el = {
+      id,
+      tagName: tag.toUpperCase(),
+      textContent: '',
+      className: '',
+      style: {},
+      dataset: {},
+      children: [],
+      _innerHTML: '',
+      classList: {
+        add: (...c) => c.forEach((x) => cls.add(x)),
+        remove: (...c) => c.forEach((x) => cls.delete(x)),
+        toggle: (c, force) => (force === undefined ? (cls.has(c) ? cls.delete(c) : cls.add(c)) : (force ? cls.add(c) : cls.delete(c))),
+        contains: (c) => cls.has(c)
+      },
+      set innerHTML(v) { this._innerHTML = String(v); this.children = []; },
+      get innerHTML() { return this._innerHTML; },
+      appendChild(n) {
+        if (n && n._isFrag) this.children.push(...n.children);
+        else this.children.push(n);
+        return n;
+      },
+      setAttribute() {},
+      addEventListener() {},
+      querySelector(sel) {
+        if (sel === '.row-icon-slot') return { replaceWith() {} };
+        return null;
+      }
+    };
+    if (id) listDom.set(id, el);
+    return el;
+  };
+  ['cuentas', 'inversiones', 'otros', 'vivienda', 'pasivos'].forEach((cat) => {
+    makeListEl(`block-${cat}`);
+    makeListEl(`list-${cat}`);
+    makeListEl(`total-${cat}`);
+  });
+  makeListEl('empty-portfolio');
+  makeListEl('empty-portfolio-title');
+  makeListEl('empty-portfolio-desc');
+  makeListEl('btn-empty-add');
+  makeListEl('filter-row');
+
+  const listSandbox = {
+    window: null,
+    console,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    Set,
+    Map,
+    Date,
+    JSON,
+    RegExp,
+    Intl,
+    localStorage: createMockLocalStorage(),
+    navigator: { onLine: true },
+    document: {
+      documentElement: { classList: { contains: () => false, add() {}, remove() {} } },
+      getElementById: (id) => listDom.get(id) || null,
+      createElement: (tag) => makeListEl('', tag),
+      createDocumentFragment: () => ({ _isFrag: true, children: [], appendChild(n) { this.children.push(n); } }),
+      querySelector: () => null,
+      querySelectorAll: () => []
+    }
+  };
+  listSandbox.window = listSandbox;
+  const listCtx = vm.createContext(listSandbox);
+  for (const rel of ['js/utils.js', 'js/logos.js', 'js/storage.js', 'js/lists.js', 'js/demo.js']) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, rel), 'utf8'), listCtx, { filename: rel });
+  }
+  const listMP = listSandbox.MiPatrimonio;
+  const listDemoState = listMP.demo.createDemoState({ theme: 'dark', autoLogos: false });
+  const listSummary = listMP.storage.computeSummary(listDemoState);
+  listMP.lists.renderCategoryLists({
+    state: listDemoState,
+    totals: listSummary,
+    activeFilter: 'all',
+    searchQuery: 'etfs indexados',
+    getCategorySort: () => 'value-desc',
+    expandedGroups: new Set()
+  });
+  assert.equal(listDom.get('block-inversiones').classList.contains('is-hidden'), false);
+  assert.equal(listDom.get('list-inversiones').children.length, 1);
+  assert.equal(listDom.get('block-cuentas').classList.contains('is-hidden'), true);
+
+  // 9. Modal de suscripciones: #btn-renew-sub y #btn-resume-sub conservan los cambios hechos en el formulario abierto
+  const subDom = new Map();
+  const makeSubEl = (id, tag = 'div') => {
+    const cls = new Set();
+    const listeners = {};
+    const el = {
+      id,
+      tagName: tag.toUpperCase(),
+      value: '',
+      checked: false,
+      disabled: false,
+      textContent: '',
+      className: '',
+      style: {},
+      dataset: {},
+      children: [],
+      _innerHTML: '',
+      classList: {
+        add: (...c) => c.forEach((x) => cls.add(x)),
+        remove: (...c) => c.forEach((x) => cls.delete(x)),
+        toggle: (c, force) => (force === undefined ? (cls.has(c) ? cls.delete(c) : cls.add(c)) : (force ? cls.add(c) : cls.delete(c))),
+        contains: (c) => cls.has(c)
+      },
+      set innerHTML(v) { this._innerHTML = String(v); this.children = []; },
+      get innerHTML() { return this._innerHTML; },
+      appendChild(n) {
+        if (n && n._isFrag) this.children.push(...n.children);
+        else this.children.push(n);
+        return n;
+      },
+      setAttribute() {},
+      blur() {},
+      focus() {},
+      querySelector(sel) {
+        if (sel === '.row-icon-slot') return { replaceWith() {} };
+        return null;
+      },
+      addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+      dispatch(ev, evtObj = {}) {
+        (listeners[ev] || []).forEach((fn) => fn(evtObj));
+      }
+    };
+    if (id) subDom.set(id, el);
+    return el;
+  };
+  [
+    'sub-hero-amount', 'sub-hero-annual', 'sub-hero-month-cashflow-label', 'sub-hero-month-cashflow',
+    'sub-empty-state', 'sub-content-wrap', 'sub-calendar-year-title', 'btn-sub-year-prev', 'btn-sub-year-next',
+    'btn-sub-today', 'sub-calendar-grid', 'sub-distribution-card', 'sub-legend-list', 'sub-dist-annual-pill',
+    'sub-bar-streaming', 'sub-bar-software', 'sub-bar-salud', 'sub-bar-hogar', 'sub-bar-seguros', 'sub-bar-otros',
+    'sub-month-header-title', 'sub-month-header-totals', 'sub-month-payments-block', 'sub-month-payments-list',
+    'sub-month-payments-total', 'sub-month-covered-block', 'sub-month-covered-list', 'sub-month-empty',
+    'sub-all-upcoming-block', 'sub-all-upcoming-list', 'sub-all-expired-block', 'sub-all-expired-list',
+    'sub-all-paused-block', 'sub-all-paused-list', 'modal-subscription', 'sub-modal-title', 'btn-save-sub',
+    'sub-id', 'sub-name', 'sub-amount', 'sub-interval', 'sub-start-month-label', 'sub-start-month-native',
+    'sub-start-month-fallback', 'sub-start-month-select', 'sub-start-year-select', 'sub-category',
+    'sub-auto-renew', 'sub-auto-renew-desc', 'sub-paused', 'sub-notes', 'sub-notes-counter',
+    'sub-quick-catalog-wrap', 'sub-quick-chips', 'sub-paused-wrap', 'sub-delete-wrap', 'sub-renew-wrap',
+    'sub-resume-wrap', 'sub-draft-actions-wrap', 'sub-live-metrics', 'sub-metric-monthly', 'sub-metric-annual',
+    'sub-metric-validity-wrap', 'sub-metric-validity', 'sub-metric-validity-label', 'sub-logo-preview',
+    'form-subscription', 'btn-sub-empty-add', 'btn-sub-draft-save-only', 'btn-sub-draft-save-apply',
+    'btn-delete-sub', 'btn-renew-sub', 'btn-resume-sub'
+  ].forEach((id) => makeSubEl(id));
+
+  const subSandbox = {
+    window: null,
+    console,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    Set,
+    Map,
+    Date,
+    JSON,
+    RegExp,
+    Intl,
+    localStorage: createMockLocalStorage(),
+    navigator: { onLine: true },
+    setTimeout,
+    clearTimeout,
+    document: {
+      documentElement: { classList: { contains: () => false, add() {}, remove() {} } },
+      getElementById: (id) => subDom.get(id) || null,
+      createElement: (tag) => {
+        const el = makeSubEl('', tag);
+        if (tag === 'input') {
+          let val = '';
+          Object.defineProperty(el, 'value', {
+            get: () => val,
+            set: (v) => { val = (el.type === 'month' && v === 'not-a-month') ? '' : String(v ?? ''); }
+          });
+        }
+        return el;
+      },
+      createDocumentFragment: () => ({ _isFrag: true, children: [], appendChild(n) { this.children.push(n); } }),
+      querySelectorAll: () => []
+    }
+  };
+  subSandbox.window = subSandbox;
+  const subCtx = vm.createContext(subSandbox);
+  for (const rel of ['js/utils.js', 'js/logos.js', 'js/storage.js', 'js/subscriptions.js']) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, rel), 'utf8'), subCtx, { filename: rel });
+  }
+  const subMP = subSandbox.MiPatrimonio;
+  const subState = subMP.storage.createDefaultState();
+  subState.subscriptions = [
+    subMP.storage.normalizeSubscription({
+      id: 'sub_exp_modal',
+      name: 'Gimnasio Bono',
+      amount: 180,
+      intervalMonths: 6,
+      startMonth: '2025-01',
+      autoRenew: false,
+      category: 'salud'
+    }),
+    subMP.storage.normalizeSubscription({
+      id: 'sub_paused_modal',
+      name: 'DAZN',
+      amount: 19.99,
+      intervalMonths: 1,
+      startMonth: '2026-01',
+      autoRenew: true,
+      paused: true,
+      category: 'streaming'
+    })
+  ];
+  subMP.subscriptions.init({
+    getState: () => subState,
+    persistState: async () => true,
+    renderAll: () => subMP.subscriptions.renderView(),
+    openModal: (id) => subDom.get(id)?.classList.add('is-open'),
+    closeModal: (id) => {
+      subDom.get(id)?.classList.remove('is-open');
+      if (id === 'modal-subscription') subMP.subscriptions.cleanup();
+    },
+    openConfirm: () => {},
+    showToast: () => {},
+    checkPendingSwReload: () => {},
+    toggleDiscreetMode: () => {}
+  });
+  subMP.subscriptions.bindEvents();
+
+  // Abrir bono vencido, subir precio a 210 € y añadir nota, y pulsar #btn-renew-sub
+  subMP.subscriptions.openModal('sub_exp_modal');
+  subDom.get('sub-amount').value = '210';
+  subDom.get('sub-notes').value = 'Tarifa nueva';
+  subDom.get('btn-renew-sub').dispatch('click');
+  await new Promise((r) => setTimeout(r, 10));
+  const renewedFromModal = subState.subscriptions.find((s) => s.id === 'sub_exp_modal');
+  assert.equal(renewedFromModal.amount, 210);
+  assert.equal(renewedFromModal.notes, 'Tarifa nueva');
+  assert.equal(renewedFromModal.startMonth, subMP.subscriptions.getCurrentYearMonth());
+  assert.equal(renewedFromModal.pastCycles.length, 1);
+  assert.equal(renewedFromModal.pastCycles[0].amount, 180);
+
+  // Abrir suscripción pausada, cambiar precio a 24,99 € y pulsar #btn-resume-sub
+  subMP.subscriptions.openModal('sub_paused_modal');
+  subDom.get('sub-amount').value = '24.99';
+  subDom.get('btn-resume-sub').dispatch('click');
+  await new Promise((r) => setTimeout(r, 10));
+  const resumedFromModal = subState.subscriptions.find((s) => s.id === 'sub_paused_modal');
+  assert.equal(resumedFromModal.paused, false);
+  assert.equal(resumedFromModal.amount, 24.99);
+});

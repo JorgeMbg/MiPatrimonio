@@ -76,6 +76,12 @@
     if (typeof msg.modelUsed === 'string' && msg.modelUsed) {
       out.modelUsed = msg.modelUsed.slice(0, 64);
     }
+    if (typeof msg.providerUsed === 'string' && msg.providerUsed) {
+      out.providerUsed = msg.providerUsed.slice(0, 32);
+    }
+    if (typeof msg.fallbackLabel === 'string' && msg.fallbackLabel) {
+      out.fallbackLabel = msg.fallbackLabel.slice(0, 120);
+    }
     if (Array.isArray(msg.actions) && msg.actions.length > 0) {
       const cleanActions = msg.actions.map(sanitizeActionForStorage).filter(Boolean).slice(0, 25);
       if (cleanActions.length > 0) out.actions = cleanActions;

@@ -530,41 +530,101 @@
       if (typeof args.paymentFrequency === 'string' && VALID_FREQS.has(args.paymentFrequency)) {
         rawItem.paymentFrequency = args.paymentFrequency;
       }
-      if (Number.isFinite(Number(args.installmentAmount)) && Number(args.installmentAmount) > 0) {
-        rawItem.installmentAmount = Number(args.installmentAmount);
+      if (args.installmentAmount !== undefined && args.installmentAmount !== null && args.installmentAmount !== '') {
+        const inst = Number(args.installmentAmount);
+        if (!Number.isFinite(inst) || inst < 0 || inst > 1e12) {
+          return { ok: false, error: 'El importe de la cuota debe ser un número válido mayor o igual a 0.' };
+        }
+        if (inst > 0) rawItem.installmentAmount = inst;
       }
-      if (args.interestRate !== undefined && args.interestRate !== null && args.interestRate !== '' && Number.isFinite(Number(args.interestRate))) {
-        rawItem.interestRate = Number(args.interestRate);
+      if (args.interestRate !== undefined && args.interestRate !== null && args.interestRate !== '') {
+        const rate = Number(args.interestRate);
+        if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+          return { ok: false, error: 'El interés (TAE) debe estar entre 0% y 100%.' };
+        }
+        rawItem.interestRate = rate;
       }
-      if (Number.isFinite(Number(args.originalDebt)) && Number(args.originalDebt) > 0) {
-        rawItem.originalDebt = Number(args.originalDebt);
+      if (args.originalDebt !== undefined && args.originalDebt !== null && args.originalDebt !== '') {
+        const origDebt = Number(args.originalDebt);
+        if (!Number.isFinite(origDebt) || origDebt < 0 || origDebt > 1e12) {
+          return { ok: false, error: 'El importe original de la deuda debe ser un número válido mayor o igual a 0.' };
+        }
+        if (origDebt > 0) rawItem.originalDebt = origDebt;
       }
-      if (typeof args.dueDate === 'string' && MP.utils.isValidISODate(args.dueDate)) {
+      if (typeof args.dueDate === 'string' && args.dueDate.trim()) {
+        if (!MP.utils.isValidISODate(args.dueDate.trim())) {
+          return { ok: false, error: 'La fecha de vencimiento debe tener formato YYYY-MM-DD válido.' };
+        }
         rawItem.dueDate = args.dueDate.trim();
       }
     } else if (category !== 'cuentas') {
-      if (Number.isFinite(Number(args.originalCost)) && Number(args.originalCost) > 0) {
-        rawItem.originalCost = Number(args.originalCost);
+      if (args.originalCost !== undefined && args.originalCost !== null && args.originalCost !== '') {
+        const cost = Number(args.originalCost);
+        if (!Number.isFinite(cost) || cost < 0 || cost > 1e12) {
+          return { ok: false, error: 'El coste original debe ser un importe válido entre 0 y 1 billón €.' };
+        }
+        if (cost > 0) rawItem.originalCost = cost;
       }
     }
 
     if (category === 'inversiones') {
       if (typeof args.ticker === 'string' && args.ticker.trim()) rawItem.ticker = args.ticker.trim();
-      if (Number.isFinite(Number(args.shares)) && Number(args.shares) > 0) rawItem.shares = Number(args.shares);
-      if (Number.isFinite(Number(args.unitPrice)) && Number(args.unitPrice) > 0) rawItem.unitPrice = Number(args.unitPrice);
+      if (args.shares !== undefined && args.shares !== null && args.shares !== '') {
+        const sh = Number(args.shares);
+        if (!Number.isFinite(sh) || sh < 0 || sh > 1e12) {
+          return { ok: false, error: 'Las acciones / unidades deben ser un número válido mayor o igual a 0.' };
+        }
+        if (sh > 0) rawItem.shares = sh;
+      }
+      if (args.unitPrice !== undefined && args.unitPrice !== null && args.unitPrice !== '') {
+        const up = Number(args.unitPrice);
+        if (!Number.isFinite(up) || up < 0 || up > 1e9) {
+          return { ok: false, error: 'El precio unitario debe ser un importe válido mayor o igual a 0.' };
+        }
+        if (up > 0) rawItem.unitPrice = up;
+      }
+      if (rawItem.unitPrice > 0 && !(rawItem.shares > 0)) {
+        return { ok: false, error: 'Para guardar un precio unitario, indica también las acciones / unidades.' };
+      }
     }
 
     if (category === 'vivienda') {
       if (typeof args.location === 'string' && args.location.trim()) rawItem.location = args.location.trim();
       if (typeof args.cadastralRef === 'string' && args.cadastralRef.trim()) rawItem.cadastralRef = args.cadastralRef.trim();
-      if (Number.isFinite(Number(args.areaSqm)) && Number(args.areaSqm) > 0) rawItem.areaSqm = Number(args.areaSqm);
-      if (Number.isFinite(Number(args.ownershipPct)) && Number(args.ownershipPct) > 0) rawItem.ownershipPct = Number(args.ownershipPct);
-      if (Number.isFinite(Number(args.monthlyRent)) && Number(args.monthlyRent) > 0) rawItem.monthlyRent = Number(args.monthlyRent);
-      if (args.annualExpenses !== undefined && args.annualExpenses !== null && args.annualExpenses !== '' && Number.isFinite(Number(args.annualExpenses)) && Number(args.annualExpenses) >= 0) {
-        rawItem.annualExpenses = Number(args.annualExpenses);
+      if (args.areaSqm !== undefined && args.areaSqm !== null && args.areaSqm !== '') {
+        const sqm = Number(args.areaSqm);
+        if (!Number.isFinite(sqm) || sqm < 0 || sqm > 1e7) {
+          return { ok: false, error: 'La superficie (m²) debe ser un número válido entre 0 y 10.000.000.' };
+        }
+        if (sqm > 0) rawItem.areaSqm = sqm;
       }
-      if (Number.isFinite(Number(args.purchaseYear)) && Number(args.purchaseYear) >= 1900) {
-        rawItem.purchaseYear = Math.round(Number(args.purchaseYear));
+      if (args.ownershipPct !== undefined && args.ownershipPct !== null && args.ownershipPct !== '') {
+        const own = Number(args.ownershipPct);
+        if (!Number.isFinite(own) || own < 0 || own > 100) {
+          return { ok: false, error: 'El porcentaje de propiedad debe estar entre 0% y 100%.' };
+        }
+        if (own > 0) rawItem.ownershipPct = own;
+      }
+      if (args.monthlyRent !== undefined && args.monthlyRent !== null && args.monthlyRent !== '') {
+        const rent = Number(args.monthlyRent);
+        if (!Number.isFinite(rent) || rent < 0 || rent > 1e9) {
+          return { ok: false, error: 'El alquiler mensual debe ser un importe válido mayor o igual a 0.' };
+        }
+        if (rent > 0) rawItem.monthlyRent = rent;
+      }
+      if (args.annualExpenses !== undefined && args.annualExpenses !== null && args.annualExpenses !== '') {
+        const exp = Number(args.annualExpenses);
+        if (!Number.isFinite(exp) || exp < 0 || exp > 1e9) {
+          return { ok: false, error: 'Los gastos anuales deben ser un importe válido mayor o igual a 0.' };
+        }
+        rawItem.annualExpenses = exp;
+      }
+      if (args.purchaseYear !== undefined && args.purchaseYear !== null && args.purchaseYear !== '' && args.purchaseYear !== 0) {
+        const yr = Math.round(Number(args.purchaseYear));
+        if (!Number.isFinite(yr) || yr < 1900 || yr > 2100) {
+          return { ok: false, error: 'El año de compra debe estar entre 1900 y 2100.' };
+        }
+        rawItem.purchaseYear = yr;
       }
     }
 
@@ -915,6 +975,13 @@
     }
 
     const patch = buildObjectPatch(existing, normalized, ITEM_PATCH_KEYS);
+    if (nextCategory === 'inversiones') {
+      if ((sharesUpdated || unitPriceUpdated) && !valueUpdated && mergedRaw.shares > 0 && mergedRaw.unitPrice > 0) {
+        delete patch.value;
+      } else if (valueUpdated && !unitPriceUpdated && mergedRaw.shares > 0) {
+        delete patch.unitPrice;
+      }
+    }
     const valDesc = diff.value
       ? `${MP.utils.formatCurrency(diff.value.from)} → ${MP.utils.formatCurrency(diff.value.to)}`
       : `${Object.keys(diff).length} campo(s) actualizado(s)`;
@@ -967,10 +1034,18 @@
           if (existing[k] === targetVal) delete nextPatch[k];
         });
       }
-      const nextDiff = existing ? computeItemDiff(existing, normalized) : (action.diff || {});
-      const valDesc = nextDiff.value
-        ? `${MP.utils.formatCurrency(nextDiff.value.from)} → ${MP.utils.formatCurrency(nextDiff.value.to)}`
-        : `${Math.max(1, Object.keys(nextDiff).length)} campo(s) actualizado(s)`;
+      const nextDiff = existing ? computeItemDiff(existing, normalized) : {};
+      const diffKeys = Object.keys(nextDiff);
+      let valDesc;
+      if (!existing) {
+        valDesc = 'activo original no encontrado';
+      } else if (nextDiff.value) {
+        valDesc = `${MP.utils.formatCurrency(nextDiff.value.from)} → ${MP.utils.formatCurrency(nextDiff.value.to)}`;
+      } else if (diffKeys.length === 0) {
+        valDesc = 'sin cambios respecto al valor actual';
+      } else {
+        valDesc = `${diffKeys.length} campo(s) actualizado(s)`;
+      }
       action.payload = {
         ...action.payload,
         category: normalized.category,
@@ -1458,7 +1533,7 @@
     };
 
     if (hasExplicitMonth && S?.getMonthBreakdown) {
-      const bd = S.getMonthBreakdown(allSubs, refMonth);
+      const bd = S.getMonthBreakdown(filtered, refMonth);
       out.monthBreakdown = {
         yearMonth: refMonth,
         totalDue: bd.totalDue,
@@ -1698,14 +1773,21 @@
           if (existing[k] === targetVal) delete nextPatch[k];
         });
       }
-      const nextDiff = existing ? computeSubscriptionDiff(existing, normalized) : (action.diff || {});
-      let changeDesc = `${Math.max(1, Object.keys(nextDiff).length)} campo(s) actualizado(s)`;
-      if (nextDiff.amount) {
+      const nextDiff = existing ? computeSubscriptionDiff(existing, normalized) : {};
+      const diffKeys = Object.keys(nextDiff);
+      let changeDesc;
+      if (!existing) {
+        changeDesc = 'suscripción original no encontrada';
+      } else if (nextDiff.amount) {
         changeDesc = `${MP.utils.formatCurrency(nextDiff.amount.from)} → ${MP.utils.formatCurrency(nextDiff.amount.to)}`;
-      } else if (nextDiff.paused && Object.keys(nextDiff).length === 1) {
+      } else if (nextDiff.paused && diffKeys.length === 1) {
         changeDesc = nextDiff.paused.to ? 'Pausar suscripción' : 'Reactivar suscripción';
-      } else if (nextDiff.startMonth && Object.keys(nextDiff).length === 1) {
+      } else if (nextDiff.startMonth && diffKeys.length === 1) {
         changeDesc = `Renovar desde ${formatSubMonthLabel(nextDiff.startMonth.to)}`;
+      } else if (diffKeys.length === 0) {
+        changeDesc = 'sin cambios respecto al valor actual';
+      } else {
+        changeDesc = `${diffKeys.length} campo(s) actualizado(s)`;
       }
       action.payload = {
         ...action.payload,
@@ -1924,6 +2006,14 @@
         };
       }
       state.customTags[category] = list.filter((t) => MP.utils.normalizeText(t).trim() !== norm);
+      if (state.groupOverrides && typeof state.groupOverrides === 'object') {
+        if (category === 'pasivos') {
+          delete state.groupOverrides[`pasivos::${norm}::pagar`];
+          delete state.groupOverrides[`pasivos::${norm}::cobrar`];
+        } else {
+          delete state.groupOverrides[`${category}::${norm}`];
+        }
+      }
       return { ok: true, toast: `Etiqueta «${tag}» eliminada.` };
     }
 
@@ -1952,11 +2042,45 @@
       const merged = (patch && typeof patch === 'object')
         ? applyObjectPatch(liveSub, patch)
         : { ...nextSub };
+
+      let nextPastCycles = liveSub.pastCycles;
+      const S = MP.subscriptions;
+      if (
+        S?.toMonthIndex &&
+        !liveSub.paused &&
+        liveSub.autoRenew === false &&
+        MP.storage.isValidYearMonth(liveSub.startMonth) &&
+        MP.storage.isValidYearMonth(merged.startMonth)
+      ) {
+        const nowYm = S.getCurrentYearMonth ? S.getCurrentYearMonth() : '';
+        const nowIdx = S.toMonthIndex(nowYm);
+        const existingStartIdx = S.toMonthIndex(liveSub.startMonth);
+        const existingInterval = Math.max(1, Math.min(24, Math.round(Number(liveSub.intervalMonths) || 1)));
+        const existingEndIdx = existingStartIdx + existingInterval - 1;
+        const nextStartIdx = S.toMonthIndex(merged.startMonth);
+        if (
+          Number.isFinite(existingStartIdx) &&
+          Number.isFinite(nextStartIdx) &&
+          (!Number.isFinite(nowIdx) || existingStartIdx <= nowIdx) &&
+          existingEndIdx < nextStartIdx
+        ) {
+          const prevCycles = Array.isArray(liveSub.pastCycles) ? liveSub.pastCycles.slice() : [];
+          if (!prevCycles.some((c) => c && c.startMonth === liveSub.startMonth)) {
+            prevCycles.push({
+              startMonth: liveSub.startMonth,
+              intervalMonths: existingInterval,
+              amount: liveSub.amount
+            });
+          }
+          nextPastCycles = prevCycles;
+        }
+      }
+
       const normalized = MP.storage.normalizeSubscription({
         ...merged,
         id: liveSub.id,
         createdAt: liveSub.createdAt,
-        pastCycles: liveSub.pastCycles
+        pastCycles: nextPastCycles
       });
       const copy = list.slice();
       copy[idx] = normalized;

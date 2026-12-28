@@ -1101,7 +1101,7 @@
     host.openModal('modal-subscription');
   }
 
-  async function submitSubscriptionForm({ applyImmediately = false } = {}) {
+  async function submitSubscriptionForm({ applyImmediately = false, renewCycle = false, forceResume = false } = {}) {
     if (!host || savingSub) return;
     const id = $('sub-id').value.trim();
     const name = $('sub-name').value.trim().slice(0, 80);
@@ -1167,7 +1167,11 @@
 
     savingSub = true;
     const saveBtn = $('btn-save-sub');
+    const renewModalBtn = $('btn-renew-sub');
+    const resumeModalBtn = $('btn-resume-sub');
     if (saveBtn) saveBtn.disabled = true;
+    if (renewModalBtn) renewModalBtn.disabled = true;
+    if (resumeModalBtn) resumeModalBtn.disabled = true;
 
     try {
       const targetState = host.getState();
@@ -1181,18 +1185,56 @@
         return;
       }
 
+      let finalStartMonth = startMonth;
+      let finalPaused = existing ? paused : false;
+      let finalPastCycles = existing?.pastCycles;
+      let toastText = existing ? 'Suscripción actualizada.' : 'Suscripción añadida.';
+
+      if (existing && renewCycle) {
+        const nowYm = getCurrentYearMonth();
+        const statusNow = getSubscriptionStatusInMonth(existing, nowYm);
+        const existingStartIdx = toMonthIndex(existing.startMonth);
+        const existingInterval = Math.max(1, Math.min(24, Math.round(Number(existing.intervalMonths) || 1)));
+        const existingEndIdx = Number.isFinite(existingStartIdx) ? existingStartIdx + existingInterval - 1 : toMonthIndex(nowYm);
+        const autoNextStartYm = !statusNow.isExpired
+          ? fromMonthIndex(existingEndIdx + 1)
+          : nowYm;
+        const userMovedStartForward = startMonth !== existing.startMonth && toMonthIndex(startMonth) > existingStartIdx;
+        finalStartMonth = userMovedStartForward ? startMonth : autoNextStartYm;
+        if (!storage.isValidYearMonth(finalStartMonth)) {
+          host.showToast('La fecha de renovación queda fuera del rango permitido.', 'error');
+          return;
+        }
+        const prevCycles = Array.isArray(existing.pastCycles) ? existing.pastCycles.slice() : [];
+        if (
+          storage.isValidYearMonth(existing.startMonth) &&
+          existingEndIdx < toMonthIndex(finalStartMonth) &&
+          !prevCycles.some((c) => c && c.startMonth === existing.startMonth)
+        ) {
+          prevCycles.push({
+            startMonth: existing.startMonth,
+            intervalMonths: existingInterval,
+            amount: existing.amount
+          });
+        }
+        finalPastCycles = prevCycles;
+        finalPaused = false;
+      } else if (existing && forceResume) {
+        finalPaused = false;
+      }
+
       const nextSub = storage.normalizeSubscription({
         id: existing ? existing.id : utils.generateId('sub'),
         name,
         amount: utils.roundMoney(rawAmount),
         intervalMonths: rawInterval,
-        startMonth,
+        startMonth: finalStartMonth,
         autoRenew,
         category,
-        paused: existing ? paused : false,
+        paused: finalPaused,
         notes: notes || undefined,
         createdAt: existing?.createdAt || Date.now(),
-        pastCycles: existing?.pastCycles
+        pastCycles: finalPastCycles
       });
 
       targetState.subscriptions = existing
@@ -1205,18 +1247,26 @@
       }
       if (host.getState() !== targetState) return;
 
-      // Si el usuario creó un pago en otro mes/año, situamos la vista en ese mes para que lo vea al instante
-      if (!existing && startMonth !== selectedMonth) {
-        selectedMonth = startMonth;
-        selectedYear = parseYearMonth(startMonth).year;
+      if (existing && renewCycle) {
+        selectedMonth = finalStartMonth;
+        selectedYear = parseYearMonth(finalStartMonth).year;
+        toastText = `«${nextSub.name}» renovada desde ${formatYearMonthShort(finalStartMonth)}.`;
+      } else if (existing && forceResume) {
+        toastText = `«${nextSub.name}» reactivada.`;
+      } else if (!existing && finalStartMonth !== selectedMonth) {
+        // Si el usuario creó un pago en otro mes/año, situamos la vista en ese mes para que lo vea al instante
+        selectedMonth = finalStartMonth;
+        selectedYear = parseYearMonth(finalStartMonth).year;
       }
 
       host.closeModal('modal-subscription');
       host.renderAll();
-      host.showToast(existing ? 'Suscripción actualizada.' : 'Suscripción añadida.', 'success');
+      host.showToast(toastText, 'success');
     } finally {
       savingSub = false;
       if (saveBtn) saveBtn.disabled = false;
+      if (renewModalBtn) renewModalBtn.disabled = false;
+      if (resumeModalBtn) resumeModalBtn.disabled = false;
     }
   }
 
@@ -1467,11 +1517,11 @@
     });
     $('btn-renew-sub')?.addEventListener('click', () => {
       const id = $('sub-id')?.value.trim();
-      if (id) renewSubscription(id);
+      if (id) submitSubscriptionForm({ renewCycle: true });
     });
     $('btn-resume-sub')?.addEventListener('click', () => {
       const id = $('sub-id')?.value.trim();
-      if (id) resumeSubscription(id);
+      if (id) submitSubscriptionForm({ forceResume: true });
     });
   }
 

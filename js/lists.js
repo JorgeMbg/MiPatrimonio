@@ -654,18 +654,44 @@
       const rawIndexed = itemsByCat.get(catKey);
       const customTagsForCat = state.customTags?.[catKey] || [];
 
+      let activeFolderNames = null;
+      if (query && state.groupOverrides) {
+        const groupCounts = new Map();
+        rawIndexed.forEach(({ item }) => {
+          const tagLabel = utils.getItemTagLabel(item, customTagsForCat);
+          if (item.groupByTag === false || !tagLabel) return;
+          const normTag = utils.normalizeText(tagLabel).trim();
+          const dirSuffix = catKey === 'pasivos' ? `::${item.direction === 'cobrar' ? 'cobrar' : 'pagar'}` : '';
+          const gKey = `${catKey}::${normTag}${dirSuffix}`;
+          groupCounts.set(gKey, (groupCounts.get(gKey) || 0) + 1);
+        });
+        activeFolderNames = new Map();
+        groupCounts.forEach((count, gKey) => {
+          if (count >= 2 && state.groupOverrides[gKey]?.name) {
+            activeFolderNames.set(gKey, utils.normalizeText(state.groupOverrides[gKey].name));
+          }
+        });
+      }
+
       const filteredIndexed = query
         ? rawIndexed.filter(({ item }) => {
             const normName = utils.normalizeText(item.name);
             const normTicker = item.ticker ? utils.normalizeText(`$${item.ticker}`) : '';
-            const normTag = utils.normalizeText(utils.getItemTagLabel(item, customTagsForCat));
+            const tagLabel = utils.getItemTagLabel(item, customTagsForCat);
+            const normTag = utils.normalizeText(tagLabel);
             const normNotes = item.notes ? utils.normalizeText(item.notes) : '';
             const normLocation = item.location ? utils.normalizeText(item.location) : '';
             const normCatastro = item.cadastralRef ? utils.normalizeText(item.cadastralRef) : '';
+            let normFolder = '';
+            if (activeFolderNames && activeFolderNames.size > 0 && item.groupByTag !== false && tagLabel) {
+              const dirSuffix = catKey === 'pasivos' ? `::${item.direction === 'cobrar' ? 'cobrar' : 'pagar'}` : '';
+              normFolder = activeFolderNames.get(`${catKey}::${normTag.trim()}${dirSuffix}`) || '';
+            }
             return (
               normName.includes(query) ||
               normTicker.includes(query) ||
               normTag.includes(query) ||
+              Boolean(normFolder && normFolder.includes(query)) ||
               normNotes.includes(query) ||
               normLocation.includes(query) ||
               normCatastro.includes(query)
